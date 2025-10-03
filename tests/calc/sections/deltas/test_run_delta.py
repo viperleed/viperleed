@@ -16,7 +16,8 @@ from pytest_cases import fixture
 
 from viperleed.calc.constants import DEFAULT_TENSORS
 from viperleed.calc.lib.context import execute_in_dir
-from viperleed.calc.sections.deltas import run_delta
+from viperleed.calc.sections.deltas import DeltaCompileTask
+from viperleed.calc.sections.deltas import DeltaRunTask
 
 from ....helpers import filesystem_from_dict
 from ....helpers import filesystem_to_dict
@@ -26,22 +27,27 @@ from ..test_refcalc import TestRunRefcalc as _TestRefcalc
 class TestRunDelta:
     """Tests for the run_delta function."""
 
+    @fixture(name='comptask')
+    def fixture_comptask(self, tmp_path, mocker):
+        """Return a fake RefcalcRunTask."""
+        return mocker.MagicMock(
+            # By the time run_refcalc is executed, the comptask's
+            # path should be resolved already
+            executable=tmp_path/'test_folder/test_exe',
+            short_name=DeltaCompileTask.short_name,
+            long_name=DeltaCompileTask.long_name,
+            )
+
     @fixture(name='runtask')
-    def factory_runtask(self, mocker):
-        """Return a fake DeltaRunTask."""
-        comptask = mocker.MagicMock(
-            exename='test_exe',
-            foldername='test_folder',
+    def factory_runtask(self, tmp_path, comptask):
+        """Return a DeltaRunTask."""
+        runtask = DeltaRunTask(
+            compile_task=comptask,
+            log_name='test_delta.log',
+            piped_input='test input',
+            delta_name='test_delta',
             )
-        runtask = mocker.MagicMock(
-            comptask=comptask,
-            deltaname='test_delta',
-            tensorname='test_tensor',
-            deltalogname='test_delta.log',
-            din='test input',
-            foldername='calculating_test_delta',
-            )
-        runtask.name = 'test_name'
+        runtask.tensorname = 'test_tensor'
         return runtask
 
     @fixture(name='mock_implementation')
@@ -72,7 +78,7 @@ class TestRunDelta:
             with execute_in_dir(tmp_path):
                 if mock or mocks:
                     mock_implementation(**mocks)
-                error = run_delta(runtask)
+                error = runtask.run_quiet()
             assert error if fails else not error
             return error
         return _run
@@ -92,10 +98,11 @@ class TestRunDelta:
         """Check that files are collected in the right place."""
         root_files = {
             DEFAULT_TENSORS : {runtask.tensorname: 'tensor contents'},
-            runtask.comptask.foldername: {  # A fake delta executable
-                runtask.comptask.exename: '',
+            runtask.compiled.executable.parent.name: {
+                # A fake executable
+                runtask.compiled.executable.name: '',
                 },
-            runtask.foldername: {'DELWV': 'delta contents'},  # OUTPUT
+            runtask.exec_dir.name: {'DELWV': 'delta contents'},  # OUTPUT
             }
         filesystem_from_dict(root_files, tmp_path)
 
@@ -106,8 +113,8 @@ class TestRunDelta:
         expect_files = root_files.copy()
         # All the work files should have been
         # moved to tmp_path and renamed there
-        outputs = expect_files.pop(runtask.foldername)
-        expect_files[runtask.deltaname] = outputs['DELWV']
+        outputs = expect_files.pop(runtask.exec_dir.name)
+        expect_files[runtask.name] = outputs['DELWV']
         assert filesystem_to_dict(tmp_path) == expect_files
 
     def test_fails_log_append(self, run, mock_implementation, caplog, mocker):
@@ -143,11 +150,11 @@ class TestRunDelta:
     def test_fails_to_copy_executable(self, run, runtask, caplog):
         """Check failure when copying the delta executable fails."""
         def _copy_exe_fails(src, _):
-            if Path(src).name == runtask.comptask.exename:
+            if Path(src).name == runtask.compiled.executable.name:
                 raise OSError
         result = run(fails=True, copy_raises=_copy_exe_fails)
-        expect_error = 'Failed to get delta executable'
-        expect_log = 'Error getting delta executable'
+        expect_error = 'Failed to fetch delta executable'
+        expect_log = 'Error fetching delta executable'
         assert expect_error in result
         assert expect_log in caplog.text
 
@@ -167,7 +174,7 @@ class TestRunDelta:
         """Check failure when execution of the compiled delta fails."""
         result = run(fails=True, subprocess_raises=Exception)
         expect_error = 'Error during delta execution'
-        expect_log = 'Error while executing delta-amplitudes calculation'
+        expect_log = 'Error while executing delta-amplitude calculations'
         assert expect_error in result
         assert expect_log in caplog.text
 

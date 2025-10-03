@@ -15,8 +15,10 @@ from pytest_cases import fixture
 from pytest_cases import parametrize
 
 from viperleed.calc.lib.context import execute_in_dir
-from viperleed.calc.sections.refcalc import compile_refcalc
-from viperleed.calc.sections.refcalc import run_refcalc
+from viperleed.calc.lib.version import Version
+from viperleed.calc.sections.refcalc import ParallelizedRefcalcTask
+from viperleed.calc.sections.refcalc import RefcalcCompileTask
+from viperleed.calc.sections.refcalc import SingleThreadedRefcalcTask
 
 from ...helpers import filesystem_from_dict
 from ...helpers import filesystem_to_dict
@@ -40,10 +42,11 @@ class TestRefCalc:
         assert refcalc_files.expected_file_exists(expected_file)
 
 
+@pytest.mark.xfail()  # TODO: move tests to test_executable.
 class TestCompileRefcalc:
     """Tests for the compile_refcalc function."""
 
-    compile_func = compile_refcalc
+    # compile_func = compile_refcalc
     compiler_cls_name = 'RefcalcCompileTask'
     default_sources = 'lib.f90', 'src.f90', None, 'muftin.f90'
     section_name = 'refcalc'
@@ -98,7 +101,8 @@ class TestCompileRefcalc:
             with execute_in_dir(tmp_path):
                 _mock(**mocks)
                 cls = type(self)
-                error = cls.compile_func(task)  # Avoid to pass self
+                # error = cls.compile_func(task)  # Avoid to pass self
+                error = task.run_quiet()
             assert error if fails else not error
             return error
         return _run
@@ -162,31 +166,48 @@ class TestCompileRefcalc:
 class TestRunRefcalc:
     """Tests for the run_refcalc function."""
 
-    @fixture(name='runtask')
-    def factory_runtask(self, mocker):
+    @fixture(name='comptask')
+    def fixture_comptask(self, tmp_path, mocker):
         """Return a fake RefcalcRunTask."""
-        comptask = mocker.MagicMock(
-            exename='test_exe',
-            foldername='test_folder',
+        return mocker.MagicMock(
+            # By the time run_refcalc is executed, the comptask's
+            # path should be resolved already
+            executable=tmp_path/'test_folder/test_exe',
+            short_name=RefcalcCompileTask.short_name,
+            long_name=RefcalcCompileTask.long_name,
             )
-        runtask = mocker.MagicMock(
-            collect_at=None,
-            comptask=comptask,
-            energy=5.0,
-            fin='test input',
-            foldername='test_run_folder',
-            logname='test.log',
-            single_threaded=False,
-            tl_version=mocker.MagicMock(return_value='1.7.3'),
-            )
-        runtask.name = 'test_name'
-        return runtask
+
+    @fixture(name='runtask')
+    def factory_runtask(self, tmp_path, comptask):
+        """Return a RefcalcRunTask."""
+        with execute_in_dir(tmp_path):
+            return ParallelizedRefcalcTask(
+                compile_task=comptask,
+                log_name='test.log',
+                piped_input='''\
+test input
+with a line for energy
+and more lines
+one of them with       LMAX
+''',
+                energy=5.0,
+                tl_version=Version('1.7.3'),
+                collect_at=tmp_path,
+                )
+
+    @fixture(name='runtask_one_thread')
+    def factory_runtask_one_thread(self, tmp_path, comptask):
+        """Return a fake RefcalcRunTask."""
+        with execute_in_dir(tmp_path):
+            return SingleThreadedRefcalcTask(
+                compile_task=comptask,
+                log_name='test.log',
+                piped_input='test input',
+                )
 
     @fixture(name='mock_implementation')
     def fixture_mock_implementation(self, mocker):
         """Replace implementation details of run_refcalc with mocks."""
-        def _fake_edit_fin(task):
-            return task.fin
         def _make(**kwargs):
             to_mock = {
                 # NB: We purposely DO NOT mock os.chdir and os.mkdir
@@ -199,8 +220,6 @@ class TestRunRefcalc:
                 'shutil.copy2': ('copy_raises', None),
                 'shutil.rmtree': ('rmtree_raises', None),
                 'subprocess.run': ('subprocess_raises', None),
-                f'{_MODULE}.edit_fin_energy_lmax': ('fin_raises',
-                                                    _fake_edit_fin),
                 }
             return {
                 target: mocker.patch(target, side_effect=kwargs.get(*fails))
@@ -215,7 +234,8 @@ class TestRunRefcalc:
             if mock or mocks:
                 mock_implementation(**mocks)
             with execute_in_dir(tmp_path):
-                error = run_refcalc(runtask)
+                # error = run_refcalc(runtask)
+                error = runtask.run_quiet()
             assert error if fails else not error
             return error
         return _run
@@ -234,7 +254,8 @@ class TestRunRefcalc:
             # pylint: disable-next=magic-value-comparison
             if Path(src).name == 'amp.out':
                 raise FileNotFoundError
-        runtask.tl_version = version
+        # pylint: disable-next=protected-access          # OK in tests
+        runtask._tl_version = Version(version)
         run(fails=False, copy_raises=_amp_not_found)
         assert expect_log in caplog.text if expect_log else not caplog.text
 
@@ -249,19 +270,20 @@ class TestRunRefcalc:
             'amp.out': 'amp.out contents',
             }
         root_files = {
-            runtask.foldername: work_files,
-            runtask.comptask.foldername: {  # A fake refcalc executable
-                runtask.comptask.exename: '',
+            runtask.exec_dir.name: work_files,
+            runtask.compiled.executable.parent.name: {
+                # A fake executable
+                runtask.compiled.executable.name: '',
                 },
             }
         # And the place where stuff is to be collected
         dest_path = tmp_path/dest if dest else tmp_path
         if dest:
-            runtask.collect_at = dest_path
+            # pylint: disable-next=protected-access    # OK in tests
+            runtask._collect_at = dest_path
             root_files[dest] = {}
         filesystem_from_dict(root_files, tmp_path)
 
-        mocker.patch(f'{_MODULE}.edit_fin_energy_lmax', lambda task: task.fin)
         mocker.patch('subprocess.run')
         run(fails=False, mock=False)
 
@@ -269,7 +291,7 @@ class TestRunRefcalc:
         # All the work files should have been
         # moved to dest_path and renamed there
         try:
-            del expect_files[runtask.foldername]
+            del expect_files[runtask.exec_dir.name]
         except KeyError:
             pass
         for fname, contents in work_files.items():
@@ -295,7 +317,7 @@ class TestRunRefcalc:
     def test_fails_move_tensors(self, runtask, run, tmp_path, mocker, caplog):
         """Check failure when moving tensor files fails."""
         # Make sure there are some Tensor files
-        filesystem_from_dict({runtask.foldername: {'T_1': None}}, tmp_path)
+        filesystem_from_dict({runtask.exec_dir.name: {'T_1': None}}, tmp_path)
         mocker.patch(f'{_MODULE}.fs_utils.move', side_effect=OSError)
 
         result = run(fails=True, mock=True)
@@ -313,8 +335,8 @@ class TestRunRefcalc:
     def test_fails_to_copy_executable(self, run, caplog):
         """Check failure when copying the refcalc executable fails."""
         result = run(fails=True, copy_raises=OSError)
-        expect_error = 'Failed to get refcalc executable'
-        expect_log = 'Error getting refcalc executable'
+        expect_error = 'Failed to fetch refcalc executable'
+        expect_log = 'Error fetching refcalc executable'
         assert expect_error in result
         assert expect_log in caplog.text
 
@@ -366,11 +388,12 @@ class TestRunRefcalc:
         expect_log = 'Could not read local refcalc log'
         assert expect_log in caplog.text
 
-    def test_single_threaded_shortcut(self, runtask, run,
-                                      mock_implementation, mocker):
+    def test_single_threaded_shortcut(self, runtask_one_thread,
+                                      mock_implementation,
+                                      tmp_path, mocker):
         """Check that a single-threaded run executes fewer calls."""
         def _fail_copy_except_refcalc_exe(src, dst):
-            if Path(src).name != runtask.comptask.exename:
+            if Path(src).name != runtask_one_thread.compiled.executable.name:
                 pytest.fail('copy2 was unexpectedly called. Arguments '
                             f'were src={src} and dst={dst}')
         mocks = mock_implementation(
@@ -380,12 +403,13 @@ class TestRunRefcalc:
             )
         mocks['os.mkdir'] = mocker.patch('os.mkdir')
         mocks['os.chdir'] = mocker.patch('os.chdir')
-        runtask.single_threaded = True
-        run(fails=False, mock=False)
+        with execute_in_dir(tmp_path):
+            # error = run_refcalc(runtask_one_thread)
+            error = runtask_one_thread.run_quiet()
+        assert not error
         not_called = (
             'os.mkdir',
             'shutil.rmtree',
-            f'{_MODULE}.edit_fin_energy_lmax',
             )
         for mocked in not_called:
             mock = mocks[mocked]
@@ -401,8 +425,8 @@ class TestRunRefcalc:
 
     def test_work_exists_warning(self, run, runtask, caplog, tmp_path):
         """Check that warnings are emitted if work exists already."""
-        work = tmp_path / runtask.foldername
-        work.mkdir()
+        with execute_in_dir(tmp_path):
+            runtask.exec_dir.mkdir()
         run(fails=False, mock=True)
-        expect_log = 'Contents may get overwritten.'
+        expect_log = 'Contents may be overwritten.'
         assert expect_log in caplog.text

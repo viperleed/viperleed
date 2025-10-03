@@ -8,268 +8,347 @@ __copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
 __created__ = '2020-08-11'
 __license__ = 'GPLv3+'
 
-import copy
 import logging
-import os
 from pathlib import Path
-import shutil
-import subprocess
 
+from viperleed.calc.classes.executable.compiler import SingleThreadCompileTask
+from viperleed.calc.classes.executable.runner import SingleThreadRunTask
 from viperleed.calc.constants import DEFAULT_OUT
+from viperleed.calc.files import beams as iobeams
+from viperleed.calc.files import iolib
 from viperleed.calc.files import iosuperpos
-from viperleed.calc.files.beams import averageBeams
-from viperleed.calc.files.beams import writeFdOut
-from viperleed.calc.files.beams import writeOUTBEAMS
 from viperleed.calc.files.displacements import readDISPLACEMENTS_block
-from viperleed.calc.files.iorefcalc import readFdOut
 from viperleed.calc.files.iosearch import readSDTL_blocks
 from viperleed.calc.files.iosearch import readSDTL_end
 from viperleed.calc.lib import leedbase
-from viperleed.calc.lib.checksums import validate_multiple_files
 from viperleed.calc.lib.context import execute_in_dir
 
+
+CORRECT_TEMINATION_MARKER = '.  CORRECT TERMINATION'
 logger = logging.getLogger(__name__)
 
 
-def superpos(sl, rp, subdomain=False, for_error=False, only_vary=None):
+class SuperposError(Exception):
+    """Base exception for superpos-related problems."""
+
+
+class SuperposCompileTask(SingleThreadCompileTask):
+    """Information to compile a superpos executable."""
+
+    long_name = 'superpos calculation'
+    short_name = 'superpos'
+    src_to_oname = {
+        'superpos*': 'main.o',
+        'lib.superpos': 'lib.superpos.o',
+        }
+    static_src_files = (
+        'src/superpos*',
+        'src/GLOBAL',
+        'lib/lib.superpos*',
+        )
+
+
+class SuperposRunTask(SingleThreadRunTask):
+    """Information to execute a superpos calculation."""
+
+    @property
+    def out_file(self):
+        """Return the path to the file that collects calculation results."""
+        return self._stdout
+
+    @property
+    def _stdout(self):
+        """Return the path to the file used as STDOUT."""
+        return Path(f'{self.short_name}-spec.out')
+
+    @property
+    def _stdout(self):
+        """Return the path to the file used as STDOUT."""
+        return self.log_file
+
+    def _run(self, *args, **kwargs):
+        """Run the superpos calculation."""
+        super()._run(*args, **kwargs)
+        self._warn_if_terminated_incorrectly()
+
+    def _warn_if_terminated_incorrectly(self):
+        """Warn if the log contains markers for incorrect termination."""
+        log_contents = self.log_file.read_text(encoding='utf-8')
+        err_log = '\n'.join(line for line in log_contents.splitlines()
+                            if CORRECT_TEMINATION_MARKER not in line)
+        if err_log:
+            logger.warning('Superpos output contained the following '
+                           f'warnings/error messages:\n{err_log}')
+
+
+def superpos(slab, rpars, subdomain=False, for_error=False, only_vary=None):
     """Runs the superpos calculation."""
     # check whether there is anything to evaluate
-    if for_error:
-        config = ((None, None),)
-    elif not for_error and rp.searchResultConfig is not None:
-        config = rp.searchResultConfig[0]
+    if not for_error:
         only_vary = None  # Meant to use only for_error
-    else:  # not for_error, but we don't have the search results handy
-        config = _best_config_from_sdtl(rp)
-        only_vary = None  # Meant to use only for_error
-
-    if not config:
-        # Errors in _best_config_from_sdtl, reported already
+    try:
+        config = _fetch_best_configuration(rpars, for_error)
+    except (FileNotFoundError, SuperposError) as exc:
+        logger.error(str(exc))
+        rpars.setHaltingLevel(2)
         return
 
-    if rp.domainParams:
-        superpos_domains(rp, config)
+    if rpars.domainParams:
+        superpos_domains(rpars, config)
         return
 
-    # read DISPLACEMENTS block and fetch deltas
-    if not rp.disp_block_read:
-        readDISPLACEMENTS_block(rp, sl, rp.disp_blocks[rp.search_index])
-        rp.disp_block_read = True
-    if not any(ind in rp.runHistory for ind in [2, 3]) and not for_error:
-        leedbase.getDeltas(rp.TENSOR_INDEX, required=True)
-    # make sure search parameters are initialized
-    if 3 not in rp.runHistory and not subdomain and not for_error:
-        logger.debug("Superpos calculation executed without search. "
-                     "Search parameters will be inferred from input files.")
-        try:
-            rp.generateSearchPars(sl)
-        except Exception:
-            logger.error("Error getting search parameters. Superpos will "
-                         "stop.")
-            return
+    # Read DISPLACEMENTS block and fetch deltas
+    try:
+        _fetch_static_inputs(slab, rpars, for_error, subdomain)
+    except SuperposError:  # Logged already
+        return
 
     # now we have configuration and parameters, create input:
-    contrin = ""
     try:
-        contrin = iosuperpos.writeSuperposInput(sl, rp, config[0][1],
-                                                for_error=for_error,
-                                                only_vary=only_vary)
-    except Exception:
-        logger.error("Error getting input data for Superpos: ", exc_info=True)
-        rp.setHaltingLevel(2)
+        contrin = _write_runtime_inputs(slab,
+                                        rpars,
+                                        config[0][1],
+                                        for_error,
+                                        only_vary)
+    except SuperposError:
+        rpars.setHaltingLevel(2)
         return
 
-    if not contrin:
-        logger.error("Error getting input data for Superpos: "
-                     "writeSuperposInput returned empty. Cancelling "
-                     "Superpos...")
-        rp.setHaltingLevel(2)
-        return
-
-    logger.debug("Wrote Superpos input successfully")
     # if execution is suppressed, stop here:
-    if rp.SUPPRESS_EXECUTION:
-        logger.warning("SUPPRESS_EXECUTION parameter is on. Superpos "
-                       "calculation will not proceed. Stopping...")
-        rp.setHaltingLevel(3)
+    if rpars.SUPPRESS_EXECUTION:
+        logger.warning('SUPPRESS_EXECUTION parameter is on. Superpos '
+                       'calculation will not proceed. Stopping...')
+        rpars.setHaltingLevel(3)
         return
 
-    if not rp.FORTRAN_COMP[0]:
-        rp.getFortranComp()
-    # Get FORTRAN files                                                         # TODO: use CompileTask subclass (Issue #43)
-    try:
-        tl_source = rp.get_tenserleed_directory()
-        tl_path = tl_source.path
-        src_dir = tl_path / 'src'
-        src_path = next(f for f in src_dir.glob('superpos*'))                   # TODO: StopIteration; Probably also want *.f* in the glob?
-        shutil.copy2(src_path, src_path.name)
-        lib_dir = tl_path / 'lib'
-        lib_path = next(f for f in lib_dir.glob('lib.superpos*'))               # TODO: StopIteration; Probably also want *.f* in the glob?
-        shutil.copy2(lib_path, lib_path.name)
-        globalname = "GLOBAL"
-        shutil.copy2(src_dir / globalname, globalname)
-    except Exception:
-        logger.error("Error getting TensErLEED files for superpos: ")
-        raise
-
-    # Validate checksums
-    if not rp.TL_IGNORE_CHECKSUM:
-        files_to_check = (lib_path,
-                          src_path,
-                          src_dir / globalname)
-        validate_multiple_files(files_to_check, logger,
-                                "superpos", rp.TL_VERSION)
-
-    # Compile FORTRAN files
-    sposname = Path(f"superpos-{rp.timestamp}")
-    logger.info("Compiling fortran input files...")
-
-    compile_log = "compile-superpos.log"
-    try:
-        leedbase.fortran_compile(f"{rp.FORTRAN_COMP[0]} -o",
-                                 f"{sposname} {src_path.name} {lib_path.name}",
-                                 rp.FORTRAN_COMP[1],
-                                 logname=compile_log)
-    except Exception:
-        leedbase.copy_compile_log(rp, Path(compile_log), "superpos-compile")
-        logger.error("Error compiling fortran files: ", exc_info=True)
-        raise
-
-    logger.info("Starting Superpos calculation...")
-    outname = "superpos-spec.out"
-    err_log = ""
-    try:
-        with open(outname, "w") as out:
-            complete = subprocess.run(str(sposname.resolve()),                  # TODO: Perhaps nicer to have log be a TextIO stream?
-                                      input=contrin, encoding="ascii",
-                                      capture_output=True)
-            out.write(complete.stdout)
-            err_log = complete.stderr
-    except Exception:
-        logger.error("Error during Superpos calculation.")
-        raise
-    err_log = "\n".join(line for line in err_log.splitlines()
-                        if ".  CORRECT TERMINATION" not in line)
-    if err_log:
-        logger.warning("Superpos output contained the following "
-                       f"warnings/error messages:\n{err_log}")
-    logger.info("Finished Superpos calculation. Processing files...")
-    try:
-        beams_and_spec = readFdOut(outname, for_error=for_error)
-        # if for_error, theobeams will contain only the first variation
-    except FileNotFoundError:
-        logger.error(f"{outname} not found after superpos calculation.")
-        raise
-    except Exception:
-        logger.error(f"Error reading {outname} after superpos calculation.")
-        raise
-    rp.theobeams["superpos"], rp.superpos_specout = beams_and_spec
-
-    if not for_error:
-        _write_fitbeams(rp)
-
-    # Rename and move files
-    try:
-        os.rename('PARAM', 'superpos-PARAM')
-    except Exception:
-        logger.warning("Failed to rename superpos input file PARAM to "
-                       "superpos-PARAM")
-    try:
-        os.rename('DOC', 'superpos-DOC')
-    except Exception:
-        pass
+    compiler = _compile_superpos(rpars)
+    out_file = _run_superpos(compiler, contrin)
+    _process_superpos_results(rpars, out_file, for_error)
 
 
-def superpos_domains(rp, configs):
-    """Runs the normal superpos function for each subdomain, collects the
-    results and averages over the beams to get an overall result."""
+def superpos_domains(rpars, configs):
+    """Run the superpos for a multi-domain calculation.
+
+    Parameters
+    ----------
+    rpars: Rparams
+        The main PARAMETERS of the multi-domain calculation.
+    configs : Sequence
+        One item per domain, same order as in rpars.domainParams.
+        Each item has the form (domain_area, config), where
+        `domain_area` is the area of the domain, and `config`
+        a list of indices for the displacements of that
+        domain identifying the structure to be superposed.
+
+    Raises
+    ------
+    Exception
+        If the superpos calculation fails for any of the domains.
+    """
     # make sure search parameters are initialized
-    if 3 not in rp.runHistory:
-        logger.debug("Superpos calculation executed without search. "
-                     "Search parameters will be inferred from input files.")
-        try:
-            rp.generateSearchPars(None)
-        except Exception:
-            logger.error("Error getting search parameters. Superpos will "
-                         "stop.")
-            return
+    try:
+        _ensure_search_pars_available(rpars, slab=None)
+    except SuperposError:  # Logged already
+        return
     percentages = []
-    for (percent, params), dp in zip(configs, rp.domainParams):
+    for (percent, params), domain in zip(configs, rpars.domainParams):
         percentages.append(percent)
-        dp.rpars.searchResultConfig = [[(100, params)]]
-        logger.info(f'Running superpos calculation for {dp}')
-        with execute_in_dir(dp.workdir):
+        domain.rpars.searchResultConfig = [[(100, params)]]
+        logger.info(f'Running superpos calculation for {domain}')
+        with execute_in_dir(domain.workdir):
             try:
-                superpos(dp.slab, dp.rpars, subdomain=True)
-            except Exception:
+                superpos(domain.slab, domain.rpars, subdomain=True)
+            except Exception:                                                   # TODO: better exception
                 logger.error('Error while running superpos '
-                             f'calculation for {dp}')
+                             f'calculation for {domain}')
                 raise
 
-    logger.info("Getting weighted average over domain beams...")
-    rp.theobeams["superpos"] = averageBeams(
-        [dp.rpars.theobeams["superpos"] for dp in rp.domainParams],
+    logger.info('Getting weighted average over domain beams...')
+    rpars.theobeams['superpos'] = iobeams.averageBeams(
+        [domain.rpars.theobeams['superpos'] for domain in rpars.domainParams],
         weights=percentages,
         )
-    _write_fitbeams(rp)
+    _write_fitbeams(rpars)
 
     try:
-        rp.superpos_specout = writeFdOut(rp.theobeams["superpos"], rp.beamlist,
-                                         filename="superpos-spec.out",
-                                         header=rp.systemName)
-    except Exception:
-        logger.error("Error writing averaged superpos-spec.out for R-factor "
-                     "calculation.", exc_info=rp.is_debug_mode)
+        rpars.fdbeams['superpos'] = iobeams.writeFdOut(
+            rpars.theobeams['superpos'],
+            rpars.beamlist,
+            filename='superpos-spec.out',
+            header=rpars.systemName,
+            )
+    except Exception:                                                           # TODO: better exception
+        logger.error('Error writing averaged superpos-spec.out for R-factor '
+                     'calculation.', exc_info=rpars.is_debug_mode)
 
 
-def _best_config_from_sdtl(rp):                                                 # TODO: more doc
-    """Return the best configuration from the most recent search."""
-    # check for an SD.TL file
+def _best_config_from_sdtl(rpars):
+    """Return the best configuration from the most recent search.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The PARAMETERS corresponding to the search for which the
+        best configuration should be returned.
+
+    Returns
+    -------
+    best_config : list
+        One item per domain. Each has the form (domain_area, config),
+        where `domain_area` is the area covered by the domain, and
+        `config` the the displacements indices that realize the
+        best configuration.
+
+    Raises
+    ------
+    FileNotFoundError
+        If no SD.TL file is found in the current directory or its OUT
+        subfolder.
+    SuperposError
+        If reading the best configuration from an existing SD.TL file
+        fails.
+    """
     cwd = Path()
-    sdtl_files = (
-        f for f in (cwd/"SD.TL", cwd/f"{DEFAULT_OUT}/SD.TL") if f.is_file()
-        )
-    sdtl_file = next(sdtl_files, None)
-    if not sdtl_file:
-        logger.error("Superpos: Found no stored results from recent "
-                     "search and no SD.TL file. Cancelling...")
-        rp.setHaltingLevel(2)
-        return None
+    sdtl_files = cwd/'SD.TL', cwd/f'{DEFAULT_OUT}/SD.TL'
+    try:
+        sdtl_file = next(f for f in sdtl_files if f.is_file())
+    except StopIteration:
+        err_msg = ('Superpos: Found no stored results from recent '
+                   'search and no SD.TL file. Cancelling...')
+        raise FileNotFoundError(err_msg) from None
 
     try:
         sdtl = readSDTL_end(filename=str(sdtl_file),
-                            n_expect=rp.SEARCH_POPULATION)
-    except Exception:                                                           # TODO: better exception
-        logger.error("Superpos: Error reading SD.TL")
-        rp.setHaltingLevel(2)
-        return None
+                            n_expect=rpars.SEARCH_POPULATION)
+    except Exception as exc:                                                    # TODO: better exception
+        err_msg = f'Superpos: Error reading SD.TL: {exc}'
+        raise SuperposError(err_msg) from exc
 
     if sdtl is not None:
-        sdtl = readSDTL_blocks("\n".join(sdtl),
-                               whichR=rp.SEARCH_BEAMS,
-                               n_expect=rp.SEARCH_POPULATION)
+        sdtl = readSDTL_blocks('\n'.join(sdtl),
+                               whichR=rpars.SEARCH_BEAMS,
+                               n_expect=rpars.SEARCH_POPULATION)
     if not sdtl:
-        logger.error("Superpos: No data found in SD.TL")
-        rp.setHaltingLevel(2)
-        return None
+        raise SuperposError('Superpos: No data found in SD.TL')
 
     try:
         return sdtl[0][2][0]  # Most recent block, config, best only
     except IndexError:
-        logger.error("Superpos: Failed to read best configuration from "
-                     "SD.TL")
-        rp.setHaltingLevel(2)
-        return None
+        raise SuperposError(
+            'Superpos: Failed to read best configuration from SD.TL'
+            ) from None
 
 
-def _write_fitbeams(rp):                                                        # TODO: Could probably be made more general by passing in which rp beams, a base filename, and a Section (or even rp and a Section)
+def _compile_superpos(rpars):
+    """Compile the Fortran source for the superpos."""
+    # Get FORTRAN files and compile them
+    compiler = SuperposCompileTask.from_rpars(rpars)
+    compiler.run(rpars)
+    return compiler
+
+
+def _run_superpos(compiler, contrin):
+    """Execute a compiled executable for the superpos calculation."""
+    executable = SuperposRunTask(compiler, piped_input=contrin)
+    executable.run()
+    return executable.out_file
+
+
+def _ensure_search_pars_available(rpars, slab):
+    """Generate search parameters from input files if not available yet."""
+    if 3 not in rpars.runHistory:
+        logger.debug('Superpos calculation executed without search. '
+                     'Search parameters will be inferred from input files.')
+        try:
+            rpars.generateSearchPars(slab)
+        except Exception as exc:
+            logger.error('Error getting search parameters. Superpos will '
+                         'stop.')
+            raise SuperposError from exc
+
+
+def _fetch_best_configuration(rpars, for_error):
+    """Return the most recent best configuration."""
+    if for_error:
+        # A configuration is a sequence of (area, indices) items
+        return ((None, None),)
+    if rpars.searchResultConfig is not None:
+        return rpars.searchResultConfig[0]
+    return _best_config_from_sdtl(rpars)
+
+
+def _fetch_static_inputs(slab, rpars, for_error, subdomain):
+    """Collect all necessary inputs."""
+    # Interpret DISPLACEMENTS block if necessary
+    if not rpars.disp_block_read:
+        readDISPLACEMENTS_block(rpars,
+                                slab,
+                                rpars.disp_blocks[rpars.search_index])
+        rpars.disp_block_read = True
+    if for_error:
+        return
+    if not any(ind in rpars.runHistory for ind in (2, 3)):
+        leedbase.getDeltas(rpars.TENSOR_INDEX, required=True)
+    # make sure search parameters are initialized
+    if not subdomain:
+        _ensure_search_pars_available(rpars, slab)
+
+
+def _process_superpos_results(rpars, out_file, for_error):
+    """Analyze, store, and process superpos results."""
+    logger.info('Finished Superpos calculation. Processing files...')
+    _rename_input_and_output_files()
+    _store_superpos_results(rpars, out_file, for_error=for_error)
+
+    if not for_error:
+        _write_fitbeams(rpars)
+
+
+def _rename_input_and_output_files():
+    """Rename relevant inputs/outputs of the Fortran execution."""
+    noisy = {'PARAM': 'superpos-PARAM'}
+    silent = {'DOC': 'superpos-DOC'}
+    iolib.rename_files('R-factor output', noisy, silent_files=silent)
+
+
+def _store_superpos_results(rpars, out_file, for_error):
+    """Store the results of the superpos from file `out_file` into `rpars`."""
+    try:
+        # if for_error, theobeams will contain only the first variation
+        iobeams.store_fdout(rpars, 'superpos', out_file, for_error=for_error)
+    except FileNotFoundError:
+        logger.error(f'{out_file} not found after superpos calculation.')
+        raise
+    except Exception:
+        logger.error(f'Error reading {out_file} after superpos calculation.')
+        raise
+
+
+def _write_fitbeams(rpars):
     """Write FITBEAMS and its _norm version."""
     try:
-        writeOUTBEAMS(rp.theobeams["superpos"], filename="FITBEAMS.csv")
-        theobeams_norm = copy.deepcopy(rp.theobeams["superpos"])
-        for beams in theobeams_norm:
-            beams.normMax()
-        writeOUTBEAMS(theobeams_norm, filename="FITBEAMS_norm.csv")
+        iobeams.write_theobeams(rpars, section='superpos', filename='FITBEAMS')
     except Exception:
-        logger.error("Error writing FITBEAMS after superpos calculation.",
-                     exc_info=rp.is_debug_mode)
+        logger.error('Error writing FITBEAMS after superpos calculation.',
+                     exc_info=rpars.is_debug_mode)
+
+
+def _write_runtime_inputs(slab, rpars, config_indices, for_error, only_vary):
+    """Write runtime-generated input files and return their contents."""
+    contrin = ''
+    try:
+        contrin = iosuperpos.writeSuperposInput(slab, rpars, config_indices,
+                                                for_error=for_error,
+                                                only_vary=only_vary)
+    except Exception as exc:
+        logger.error('Error getting input data for Superpos: ', exc_info=True)
+        raise SuperposError from exc
+
+    if not contrin:
+        logger.error('Error getting input data for Superpos:'
+                     'writeSuperposInput returned empty. Cancelling'
+                     'Superpos...')
+        raise SuperposError
+
+    logger.debug('Wrote Superpos input successfully')
+    return contrin

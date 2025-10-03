@@ -22,6 +22,7 @@ import fortranformat as ff
 import numpy as np
 
 from viperleed.calc.classes.sitetype import Atom_type
+from viperleed.calc.files import iolib
 from viperleed.calc.lib.leedbase import EV_TO_HARTREE
 from viperleed.calc.lib.periodic_table import PERIODIC_TABLE
 
@@ -425,26 +426,10 @@ def runPhaseshiftGen_old(sl, rp,
     # clean up
     # bss = "-bulk" if bulk else "-slab"
     bss = ""
-    try:
-        os.rename('logfile', 'eeasisss-logfile'+bss)
-    except Exception:
-        logger.warning("Failed to rename phaseshift generation file "
-                       "'logfile' to 'eeasisss-logfile"+bss+"'")
-    try:
-        os.rename('QMTvsE', 'eeasisss-QMTvsE'+bss)
-    except Exception:
-        logger.warning("Failed to rename phaseshift generation file "
-                       "'QMTvsE' to 'eeasisss-QMTvsE"+bss+"'")
-    try:
-        os.rename('RMTvsE', 'eeasisss-RMTvsE'+bss)
-    except Exception:
-        logger.warning("Failed to rename phaseshift generation file "
-                       "'RMTvsE' to 'eeasisss-RMTvsE"+bss+"'")
-    try:
-        os.rename('V0vsE', 'eeasisss-V0vsE'+bss)
-    except Exception:
-        logger.warning("Failed to rename phaseshift generation file "
-                       "'V0vsE' to 'eeasisss-V0vsE"+bss+"'")
+    to_rename = {old_name: f'eeasisss-{old_name}{bss}'
+                 for old_name in ('logfile', 'QMTvsE', 'RMTvsE', 'V0vsE')}
+    iolib.rename_files('phaseshift generation', to_rename)
+
     # sort blocks in outvals:
     outvalsSorted = {}
     outvalLength = 0

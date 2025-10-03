@@ -30,14 +30,18 @@ from sklearn.linear_model import Ridge
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures
 
+from viperleed.calc.classes.executable.compiler import CompileTaskError
+from viperleed.calc.classes.executable.compiler import MissingCompilerError
+from viperleed.calc.classes.executable.compiler import MissingSourceFileError
+from viperleed.calc.classes.executable.compiler import SingleThreadCompileTask
 from viperleed.calc.classes.searchpar import SearchPar
 from viperleed.calc.constants import DEFAULT_TENSORS
+from viperleed.calc.files import iolib
 from viperleed.calc.files import iosearch
 from viperleed.calc.files import parameters
 from viperleed.calc.files import searchpdf
 from viperleed.calc.files.displacements import readDISPLACEMENTS_block
 from viperleed.calc.lib import leedbase
-from viperleed.calc.lib.checksums import validate_multiple_files
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.time_utils import ExecutionTimer
 from viperleed.calc.lib.time_utils import ExpiringOnCountTimer
@@ -147,6 +151,233 @@ class SigbusError(TensErLEEDSearchError):
         )
     log_records = ('received signal SIGBUS',
                    'undefined portion of a memory object')
+
+
+class SearchCompileTask(SingleThreadCompileTask):
+    """Information to compile an executable for the search."""
+
+    short_name = 'search'
+    src_to_oname = {
+        'search*': 'search.o',
+        'lib.search*': 'lib.search.o',
+        'restrict.f': 'restrict.o',
+        'intarr_hashing*': 'intarr_hashing.o',
+        }
+    static_src_files = (
+        # Only one file whose name does not depend on other runtime
+        # information (i.e., usage of MPI or TensErLEED version)
+        'src/GLOBAL',
+        )
+
+    def __init__(self, source_dir, executable_id, tl_version):
+        """Initialize instance."""
+        super().__init__(source_dir, executable_id)
+        self._use_mpi = None
+        self._version = tl_version
+
+    @property
+    def use_mpi(self):
+        """Return whether the search is compiled for an MPI execution."""
+        if self._use_mpi is None:
+            raise CompileTaskError('Information about MPI usage is missing. '
+                                   'Call .infer_uses_mpi(rpars) before.')
+        return self._use_mpi
+
+    @property
+    def uses_gfortran(self):
+        """Return whether the current compiler is the GNU one."""
+        return any(s in self.compiler[0]
+                   # Assume that mpifort uses gfortran
+                   for s in ('gfortran', 'mpifort'))
+
+    def copy_source_files_to_cwd(self):
+        """Copy all the source files to the current directory.
+
+        Returns
+        -------
+        copied : list of str
+            Names of the source files that were copied to the
+            current directory.
+
+        Raises
+        ------
+        MissingSourceFileError
+            If any of the expected source files is not found.
+        FileNotFoundError
+            If the pre-compiled random-number generator is
+            needed but it is not found.
+        """
+        copied = super().copy_source_files_to_cwd()
+        # One special file: random-number generation
+        randname = self._random_generator_name
+        if randname:
+            try:
+                shutil.copy2(self._source_dir / f'lib/{randname}', randname)
+            except FileNotFoundError:
+                logger.error(f'Could not find required {randname} file. '
+                             'You may have forgotten to compile random_.c.')
+                raise
+            copied.append(randname)
+        return copied
+
+    @classmethod
+    def from_rpars(self, rpars, **kwargs):
+        """Create a SearchCompileTask with info taken from `rpars`."""
+        kwargs.setdefault('tl_version', rpars.TL_VERSION)
+        return super().from_rpars(**kwargs)
+
+    def ensure_compiler_available(self, rpars):
+        """Ensure there is a valid Fortran compiler present."""
+        _find_compiler = None
+        if self.use_mpi and not rpars.FORTRAN_COMP_MPI[0]:                      # TODO: this may mask problems of PARAMETERS settings when a search is run as the first segment if the specified compiler does not exist.
+            _find_compiler = rpars.getFortranMpiComp
+        elif not rpars.FORTRAN_COMP[0]:                                         # TODO: this may mask problems of PARAMETERS settings when a search is run as the first segment if the specified compiler does not exist.
+            _find_compiler = rpars.getFortranComp
+        if _find_compiler:
+            try:
+                _find_compiler()
+            except Exception as exc:                                            # TODO: better exception
+                _mpi = 'MPI ' if self.use_mpi else ''
+                logger.error(f'No fortran {_mpi}compiler found, cancelling...')
+                raise MissingCompilerError('Fortran compile error') from exc
+        self.compiler = (rpars.FORTRAN_COMP_MPI if self.use_mpi
+                         else rpars.FORTRAN_COMP)
+
+    def infer_uses_mpi(self, rpars):
+        """Determine if this search should be compiled for MPI execution."""
+        n_cores = rpars.N_CORES
+        self._use_mpi = n_cores > 1 and shutil.which('mpirun')
+        if self.use_mpi:
+            return
+        reason = (
+            f'The N_CORES parameter is set to {n_cores}' if n_cores <= 1
+            else 'mpirun is not present'
+            )
+        logger.warning(f'{reason}. The search will be run without '
+                       'parallelization. This will be much slower!')
+
+    def run(self, rpars, *args, **kwargs):
+        """Compile a search executable."""
+        self.infer_uses_mpi(rpars)
+        super().run(rpars, *args, **kwargs)
+
+    @property
+    def _random_generator_name(self):
+        """Return the name of the pre-compiled random-number generator."""
+        # pylint: disable-next=magic-value-comparison
+        if self._version > '1.7.3':
+            return None
+        return 'MPIrandom_.o' if self.use_mpi else 'random_.o'
+
+    def _get_dynamic_source_files(self):
+        """Yield paths to runtime-generated source files."""
+        # restrict.f is created in the same directory
+        yield self.exec_dir / 'restrict.f'
+
+    def _get_static_source_files(self):
+        """Yield paths to the static source files to be compiled and linked."""
+        # Here we need some care, as the modules to be compiled [same
+        # order as returned in self.get_source_files()], need (i) to be
+        # compiled in the right order (main should go last as it has
+        # "use ..." directives), and (ii) may have different names
+        # depending on whether we use the MPI version or not, and (iii)
+        # may even not be used.
+
+        # lib source file may be lib.search* or, in some early
+        # versions, also lib.search.mpi*
+        try:
+            yield self._get_maybe_mpi_source_file(
+                'lib/lib.search',
+                # pylint: disable-next=magic-value-comparison
+                self.use_mpi and self._version <= '1.7.3',
+                )
+        except StopIteration:
+            err = (f'Could not find {self.long_name} source file '
+                   f'lib/lib.search* in {self._source_dir}')
+            raise MissingSourceFileError(err) from None
+
+        # intarr_hashing is not mandatory                                       # TODO: this seems not to be true, as compiling without it fails. May be true for early versions, perhaps?
+        try:
+            yield self._get_hashing_source_file()
+        except StopIteration:
+            pass
+
+        # All the rest
+        yield from super()._get_static_source_files()
+
+        # And only as last the main source file,
+        # which may be search* or search.mpi*
+        try:
+            yield self._get_maybe_mpi_source_file('src/search', self.use_mpi)
+        except StopIteration:
+            err = (f'Could not find {self.long_name} source file '
+                   f'in {self._source_dir}')
+            raise MissingSourceFileError(err) from None
+
+    def _get_hashing_source_file(self):
+        """Return the intarr_hashing file, if available."""
+        return next(self._source_dir.glob('lib/intarr_hashing*.f90'))
+
+    def _get_maybe_mpi_source_file(self, base_pattern, use_mpi):
+        """Return the path to an MPI/non-MPI source file."""
+        if use_mpi:
+            return next(self._source_dir.glob(f'{base_pattern}.mpi*'))
+        src_files = (f for f in self._source_dir.glob(f'{base_pattern}*')
+                     # pylint: disable-next=magic-value-comparison
+                     if 'mpi' not in f.name)
+        return next(src_files)
+
+    def _prepare_compile_and_link_steps(self, src_file_names):
+        """Return compiling and linking tasks for fortran_compile_batch.
+
+        Parameters
+        ----------
+        src_file_names : Sequence of str
+            Each is the name of a source file that may be compiled
+            to a corresponding object file. Only those src_file_names
+            that match any of the patterns in self.src_to_oname are
+            considered.
+
+        Returns
+        -------
+        compile_steps : list of tuples
+            Compilation steps, ready to use in fortran_compile_batch.
+        link_step : tuple
+            Step for liking compiled object files into a single
+            executable. Ready to use in fortran_compile_batch.
+        """
+        compile_steps, link_step = super()._prepare_compile_and_link_steps(
+            src_file_names,
+            )
+
+        # (1) Modify the compilation flags to specify the need for
+        # fixed-format compatibility.
+        _needs_fixed_format = any(source.endswith('.f90')                       # TODO: originally would only check lib/lib.search*, src/search*, and lib/intarr_hashing*
+                                  for (_, source, _) in compile_steps)
+        _format_tag = (
+            '' if not _needs_fixed_format
+            else '--fixed-form' if self.uses_gfortran else '-fixed'
+            )
+        try:
+            main_compile_ind = next(                                                # TODO: why do we use the format tag only for "search.o", while we check also the other files for .f90?
+                i for i, (_, source, _) in enumerate(compile_steps)
+                if source.startswith('search')
+                )
+        except StopIteration:
+            pass
+        else:
+            pre, src_name, post = compile_steps[main_compile_ind]
+            compile_steps[main_compile_ind] = (f'{pre} {_format_tag}',
+                                               src_name,
+                                               post)
+
+        # (2) Add random-number generator to list of linked modules
+        randname = self._random_generator_name
+        if randname:
+            pre, link_names, post = link_step
+            link_step = (pre, f'{link_names} {randname}', post)
+
+        return compile_steps, link_step
 
 
 def processSearchResults(sl, rp, search_log_path, final=True):
@@ -783,126 +1014,13 @@ def search(sl, rp):
         rp.setHaltingLevel(3)
         return None
 
-    # Decide whether to use parallelization
-    usempi = rp.N_CORES > 1 and shutil.which('mpirun')
-    if not usempi:
-        reason = (
-            f'The N_CORES parameter is set to {rp.N_CORES}' if rp.N_CORES <= 1
-            else 'mpirun is not present'
-            )
-        logger.warning(f'{reason}. The search will be run without '
-                       'parallelization. This will be much slower!')
+    # Get Fortran files and compile
+    compiler = SearchCompileTask.from_rpars(rp)
+    compiler.run(rp)
 
-    _find_compiler = None
-    if usempi and not rp.FORTRAN_COMP_MPI[0]:
-        _find_compiler = rp.getFortranMpiComp
-    elif not rp.FORTRAN_COMP[0]:
-        _find_compiler = rp.getFortranComp
-    if _find_compiler:
-        try:
-            _find_compiler()
-        except Exception as exc:
-            _mpi = 'mpi ' if usempi else ''
-            logger.error(f'No fortran {_mpi}compiler found, cancelling...')
-            raise FileNotFoundError('Fortran compile error') from exc
-
-    # get fortran files
-    try:
-        tl_source = rp.get_tenserleed_directory()
-        tl_path = tl_source.path
-        srcpath = tl_path / 'src'
-        if usempi:
-            src_file = next(srcpath.glob('search.mpi*'), None)
-        else:
-            src_files = (f for f in srcpath.glob('search*')
-                         if 'mpi' not in f.name)
-            src_file = next(src_files, None)
-        if src_file is None:
-            raise FileNotFoundError('No Fortran source for '
-                                    f'search in {tl_path}')
-        shutil.copy2(src_file, src_file.name)
-        libpath = tl_path / 'lib'
-        libpattern = 'lib.search'
-        if usempi and rp.TL_VERSION <= Version('1.7.3'):
-            libpattern += '.mpi'
-        lib_file = next(libpath.glob(libpattern + '*'), None)
-        if lib_file is None:
-            raise FileNotFoundError(f'File {libpattern}.f not found.')
-
-        # copy to work dir
-        shutil.copy2(lib_file, lib_file.name)
-        hashing_file = next(libpath.glob("intarr_hashing*.f90"), None)
-        if hashing_file:
-            hashname = hashing_file.name
-            shutil.copy2(hashing_file, hashname)
-        else:
-            hashname = ""
-
-        randname = 'MPIrandom_.o' if usempi else 'random_.o'
-        if rp.TL_VERSION <= Version('1.7.3'):
-            # Try to copy randomizer lib object file
-            # These are short C scripts - use pre-compiled versions
-            try:
-                shutil.copy2(libpath / randname, randname)
-            except FileNotFoundError:
-                logger.error(f'Could not find required {randname} file. '
-                             'You may have forgotten to compile random_.c.')
-                raise
-
-        globalname = "GLOBAL"
-        shutil.copy2(srcpath / globalname, globalname)
-    except Exception:
-        logger.error("Error getting TensErLEED files for search: ")
-        raise
-
-    # Validate TensErLEED input files
-    if not rp.TL_IGNORE_CHECKSUM:
-        files_to_check = (lib_file,
-                          src_file,
-                          srcpath / globalname,
-                          hashing_file)
-        validate_multiple_files(files_to_check, logger,
-                                "search", rp.TL_VERSION)
-
-    # Prepare to compile fortran files
-    searchname = f'search-{rp.timestamp}'
-    fcomp = rp.FORTRAN_COMP_MPI if usempi else rp.FORTRAN_COMP
-    logger.info('Compiling fortran input files...')
-
-    # compile task could be inherited from general CompileTask (issue #43)
-    ctasks = [(f"{fcomp[0]} -o lib.search.o -c", lib_file.name, fcomp[1])]
-    if hashname:
-        ctasks.append((f"{fcomp[0]} -c", hashname, fcomp[1]))
-    ctasks.append((f"{fcomp[0]} -o restrict.o -c", "restrict.f", fcomp[1]))
-    _fixed_format = any(f.endswith('.f90')
-                        for f in (lib_file.name, src_file.name, hashname))
-    is_gfortran = any(s in fcomp[0]
-                      # Assume that mpifort uses gfortran
-                      for s in ('gfortran', 'mpifort'))
-    format_tag = ''
-    if _fixed_format:
-        format_tag =  '--fixed-form' if is_gfortran else '-fixed'
-    ctasks.append(
-        (f"{fcomp[0]} -o search.o -c {format_tag}", src_file.name, fcomp[1])
-        )
-    to_link = "search.o lib.search.o restrict.o"
-    if rp.TL_VERSION <= Version('1.7.3'):
-        to_link += f" {randname}"
-    if hashname:
-        to_link += " intarr_hashing.o"
-    ctasks.append((f"{fcomp[0]} -o {searchname}", to_link, fcomp[1]))
-    compile_log = "compile-search.log"
-    try:
-        leedbase.fortran_compile_batch(ctasks, logname=compile_log)
-    except Exception:
-        leedbase.copy_compile_log(rp, Path(compile_log),
-                                  save_as='search-compile')
-        logger.error("Error compiling fortran files: ", exc_info=True)
-        raise
-    logger.debug("Compiled fortran files successfully")
-    # run
+    # Run
     if rp.LOG_SEARCH:
-        search_log_path = Path(searchname).with_suffix('.log')
+        search_log_path = Path(compiler.executable.name).with_suffix('.log')
         logger.info(f"Search log will be written to file {search_log_path}.")
     else:
         search_log_path = None
@@ -965,15 +1083,14 @@ def search(sl, rp):
                 "and SD.TL for progress information.")
 
     # Prepare the command to be run via subprocess
-    executable = os.path.join('.', searchname)
-    command = [] if not usempi else ['mpirun', '-n', str(rp.N_CORES)]
-    if usempi and is_gfortran:
+    command = [] if not compiler.use_mpi else ['mpirun', '-n', str(rp.N_CORES)]
+    if compiler.use_mpi and compiler.uses_gfortran:
         # Assume we're using OpenMPI: we need to specify the use of all
         # CPU threads explicitly, otherwise OpenMPI will use only the
         # physical cores. However, our auto-detected N_CORES counts all
         # the logical cores, not only the physical ones.
         command.append('--use-hwthread-cpus')
-    command.append(executable)
+    command.append(str(compiler.executable.resolve()))
 
     while repeat:                                                               # TODO: all this mess would be nicer to handle with a state machine approach. This would at least help readability on the various ways things are handled
         repeat = False
@@ -1328,15 +1445,10 @@ def search(sl, rp):
                 logger.warning('Failed to deleted redundant domain delta file '
                                + file)
     # process files
-    try:
-        os.rename('PARAM', 'search-PARAM')
-    except Exception:
-        logger.warning("Failed to rename search input file PARAM to "
-                       "search-PARAM")
-    try:
-        os.rename('rf.info', 'search-rf.info')
-    except Exception:
-        logger.warning("Failed to rename search input file rf.info to "
-                       "search-rf.info")
+    to_rename = {
+        'PARAM': 'search-PARAM',
+        'rf.info': 'search-rf.info',
+        }
+    iolib.rename_files('search input', to_rename)
     if lastconfig is not None:
         rp.searchResultConfig = lastconfig

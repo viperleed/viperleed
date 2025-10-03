@@ -9,26 +9,30 @@ __copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
 __created__ = '2020-08-11'
 __license__ = 'GPLv3+'
 
-import copy
+from dataclasses import dataclass
+from dataclasses import field
 import logging
-import os
 from pathlib import Path
 import shutil
-import subprocess
 
 import fortranformat as ff
 import numpy as np
 
+from viperleed.calc.classes.executable.compiler import Fortran77CompileTask
+from viperleed.calc.classes.executable.compiler import ParallelizedCompilePool
+from viperleed.calc.classes.executable.compiler import ParallelizedCompileTask
+from viperleed.calc.classes.executable.runner import ParallelizedRunPool
+from viperleed.calc.classes.executable.runner import ParallelizedRunTask
+from viperleed.calc.classes.executable.runner import RunTaskError
+from viperleed.calc.classes.executable.runner import SingleThreadRunTask
 from viperleed.calc.constants import DEFAULT_TENSORS
-from viperleed.calc.files import beams
+from viperleed.calc.files import beams as iobeams
+from viperleed.calc.files import iolib
 from viperleed.calc.files import iorefcalc
 from viperleed.calc.files.ivplot import plot_iv
 from viperleed.calc.lib import fs_utils
 from viperleed.calc.lib import leedbase
-from viperleed.calc.lib import parallelization
-from viperleed.calc.lib.checksums import validate_multiple_files
 from viperleed.calc.lib.context import execute_in_dir
-from viperleed.calc.lib.version import Version
 
 logger = logging.getLogger(__name__)
 _TENSOR_INPUT_FILES = (
@@ -41,38 +45,13 @@ _TENSOR_INPUT_FILES = (
     'POSCAR',
     'VIBROCC',
     )
+_MUFTIN_NAME = 'muftin.f'
+_SMALL_LMAX = 6
+_SMALL_INTENSITY = 1e-10
 
-# TODO: we should have a parent class for compile tasks (issue #43)
-# CompileTask subclasses would need a class-level list of
-# glob patterns for retrieving source files. Probably allowing
-# a special "{__sourcedir__}" format specifier to be formatted
-# with .format(__sourcedir__=self.source_dir) before globbing.
-# Similar considerations regarding the base names for foldername
-# and exename.
-# TODO: when implementing the compile task class, we should also
-# refactor the tenserleed source class such that we can directly use
-# zipped source directories
-class RefcalcCompileTask:
+
+class RefcalcCompileTask(ParallelizedCompileTask, Fortran77CompileTask):
     """Information to compile a reference calculation executable.
-
-    Attributes
-    ----------
-    exename : str
-        File name of the executable that will be compiled.
-    foldername : str
-        Name of the folder in which `exename` can be found
-        after successful compilation.
-    fortran_comp : tuple
-        Compiler and compilation flags.
-    lmax : int
-        The maximum angular momentum quantum number used
-        for the reference calculation.
-    param : str
-        Contents of the PARAM file, defining array dimensions
-        for compilation.
-    source_dir : Path
-        Path to the folder containing the static Fortran
-        source files to be compiled.
 
     Notes
     -----
@@ -81,785 +60,235 @@ class RefcalcCompileTask:
     the reference calculation to be compiled.
     """
 
-    def __init__(self, param, lmax, fortran_comp, sourcedir):
+    exec_dir_fmt = '{__name__}-compile_LMAX{__id__}'
+    long_name = 'reference calculation'
+    short_name = 'refcalc'
+    src_to_oname = {
+        'ref-calc*': 'main.o',
+        'lib.tleed*': 'lib.tleed.o',
+        _MUFTIN_NAME: 'muftin.o',
+        }
+    static_src_files = (
+        'lib/lib.tleed*',
+        'src/ref-calc*',
+        'src/GLOBAL',
+        )
+
+    # lmax is the executable_id
+    def __init__(self, source_dir, lmax, param):
         """Initialize instance.
 
         Parameters
         ----------
-        param : str
-            Contents of the PARAM file, defining array dimensions
-            for compilation.
+        source_dir : Path
+            Path to the folder containing the static Fortran
+            source files to be compiled.
         lmax : int
             The maximum angular momentum quantum number used
             for the reference calculation. This value affects
-            both the .foldername and the .exename attributes.
-        fortran_comp : tuple
-            Compiler and compilation flags.
-        sourcedir : Path
-            Path to the folder containing the static Fortran
-            source files to be compiled.
+            both the .exec_dir and the .executable attributes.
+        param : str
+            Contents of the PARAM file, defining array dimensions
+            for compilation.
 
         Returns
         -------
         None.
         """
-        self.exename = f'refcalc-{lmax}'
-        self.foldername = f'refcalc-compile_LMAX{lmax}'
-        self.fortran_comp = fortran_comp
         self.lmax = lmax
-        self.param = param
-        self.source_dir = Path(sourcedir).resolve()  # where the fortran files are
-
-        if os.name == 'nt':
-            self.exename += '.exe'
-
         self._basedir = Path.cwd()  # The main work folder
+        super().__init__(source_dir, lmax, param)
 
-    def __str__(self):
-        """Return a string representation of this RefcalcCompileTask."""
-        return f'{type(self).__name__} {self.foldername}'
-
-    @property
-    def logfile(self):
-        """Return the (relative) path to the compilation log file."""
-        return Path(self.foldername) / 'fortran-compile.log'
-
-    @property
-    def compile_log_name(self):
-        """Name of the log file as it should appear in compile_logs."""
-        return self.foldername
-
-    def get_source_files(self):
-        """Return a tuple of source files needed for running a refcalc."""
-        sourcedir = Path(self.source_dir).resolve()
-        libpath = sourcedir / 'lib'
-        srcpath = sourcedir / 'src'
-        lib_tleed = next(libpath.glob('lib.tleed*'), None)
-        srcname = next(srcpath.glob('ref-calc*'), None)
-        globalname = srcpath / "GLOBAL"
-        _muftin = self._basedir / "muftin.f"
-        muftinname =_muftin if _muftin.is_file() else None
-        if any(f is None for f in (srcname, lib_tleed)):
-            raise RuntimeError(f"Source files missing in {sourcedir}")          # TODO: use a more appropriate custom exception in CompileTask (e.g., MissingSourceFileError)
-        return lib_tleed, srcname, globalname, muftinname
-
-    def copy_source_files_to_local(self):
-        """Copy ref-calc files to current directory."""
-        for filepath in self.get_source_files():
-            if filepath:
-                shutil.copy2(filepath, filepath.name)
+    def _get_dynamic_source_files(self):
+        """Yield paths to the runtime-generated source files."""
+        muftin = self._basedir / _MUFTIN_NAME
+        if muftin.is_file():
+            yield self._source_dir / _MUFTIN_NAME
 
 
-# TODO: similar to RefcalcCompileTask, also RefcalcRunTask could
-# profit from some refactoring to collect portions of code similar
-# to those in deltas.DeltaRunTask (to be done in #43).
-class RefcalcRunTask:
-    """Information for executing a reference calculation.
-
-    Attributes
-    ----------
-    collect_at : Pathlike
-        Folder to which the results of the calculation should be
-        moved after completion. Only used if not `single_threaded`.
-    comptask : RefcalcCompileTask
-        The task that was used to create an executable for this
-        calculation.
-    energy : float
-        The electron energy (in electronvolts) for this reference
-        calculation. Only used if not `single_threaded`.
-    fin : str
-        Contents of the input piped to the reference-calculation
-        executable. It is edited at runtime if not `single_threaded`.
-    foldername : str
-        Name of the temporary directory in which calculations
-        should be executed. Only used if not `single_threaded`.
-    logname : str
-        Name of the log file to which runtime information is
-        collected. Only used if not `single_threaded`.
-    single_threaded : bool
-        Whether this reference calculation uses one thread or
-        it is a part of a larger calculation that is split over
-        multiple threads.
-    tl_version : Version
-        The TensErLEED version used to compile the executable.
-    """
-
-    def __init__(self, fin, energy, comptask, logname,
-                 collect_at='', single_threaded=False, tl_version=0.):
-        """Initialize instance.
-
-        Parameters
-        ----------
-        fin : str
-            Contents of the input piped to the reference-calculation
-            executable. It is edited at runtime if not `single_threaded`.
-        energy : float
-            The electron energy (in electronvolts) for this reference
-            calculation. Only used if not `single_threaded`.
-        comptask : RefcalcCompileTask
-            The task that was used to create an executable for this
-            calculation.
-        logname : str
-            Name of the log file to which runtime information is
-            collected. Only used if not `single_threaded`.
-        collect_at : Pathlike, optional
-            Folder to which the results of the calculation should be
-            moved after completion. Only used if not `single_threaded`.
-            Default is the directory in which this RefcalcRunTask
-            is executed.
-        single_threaded : bool, optional
-            Whether this reference calculation uses one thread or
-            it is a part of a larger calculation that is split over
-            multiple threads. Default is False.
-        tl_version : float or Version, optional
-            The TensErLEED version used to compile the executable.
-            Default is 0.
-        """
-        self.collect_at = collect_at
-        self.comptask = comptask
-        self.energy = energy
-        self.fin = fin
-        self.foldername = f'refcalc-part_{energy:.2f}eV'
-        self.logname = logname
-        self.single_threaded = single_threaded
-        self.tl_version = tl_version
+class SingleThreadedRefcalcTask(SingleThreadRunTask):
+    """A refcalc that does all energies in Fortran code."""
 
     @property
     def name(self):
         """Return a name for this task."""
-        return '(single-threaded)' if self.single_threaded else self.foldername
+        return '(single-threaded)'
 
-    def __str__(self):
-        """Return a string representation of this RefcalcRunTask."""
-        return f'{type(self).__name__} {self.name}'
-
-
-# TODO: this is largely overlapping with deltas.compile_delta. It could
-# become a method of RefcalcCompileTask (or, better, its ABC once we
-# do #43.
-def compile_refcalc(comptask):
-    """Compile a reference calculation executable.
-
-    Compilation is performed in the comptask.foldername
-    subfolder of the current directory. This function may
-    be executed by parallelized workers.
-
-    Parameters
-    ----------
-    comptask : RefcalcCompileTask
-        Information about the compilation to be performed.
-
-    Returns
-    -------
-    error_info : str
-        Description of any error that occurred while compiling.
-    """
-    workfolder = Path(comptask.foldername).resolve()
-    # Make compilation subfolder and go there
-    try:
-        workfolder.mkdir()
-    except FileExistsError:
-        logger.warning(f'Folder {workfolder.name} already exists. '
-                       'Contents may get overwritten.')
-    with execute_in_dir(workfolder):
-        # write PARAM:
-        try:
-            Path('PARAM').write_text(comptask.param, encoding='utf-8')
-        except OSError:
-            logger.error('Error writing PARAM file: ', exc_info=True)
-            return (f'Error encountered by {comptask} '
-                    'while trying to write PARAM file.')
-        try:
-            comptask.copy_source_files_to_local()
-        except OSError:
-            logger.error('Error getting TensErLEED files for refcalc: ',
-                         exc_info=True)
-            return (f'Error encountered by {comptask} while '
-                    'trying to fetch fortran source files')
-
-        # TODO: we could skip this, if we implemented
-        # a general CompileTask (Issue #43)
-        (libname, srcname, _, muftinname) = (
-             str(fname.name) if fname is not None else None
-             for fname in comptask.get_source_files()
-             )
-
-        # compile
-        compiler = comptask.fortran_comp
-        compile_list = [
-            (srcname, 'main.o'),
-            (libname, 'lib.tleed.o'),
-            ]
-        if muftinname:
-            compile_list.append((muftinname, 'muftin.o'))
-        ctasks = [(f'{compiler[0]} -o {oname} -c', fname, compiler[1])
-                  for fname, oname in compile_list]
-        _, object_files = zip(*compile_list)
-        ctasks.append(
-            (f'{compiler[0]} -o {comptask.exename}',
-             ' '.join(object_files),
-             compiler[1])
+    def _at_startup(self):
+        """Emit log messages right before executing this task."""
+        super()._at_startup()
+        logger.info(
+            f'{self.long_name.capitalize()} running without parallelization. '
+            'Set the N_CORES parameter to speed it up.'
             )
-        try:
-            leedbase.fortran_compile_batch(ctasks)
-        except Exception as exc:
-            logger.error(f'Error compiling fortran files: {exc}')
-            return f'Fortran compile error in {comptask}'
-    return ''
 
 
-# TODO: there is some repeated code here and in deltas.run_delta.
-# This function could become a concrete method of RefcalcRunTask
-# when we solve #43
-def run_refcalc(runtask):
-    """Run (a part of) the reference calculation.
+class ParallelizedRefcalcTask(ParallelizedRunTask):
+    """A refcalc for a single energy, parallelized in Python."""
 
-    The calculation is executed in the current working directory
-    (if in single-threaded mode) or a temporary subfolder (if only
-    a subset of energies should be calculated). The subfolder is
-    created when needed, and removed upon successful execution.
+    def __init__(self,
+                 compile_task,
+                 piped_input,
+                 energy,
+                 tl_version,
+                 collect_at,
+                 **kwargs):
+        """Initialize instance.
 
-    Parameters
-    ----------
-    runtask : RefcalcRunTask
-        The worker that contains information about the (part of
-        the) reference calculation to execute.
+        Parameters
+        ----------
+        compile_task : RefcalcCompileTask
+            The task that was used to create an executable for this
+            calculation.
+        piped_input : str
+            Contents of the input piped to the reference-calculation
+            executable. It is automatically adapted to this task's
+            energy and LMAX.
+        energy : float
+            The electron energy (in electronvolts) for this reference
+            calculation. Only used if not `single_threaded`.
+        tl_version : Version
+            The TensErLEED version used to compile the executable.
+        collect_at : Pathlike, optional
+            Folder to which the results of the calculation should be
+            moved after completion.
+        **kwargs : object
+            Keyword arguments passed unaltered to the parent class.
 
-    Returns
-    -------
-    error_info : str
-        A message with information about errors occurred during
-        execution of `runtask`.
-    """
-    base = Path.cwd()
-    workfolder = base if runtask.single_threaded else base/runtask.foldername
-    if not runtask.single_threaded:
-        try:
-            workfolder.mkdir()
-        except FileExistsError:
-            logger.warning(f'Folder {workfolder.name} already '
-                           'exists. Contents may get overwritten.')
+        Returns
+        -------
+        None.
+        """
+        super().__init__(compile_task, piped_input, **kwargs)
+        self._energy = energy
+        self._tl_version = tl_version
+        self._collect_at = Path(collect_at).resolve()
+        self._piped_input = self._adapt_piped_input()
+        self._exec_dir = Path(f'{self.short_name}-part_{energy:.2f}eV')
 
-    with execute_in_dir(workfolder):
-        if runtask.single_threaded:
-            log_file = Path(runtask.logname)
-            fin = runtask.fin
+    @property
+    def name(self):
+        """Return a name for this task."""
+        return self.exec_dir.name
+
+    def _adapt_piped_input(self):
+        """Return a modified version of self._piped_input to fit this task."""
+        # Energy is in the second line.
+        comment, _, rest = self._piped_input.split('\n', maxsplit=2)
+        # pylint: disable-next=magic-value-comparison
+        if self._tl_version < '1.7.0':
+            e_formatter = ff.FortranRecordWriter('3F7.2')
+            e_justify = 24
         else:
-            log_file = Path('refcalc.log')
-            fin = edit_fin_energy_lmax(runtask)
-            try:
-                Path('refcalc-FIN').write_text(fin, encoding='utf-8')
-            except OSError:
-                pass  # local FIN is just for information...
+            e_formatter = ff.FortranRecordWriter('3F9.2')
+            e_justify = 30
+        egy_line = e_formatter.write([self._energy, self._energy + 0.01, 1.0])
+        egy_line = f'{egy_line:<{e_justify}}EI,EF,DE'
+        # Now replace LMAX, making sure 'LMAX' can be part of the directory
+        # name. This works because, even if the directory were to be named
+        # LMAX, there is a timestamp after it rather than a '\n'
+        before_lmax, after_lmax = rest.split('   LMAX', maxsplit=1)
+        before_lmax, *_ = before_lmax.rsplit('\n', maxsplit=1)
+        lmax_line = str(self._compile_task.lmax).rjust(3).ljust(45) + 'LMAX'
+        fin = '\n'.join(
+            (comment, egy_line, before_lmax, lmax_line, after_lmax.lstrip())
+            )
+        return fin
 
-        # get executable
-        exename = runtask.comptask.exename
-        try:
-            shutil.copy2(base/runtask.comptask.foldername/exename, workfolder)
-        except OSError:
-            logger.error('Error getting refcalc executable: ', exc_info=True)
-            return (f'Error encountered by {runtask}: '
-                    'Failed to get refcalc executable.')
-        # run execution
-        with log_file.open('w', encoding='utf-8') as log:
-            try:
-                subprocess.run(str(workfolder/exename),
-                               input=fin,
-                               encoding='ascii',
-                               stdout=log,
-                               stderr=log,
-                               check=False)
-            except Exception:
-                logger.error('Error while executing reference calculation '
-                             f'{runtask.name}. Also check refcalc log file.',
-                             exc_info=True)
-                return (f'Error encountered by {runtask}: '
-                        'Error during refcalc execution.')
-
-        if runtask.single_threaded:
-            return ''
-
-        # move/copy files out
-        targetpath = (Path(runtask.collect_at).resolve() if runtask.collect_at
-                      else base)
-        energy = f'_{runtask.energy:.2f}eV'
+    def _collect_results(self):
+        """Move/copy results to global collection path."""
+        dest = self._collect_at
+        energy = f'_{self._energy:.2f}eV'
         tensorfiles = (f for f in Path().glob('T_*') if f.is_file())
         for tensor in tensorfiles:
-            try:   # move instead of copy to not duplicate the large files
-                fs_utils.move(tensor, targetpath/f'{tensor.name}{energy}')
-            except OSError:
-                logger.error('Failed to copy refcalc output file '
+            try:  # Move instead of copy: They're large.
+                fs_utils.move(tensor, dest/f'{tensor.name}{energy}')
+            except OSError as exc:
+                logger.error(f'Failed to copy {self.short_name} output file '
                              f'{tensor} to main folder.', exc_info=True)
-                return (f'Error encountered by {runtask}: '
-                        'Failed to copy Tensor file out.')
+                raise RunTaskError('Failed to copy Tensor file out.',
+                                   task=self) from exc
         try:
-            shutil.copy2('fd.out', targetpath/f'fd{energy}.out')
-        except OSError:
-            logger.error('Failed to copy refcalc output file fd.out '
+            shutil.copy2('fd.out', dest/f'fd{energy}.out')
+        except OSError as exc:
+            logger.error(f'Failed to copy {self.short_name} output file fd.out '
                          'to main folder.', exc_info=True)
-            return (f'Error encountered by {runtask}: '
-                    'Failed to copy fd.out file out.')
+            raise RunTaskError('Failed to copy fd.out file out.',
+                               task=self) from exc
         try:
-            shutil.copy2('amp.out', targetpath/f'amp{energy}.out')
+            shutil.copy2('amp.out', dest/f'amp{energy}.out')
         except FileNotFoundError:
-            if runtask.tl_version >= Version('1.7.3'):
-                logger.warning('Refcalc output file amp.out not found.')
+            # pylint: disable-next=magic-value-comparison
+            if self._tl_version >= '1.7.3':
+                logger.warning(f'{self.short_name.capitalize()} output file '
+                               'amp.out not found.')
         except OSError as exc:      # warn but continue
-            logger.warning('Failed to copy refcalc output file '
+            logger.warning(f'Failed to copy {self.short_name} output file '
                            f'amp.out to main folder: {exc}')
-        # append log
-        log = ''
+
+    def _fetch_input_files(self):
+        """Write local FIN to file."""
         try:
-            log = log_file.read_text(encoding='utf-8')
+            Path(f'{self.short_name}-FIN').write_text(self._piped_input,
+                                                      encoding='utf-8')
         except OSError:
-            logger.warning(f'Could not read local refcalc log {log_file}')
-        if log:
-            global_log_path = base / runtask.logname
-            try:  # pylint: disable=too-many-try-statements
-                with global_log_path.open('a', encoding='utf-8') as global_log:
-                    global_log.write(
-                        f'\n\n### STARTING LOG FOR {runtask.name} ###\n\n{log}'
-                        )
-            except OSError:
-                logger.warning('Error writing refcalc log part '
-                               f'{runtask.name}: ', exc_info=True)
-    # clean up
-    try:
-        shutil.rmtree(workfolder)
-    except OSError:
-        logger.warning(f'Error deleting folder {runtask.foldername}')
-    return ''
+            pass  # local FIN is just for information
 
 
-def edit_fin_energy_lmax(runtask):
-    """modify FIN: replace the energy range (second line)"""
-    comment, _, rest = runtask.fin.split("\n", maxsplit=2)
-    if runtask.tl_version < Version('1.7.0'):
-        eformatter = ff.FortranRecordWriter('3F7.2')
-        lj = 24
-    else:
-        eformatter = ff.FortranRecordWriter('3F9.2')
-        lj = 30
-    energy = (eformatter.write([runtask.energy, runtask.energy + 0.01, 1.0])
-              .ljust(lj) + 'EI,EF,DE')
-    # now replace LMAX - now makes sure LMAX can be part of directory name
-    # this works because even if the directory were to be named LMAX, there is
-    #   a timestap after it rather than a \n
-    before_LMAX, after_LMAX = rest.split("   LMAX", maxsplit=1)
-    before_LMAX, *_ = before_LMAX.rsplit('\n', maxsplit=1)
-    after_LMAX = (str(runtask.comptask.lmax).rjust(3).ljust(45)
-                  + "LMAX" + after_LMAX)
-    # fin = finparts[0] + "\n" + nl + finparts[1]
-    fin = "\n".join((comment, energy, before_LMAX, after_LMAX))
-    return fin
-
-
-def refcalc(sl, rp, subdomain=False, parent_dir=Path()):
+def refcalc(slab, rpars, subdomain=False, parent_dir=None):
     """Main function to execute the reference calculation segment."""
-    if rp.domainParams:
-        refcalc_domains(rp)
+    if rpars.domainParams:
+        refcalc_domains(rpars)
         return
-    sl.update_cartesian_from_fractional(update_origin=True)
-    sl.update_layer_coordinates()
+    slab.update_cartesian_from_fractional(update_origin=True)
+    slab.update_layer_coordinates()
     # delete old refcalc-fd.out if present - not earlier because can be input
     #   for r-factor calculation if no refcalc is executed
     try:
-        os.remove("refcalc-fd.out")
+        Path('refcalc-fd.out').unlink()
     except FileNotFoundError:
         pass
-    try:
-        iorefcalc.writeAUXLATGEO(sl, rp)
-    except Exception:
-        logger.error("Exception during writeAUXLATGEO: ")
-        raise
-    try:
-        iorefcalc.writeAUXNONSTRUCT(sl, rp)
-    except Exception:
-        logger.error("Exception during writeAUXNONSTRUCT: ")
-        raise
-    if rp.TL_VERSION < Version('1.7.3'):
-        try:
-            beams.writeAUXBEAMS(ivbeams=rp.ivbeams, beamlist=rp.beamlist)
-        except Exception:
-            logger.error("Exception during writeAUXBEAMS: ")
-            raise
-    try:
-        iorefcalc.writeAUXGEO(sl, rp)
-    except Exception:
-        logger.error("Exception during writeAUXGEO: ")
-        raise
-    try:
-        fin = iorefcalc.collectFIN(version=rp.TL_VERSION)
-    except Exception:
-        logger.error("Exception while trying to collect input for "
-                     "refcalc FIN: ")
-        raise
-    try:
-        with open("refcalc-FIN", "w") as wf:
-            wf.write(fin)
-        logger.debug("Wrote input for refcalc as file refcalc-FIN.")
-    except Exception:
-        logger.error(
-            "Exception while trying to write refcalc-FIN file. "
-            "Execution will proceed. The exception was: ",
-            exc_info=True
-            )
-    if rp.TL_VERSION < Version('1.7.0'):   # muftin.f deprecated in version 1.7
-        try:
-            iorefcalc.writeMuftin(rp)
-        except Exception:
-            logger.error("Exception during writeMuftin: ")
-            raise
-    if rp.SUPPRESS_EXECUTION:
-        logger.warning("SUPPRESS_EXECUTION parameter is on. Reference "
-                       "calculation will not proceed. Stopping...")
-        rp.setHaltingLevel(3)
+    fin = _prepare_input_files(slab, rpars)
+    if rpars.SUPPRESS_EXECUTION:
+        logger.warning('SUPPRESS_EXECUTION parameter is on. Reference '
+                       'calculation will not proceed. Stopping...')
+        rpars.setHaltingLevel(3)
         return
 
-    energies = np.arange(rp.THEO_ENERGIES.start, rp.THEO_ENERGIES.stop+0.01,         # TODO: use better arange
-                         rp.THEO_ENERGIES.step)
-    tl_source = rp.get_tenserleed_directory()
-    tl_path = tl_source.path
-    rp.updateCores()
-    single_threaded = (rp.N_CORES <= 1)
-    if rp.FORTRAN_COMP[0] == "":
-        try:
-            rp.getFortranComp()
-        except Exception:
-            logger.error("No fortran compiler found, cancelling...")
-            raise RuntimeError("Fortran compile error")
+    energies = np.arange(rpars.THEO_ENERGIES.start,                             # TODO: use better arange
+                         rpars.THEO_ENERGIES.stop+0.01,
+                         rpars.THEO_ENERGIES.step)
+    rpars.updateCores()
+    single_threaded = rpars.N_CORES <= 1
 
     # first, figure out for which LMAX to compile:
-    uses_one_lmax = (
-        single_threaded
-        or rp.LMAX.has_single_value
-        or rp.TL_VERSION <= Version('1.6')
-        )
-    if uses_one_lmax:
-        which_lmax = {rp.LMAX.max,}
-    else:    # find appropriate LMAX per energy
-        ps_en = [(i, ps[0]*leedbase.HARTREE_TO_EV)
-                 for (i, ps) in enumerate(rp.phaseshifts)]
-        lmax = {}  # lmax as a function of energy
-        warn_small = True
-        warn_large = True
-        _, _max = rp.get_limits("LMAX")
-        for en in energies:
-            try:
-                ps_ind = [pe[0] for pe in ps_en if pe[1] >= en][0]
-            except IndexError:
-                if ps_en[-1][1] > en and ps_en[-1][1] - en > 1.:
-                    logger.warning(
-                        "No approriate phaseshifts found for {:.2f} eV. Will "
-                        "try highest available phaseshift energy {:.2f} eV "
-                        "instead.".format(en, ps_en[-1][1]))
-                ps_ind = len(rp.phaseshifts) - 1
-            lmax_cands = [1]
-            for site_ps in rp.phaseshifts[ps_ind][1]:
-                try:
-                    lmax_cands.append(max(
-                        [site_ps.index(v) for v in site_ps
-                         if abs(v) > rp.PHASESHIFT_EPS]) + 1)
-                except (IndexError, ValueError):
-                    pass
-            lmax[en] = min(max((rp.LMAX.min, *lmax_cands)), rp.LMAX.max)
-            if lmax[en] < 6 and warn_small:
-                warn_small = False
-                logger.debug("Found small LMAX value based on PHASESHIFT_EPS "
-                             f"parameter (LMAX = {lmax[en]}, E = {en:.2f} eV)")
-            if lmax[en] > _max:
-                lmax[en] = _max
-                if warn_large:
-                    warn_large = False
-                    logger.info("The LMAX found based on the PHASESHIFT_EPS "
-                                f"parameter is greater than {_max}, which is "
-                                "currently not supported. LMAX was set to "
-                                f"{_max}.")
-        which_lmax = set(lmax.values())
+    lmax_per_energy = _infer_lmax_values(rpars, energies, single_threaded)
 
     # collect compile tasks
-    comp_tasks = []
-    collect_param = ""
-    for lm in which_lmax:
-        try:
-            param = iorefcalc.writePARAM(sl, rp, lmax=lm)
-        except Exception:
-            logger.error("Exception during writePARAM: ",
-                         exc_info=rp.is_debug_mode)
-            raise
-        comp_tasks.append(
-            RefcalcCompileTask(param, lm, rp.FORTRAN_COMP, tl_path)
-            )
-        collect_param += f"### PARAM file for LMAX = {lm} ###\n\n{param}\n\n"
-    try:
-        with open("refcalc-PARAM", "w") as wf:
-            wf.write(collect_param)
-    except Exception:
-        # just for information, can continue
-        logger.warning("Error writing refcalc-PARAM file: ", exc_info=True)
-
-    # set up log
-    logname = "refcalc-"+rp.timestamp+".log"
-    if not single_threaded:
-        try:
-            with open(logname, "w") as wf:
-                wf.write(
-                    "Logs from multiple reference calculations are "
-                    "collected  here. Their order may not be preserved.\n")
-        except Exception:
-            logger.warning("Error creating refcalc log file. This will not "
-                           "affect execution, proceeding...")
-    # set up collection directory
-    if not single_threaded:
-        collection_dir = Path("refcalc-out").resolve()
-        if collection_dir.is_dir():
-            try:
-                shutil.rmtree(collection_dir)
-            except Exception:
-                logger.warning(
-                    "Failed to delete existing folder "
-                    + os.path.basename(collection_dir) + ". This may cause "
-                    f"old data to end up in the final {DEFAULT_TENSORS}, "
-                    "check results!"
-                    )
-        collection_dir.mkdir(parents=True, exist_ok=True)
+    comp_tasks_by_lmax = _prepare_compile_tasks(slab,
+                                                rpars,
+                                                set(lmax_per_energy.values()))
     # collect run tasks
-    ref_tasks = []
-    if not single_threaded:
-        for en in sorted(energies, reverse=True):
-            if len(which_lmax) == 1:
-                ct = comp_tasks[0]
-            else:
-                ct = next(ct for ct in comp_tasks if ct.lmax == lmax[en])
-            ref_tasks.append(RefcalcRunTask(fin, en, ct, logname,
-                                            collect_at=collection_dir,
-                                            single_threaded=False,
-                                            tl_version=rp.TL_VERSION))
-    else:
-        ct = comp_tasks[0]
-        ref_tasks.append(RefcalcRunTask(fin, -1, ct, logname,
-                                        single_threaded=True,
-                                        tl_version=rp.TL_VERSION))
-
-    # Validate TensErLEED checksums
-    if not rp.TL_IGNORE_CHECKSUM:
-        # @issue #43: this could be a class method
-        files_to_check = (file for file in comp_tasks[0].get_source_files()
-                          if file and 'muftin' not in file.name.lower())
-        validate_multiple_files(files_to_check,
-                                logger, "reference calculation",
-                                rp.TL_VERSION)
-
-    if single_threaded:
-        logger.info("Compiling fortran files...")
-        try:
-            r = compile_refcalc(comp_tasks[0])
-        except Exception:
-            # if something goes wrong copy log file to compile logs
-            leedbase.copy_compile_log(rp, comp_tasks[0].logfile,
-                                      comp_tasks[0].compile_log_name)
-            raise
-        if r:
-            logger.error(r)
-            raise RuntimeError("Error compiling fortran files.")
-        logger.info("Starting reference calculation...\n"
-                    "Refcalc log will be written to file "+logname)
-        logger.info("Reference calculation running without parallelization. "
-                    "Set the N_CORES parameter to speed it up.")
-        r = run_refcalc(ref_tasks[0])
-        if r:
-            logger.error(r)
-            raise RuntimeError("Error in reference calculation.")
-        logger.info("Reference calculation finished. Processing files...")
-    else:
-        # compile files
-        logger.info("Compiling fortran files...")
-        poolsize = min(len(comp_tasks), rp.N_CORES)
-        try:
-            parallelization.monitoredPool(rp, poolsize,
-                                          compile_refcalc,
-                                          comp_tasks,
-                                          update_from=parent_dir)
-        except Exception:
-            # save log files in case of error:
-            for ct in comp_tasks:
-                leedbase.copy_compile_log(rp, ct.logfile, ct.compile_log_name)
-            raise
-        if rp.STOP:
-            return
-        # run executions
-        logger.info("Running reference calculations...")
-        poolsize = min(len(ref_tasks), rp.N_CORES)
-        parallelization.monitoredPool(rp, poolsize, run_refcalc, ref_tasks,
-                                      update_from=parent_dir)
-        if rp.STOP:
-            return
-        logger.info("Reference calculations finished. Processing files...")
-
-    # clean up compile folders - AMI: move logs first to compile_logs !
-    for ct in comp_tasks:
-        leedbase.copy_compile_log(rp, ct.logfile, ct.compile_log_name)
-        try:
-            shutil.rmtree(ct.foldername)
-        except Exception:
-            logger.warning("Error deleting refcalc compile folder "
-                           + ct.foldername)
-
-    if not single_threaded:
-        iorefcalc.combine_fdout(oripath=collection_dir)
-        if 1 in rp.TENSOR_OUTPUT:
-            iorefcalc.combine_tensors(oripath=collection_dir)
-        try:
-            shutil.rmtree(collection_dir)
-        except Exception:
-            logger.warning("Failed to delete empty directory "
-                           + os.path.basename(collection_dir))
-
-    try:
-        rp.theobeams["refcalc"], rp.refcalc_fdout = iorefcalc.readFdOut()
-    except FileNotFoundError:
-        logger.error("fd.out not found after reference calculation. "
-                     "Check settings and refcalc log.")
-        raise
-    except Exception:
-        logger.error("Error reading fd.out after reference calculation. "
-                     "Check settings and refcalc log.")
-        raise
-    if rp.theobeams["refcalc"] is None:
-        logger.error("No data found in fd.out. Check if file is empty.")
-        raise RuntimeError                                                      # TODO: better exception
-    # clear oriState for atoms and sites, current state will be new origin
-    for at in sl:
-        at.oriState = None
-    for site in sl.sitelist:
-        site.oriState = None
-    # compare beam sets:
-    eq = True
-    eps = 1e-3
-    if len(rp.ivbeams) != len(rp.theobeams["refcalc"]):
-        eq = False
-        message = "Number of beams is inconsitent."
-    else:
-        eq = all([rp.ivbeams[i].isEqual(rp.theobeams["refcalc"][i], eps=eps)
-                  for i in range(0, len(rp.ivbeams))])
-        message = "Beam labels are inconsistent."
-    if not eq:
-        logger.error("The list of beams read from IVBEAMS is not "
-                     "equivalent to the list of beams in the fd.out file "
-                     "produced by the reference calculation! " + message)
-        rp.setHaltingLevel(2)
-    # check for beams with very low values
-    if not subdomain:
-        small_intensities = []
-        for b in [b for b in rp.theobeams["refcalc"]
-                  if max(b.intens.values()) < 1e-10]:
-            small_intensities.append(b.label)
-        if small_intensities:
-            logger.warning(
-                "Some calculated beams only contain very small intensities. "
-                "This may indicate that the beams do not exist for this "
-                "structure. Consider removing them from IVBEAMS: "
-                + ", ".join(small_intensities))
-    try:
-        beams.writeOUTBEAMS(rp.theobeams["refcalc"], filename="THEOBEAMS.csv")
-        theobeams_norm = copy.deepcopy(rp.theobeams["refcalc"])
-        for b in theobeams_norm:
-            b.normMax()
-        beams.writeOUTBEAMS(theobeams_norm, filename="THEOBEAMS_norm.csv")
-    except Exception:
-        logger.error("Error writing THEOBEAMS after reference "
-                     "calculation: ", exc_info=True)
-        rp.setHaltingLevel(2)
-    if len(rp.theobeams["refcalc"][0].complex_amplitude) != 0:
-        try:
-            beams.writeOUTBEAMS(rp.theobeams["refcalc"],
-                                filename="Complex_amplitudes_real.csv",
-                                which="amp_real")
-            beams.writeOUTBEAMS(rp.theobeams["refcalc"],
-                                filename="Complex_amplitudes_imag.csv",
-                                which="amp_imag")
-        except Exception:
-            logger.error("Error writing complex amplitudes after reference "
-                         "calculation.", exc_info=rp.is_debug_mode)
-    try:
-        plot_iv(theobeams_norm, "THEOBEAMS.pdf", formatting=rp.PLOT_IV)
-    except Exception:
-        logger.warning("Error writing THEOBEAMS.pdf after reference "
-                       "calculation.")
-
-    try:
-        os.rename('fd.out', 'refcalc-fd.out')
-    except Exception:
-        logger.warning("Failed to rename refcalc output file fd.out to "
-                       "refcalc-fd.out")
-    try:
-        os.rename('amp.out', 'refcalc-amp.out')
-    except FileNotFoundError:
-        pass
-    except Exception:
-        logger.warning("Failed to rename refcalc output file amp.out to "
-                       "refcalc-amp.out")
-    if 1 not in rp.TENSOR_OUTPUT:
+    collection_dir = _prepare_collection_directory(single_threaded)
+    logname = _prepare_run_log_file(rpars, single_threaded)
+    ref_tasks = _prepare_run_tasks(single_threaded,
+                                   energies,
+                                   comp_tasks_by_lmax,
+                                   lmax_per_energy,
+                                   fin,
+                                   logname,
+                                   collection_dir,
+                                   rpars.TL_VERSION)
+    should_stop = _compile_and_run_refcalc(rpars,
+                                           tuple(comp_tasks_by_lmax.values()),
+                                           ref_tasks,
+                                           single_threaded,
+                                           parent_dir or Path())
+    if should_stop:
         return
-
-    # Move and zip tensor files
-    rp.TENSOR_INDEX = leedbase.getMaxTensorIndex() + 1
-    rp.manifest.add(DEFAULT_TENSORS)
-    tensor_folder = Path(DEFAULT_TENSORS)
-    tensor_folder /= f'{DEFAULT_TENSORS}_{rp.TENSOR_INDEX:03d}'
-    tensor_folder.mkdir(parents=True, exist_ok=True)
-    for tensor_file in Path().glob('T_*'):
-        try:
-            tensor_file.replace(tensor_folder / tensor_file.name)
-        except OSError:
-            logger.error('Error moving Tensor files: ')
-            raise
-    for input_file in _TENSOR_INPUT_FILES:
-        try:
-            shutil.copy2(input_file, tensor_folder)
-        except FileNotFoundError:
-            continue
-        except OSError:
-            logger.warning(f'Failed to add input file {input_file} to '
-                           f'{DEFAULT_TENSORS} folder {tensor_folder.name}.')
-    try:
-        shutil.copy2('refcalc-fd.out', tensor_folder / 'refcalc-fd.out')
-    except Exception:
-        logger.warning('Failed to copy refcalc-fd.out '
-                       f'to {DEFAULT_TENSORS} folder.')
-
-    # remove references to Deltas from old tensors
-    _reinitialize_deltas(sl)
-
-
-def _reinitialize_deltas(slab):
-    """Remove references to deltas from previous tensors.
-
-    Delete old delta files in main work folder, if necessary
-    (there should not be any, unless there was an error). Also,
-    empty all atom.current_deltas because they would refer to
-    previous tensors.
-
-    Parameters
-    ----------
-    slab : Slab
-    """
-    # delete old delta files in main work folder, if necessary
-    deltas_to_remove = (f for f in Path().glob('DEL_*') if f.is_file())
-    for delta_file in deltas_to_remove:
-        try:
-            delta_file.unlink()
-        except Exception:
-            logger.warning(
-                "Error deleting old Delta file in work directory. This may "
-                "cause the delta file to incorrectly be labelled as belonging "
-                "with the new set of tensors.")
-
-    # empty atom.current_deltas, reset displacements and constraints
-    for at in slab:
-        at.current_deltas = []
-        at.initDisp(force=True)
-        at.constraints = {1: {}, 2: {}, 3: {}}
+    if not single_threaded:
+        _combine_parallelized_results(rpars, collection_dir)
+    _process_refcalc_results(rpars, slab, subdomain)
 
 
 def run_refcalc_for_one_domain(domain):
@@ -884,65 +313,524 @@ def run_refcalc_for_one_domain(domain):
                          f'for {domain}: ', exc_info=True)
             raise
 
-
-def refcalc_domains(rp):
+# TODO: diffs with single-domain:
+# - no warnings for small intensities
+# - no plotting of combined IV curves
+# - no combined complex amplitudes
+def refcalc_domains(rpars):
     """Runs reference calculations for the domains that require them."""
-    rr = [dp for dp in rp.domainParams if dp.refcalc_required]
-    if not rr:
-        logger.info("Found no domain which requires a reference calculation.")
+    need_refcalc = [d for d in rpars.domainParams if d.refcalc_required]
+    if not need_refcalc:
+        logger.info('Found no domain which requires a reference calculation.')
         return
     # make sure there's a compiler ready, and we know the number of cores:
-    if rp.FORTRAN_COMP[0] == "":
+    if rpars.FORTRAN_COMP[0] == "":                                             # TODO: use comp_task?
         try:
-            rp.getFortranComp()
+            rpars.getFortranComp()
         except Exception:
-            logger.error("No fortran compiler found, cancelling...")
+            logger.error('No fortran compiler found, cancelling...')
             raise
-    for dp in rp.domainParams:
-        dp.rpars.FORTRAN_COMP = rp.FORTRAN_COMP
-    rp.updateCores()  # if number of cores is not defined, try to find it
-    rr = [dp for dp in rp.domainParams if dp.refcalc_required]
-    logger.info("Running reference calculations in subfolders for domains: "
-                + ", ".join([d.name for d in rr]))
+    for dp in rpars.domainParams:                                               # TODO: probably CompileTask, or even Rparams should to this too
+        dp.rpars.FORTRAN_COMP = rpars.FORTRAN_COMP
+    rpars.updateCores()                                                         # TODO: would be better to also store these in the domains
+    logger.info('Running reference calculations in subfolders for domains: %s',
+                ', '.join(d.name for d in need_refcalc))
 
-    for dp in rr:
-        logger.info(f'Starting reference calculation for {dp}')
-        run_refcalc_for_one_domain(dp)
-    logger.info("Domain reference calculations finished.")
+    for domain in need_refcalc:
+        logger.info(f'Starting reference calculation for {domain}')
+        run_refcalc_for_one_domain(domain)                                      # TODO: should we check STOP?
+    logger.info('Domain reference calculations finished.')
 
-    if len(rr) < len(rp.domainParams):
+    if len(need_refcalc) < len(rpars.domainParams):
         return
-    # if refcalcs were done for all domains, get averaged beams
-    if 3 in rp.runHistory and rp.searchResultConfig:
-        weights = [rp.searchResultConfig[0][i][0]
-                   for i in range(0, len(rp.domainParams))]
+    # If refcalcs were done for all domains, get averaged beams                 # TODO: why not always (incl. if we run none)?
+    _process_refcalc_results_domains(rpars)
+
+
+def _check_theobeams_indices_consistent(rpars):
+    """Emit log messages if ivbeams and theobeams have inconsistent indices."""
+    theobeams = rpars.theobeams['refcalc']
+    same_length = len(rpars.ivbeams) == len(theobeams)
+    eps = 1e-3
+    equivalent = (
+        same_length
+        and all(ivbeam.isEqual(theobeam, eps=eps)
+                for ivbeam, theobeam in zip(rpars.ivbeams, theobeams))
+        )
+    if equivalent:
+        return
+    message = ('Number of beams is inconsistent.' if not same_length
+               else 'Beam labels are inconsistent.')
+    logger.error('The list of beams read from IVBEAMS is not '
+                 'equivalent to the list of beams in the fd.out file '
+                 f'produced by the reference calculation! {message}')
+    rpars.setHaltingLevel(2)
+
+
+def _clear_slab_oristate(slab):
+    """Remove all refcalc-state information from `slab`."""
+    for atom in slab:
+        atom.oriState = None
+    for site in slab.sitelist:
+        site.oriState = None
+
+
+def _combine_parallelized_results(rpars, collection_dir):
+    """Collate results from multiple reference-calculation energies."""
+    iorefcalc.combine_fdout(oripath=collection_dir)
+    if 1 in rpars.TENSOR_OUTPUT:
+        iorefcalc.combine_tensors(oripath=collection_dir)
+    try:
+        shutil.rmtree(collection_dir)
+    except OSError:
+        logger.warning('Failed to delete empty '
+                       f'directory {collection_dir.name}')
+
+
+def _compile_and_run_refcalc(rpars,
+                             comp_tasks,
+                             ref_tasks,
+                             single_threaded,
+                             parent_dir):
+    """Execute a reference calculation."""
+    if single_threaded:
+        should_stop = _compile_and_run_refcalc_single_threaded(rpars,
+                                                               comp_tasks[0],
+                                                               ref_tasks[0])
+    else:
+        should_stop = _compile_and_run_refcalc_in_parallel(rpars,
+                                                           comp_tasks,
+                                                           ref_tasks,
+                                                           parent_dir)
+    if not should_stop:
+        # Clean up compile folders
+        for comp_task in comp_tasks:
+            comp_task.remove_folder(rpars)
+    return should_stop
+
+
+def _compile_and_run_refcalc_in_parallel(rpars,
+                                         comp_tasks,
+                                         run_tasks,
+                                         parent_dir):
+    """Compile and execute a refcalc doing energies in a parallel manner."""
+    compiler = ParallelizedCompilePool(comp_tasks)
+    compiler.run(rpars, update_from=parent_dir)
+    if rpars.STOP:
+        return True
+    executable = ParallelizedRunPool(run_tasks)
+    executable.run(rpars, update_from=parent_dir)
+    if rpars.STOP:
+        return True
+    return False
+
+
+def _compile_and_run_refcalc_single_threaded(rpars, comp_task, run_task):
+    """Compile and execute a refcalc doing all energies in series."""
+    comp_task.run(rpars)
+    run_task.run()
+    return False
+
+
+def _infer_lmax_values(rpars, energies, single_threaded):
+    """Return the LMAX values needed for a refcalc with `energies`.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The parameters for the refcalc to be executed.
+    energies : Iterable of float
+        Energies (in eV) for which the reference calculation
+        should be performed.
+    single_threaded : bool
+        Whether the calculation will use one thread.
+
+    Returns
+    -------
+    lmax_per_energy : dict
+        Keys are the items of energies, values the corresponding LMAX.
+    """
+    uses_one_lmax = (
+        single_threaded
+        or rpars.LMAX.has_single_value
+        # pylint: disable-next=magic-value-comparison
+        or rpars.TL_VERSION <= '1.6'
+        )
+    if uses_one_lmax:
+        return {e: rpars.LMAX.max for e in energies}
+
+    # Find appropriate LMAX per energy
+    ps_energies = [(i, ps_egy_hartree*leedbase.HARTREE_TO_EV)
+                   for i, (ps_egy_hartree, *_) in enumerate(rpars.phaseshifts)]
+    max_ps_egy = ps_energies[-1][1]
+    lmax_per_energy = {}  # lmax as a function of energy
+    warn_small = True
+    warn_large = True
+    _, _max = rpars.get_limits('LMAX')
+    for energy in energies:
+        try:
+            ps_ind = next(ind
+                          for ind, ps_egy in ps_energies
+                          if ps_egy >= energy)
+        except StopIteration:
+            if max_ps_egy > energy + 1:
+                logger.warning(
+                    f'No approriate phase shifts found for {energy:.2f} eV. '
+                    'Will try highest available phase-shift energy '
+                    f'{max_ps_egy:.2f} eV instead.'
+                    )
+            ps_ind = -1
+        lmax_cands = {1, rpars.LMAX.min}
+        for site_ps in rpars.phaseshifts[ps_ind][1]:
+            lmax_cands.update(site_ell for site_ell, ps in enumerate(site_ps)
+                              if abs(ps) > rpars.PHASESHIFT_EPS)
+        lmax_per_energy[energy] = min(max(lmax_cands), rpars.LMAX.max)
+        if lmax_per_energy[energy] < _SMALL_LMAX and warn_small:
+            warn_small = False
+            logger.debug('Found small LMAX value based on PHASESHIFT_EPS '
+                         f'parameter (LMAX = {lmax_per_energy[energy]}, '
+                         f'E = {energy:.2f} eV)')
+        if lmax_per_energy[energy] > _max:
+            lmax_per_energy[energy] = _max
+            if warn_large:
+                warn_large = False
+                logger.info('The LMAX found based on the PHASESHIFT_EPS '
+                            f'parameter is greater than {_max}, which is '
+                            'currently not supported. LMAX was set to '
+                            f'{_max}.')
+    return lmax_per_energy
+
+
+def _warn_if_small_beam_intensities(rpars):
+    """Emit log messages if any calculated beam has very small intensity."""
+    small_intensities = ', '.join(b.label
+                                  for b in rpars.theobeams['refcalc']
+                                  if max(b.intens.values()) < _SMALL_INTENSITY)
+    if small_intensities:
+        logger.warning(
+            'Some calculated beams only contain very small intensities. This '
+            'may indicate that the beams do not exist for this structure. '
+            f'Consider removing them from IVBEAMS: {small_intensities}'
+            )
+
+
+def _pack_tensor(rpars):
+    """Copy all relevant files in a subfolder of Tensors."""
+    rpars.TENSOR_INDEX = leedbase.getMaxTensorIndex() + 1
+    rpars.manifest.add(DEFAULT_TENSORS)
+    tensor_folder = Path(DEFAULT_TENSORS)
+    tensor_folder /= f'{DEFAULT_TENSORS}_{rpars.TENSOR_INDEX:03d}'
+    tensor_folder.mkdir(parents=True, exist_ok=True)
+    for tensor_file in Path().glob('T_*'):
+        try:
+            tensor_file.replace(tensor_folder / tensor_file.name)
+        except OSError:
+            logger.error('Error moving Tensor files: ')
+            raise
+    for input_file in _TENSOR_INPUT_FILES:
+        try:
+            shutil.copy2(input_file, tensor_folder)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            logger.warning(f'Failed to add input file {input_file} to '
+                           f'{DEFAULT_TENSORS} folder {tensor_folder.name}.')
+    try:
+        shutil.copy2('refcalc-fd.out', tensor_folder / 'refcalc-fd.out')
+    except OSError:
+        logger.warning('Failed to copy refcalc-fd.out '
+                       f'to {DEFAULT_TENSORS} folder.')
+
+
+def _prepare_collection_directory(single_threaded):
+    """Return the path to the folder where results should be collected."""
+    if single_threaded:
+        return Path.cwd()
+
+    collection_dir = Path('refcalc-out').resolve()
+    if collection_dir.is_dir():
+        try:
+            shutil.rmtree(collection_dir)
+        except OSError:
+            logger.warning(
+                f'Failed to delete existing folder {collection_dir.name}. '
+                'This may cause old data to end up in the final '
+                f'{DEFAULT_TENSORS}, check results!'
+                )
+    collection_dir.mkdir(parents=True, exist_ok=True)
+    return collection_dir
+
+
+def _prepare_compile_tasks(slab, rpars, which_lmax):
+    """Return a list of RefcalcCompileTasks for a (`slab`, `rpars`) pair."""
+    tl_source = rpars.get_tenserleed_directory()
+    tl_path = tl_source.path
+    comp_tasks = []
+    comp_tasks_by_lmax = {}
+    collect_param = ''
+    for lmax in which_lmax:
+        try:
+            param = iorefcalc.writePARAM(slab, rpars, lmax=lmax)
+        except Exception:
+            logger.error('Exception during writePARAM: ',
+                         exc_info=rpars.is_debug_mode)
+            raise
+        comp_task = RefcalcCompileTask(tl_path, lmax, param)
+        comp_tasks.append(comp_task)
+        comp_tasks_by_lmax[lmax] = comp_task
+        collect_param += f'### PARAM file for LMAX = {lmax} ###\n\n{param}\n\n'
+    try:
+        Path('refcalc-PARAM').write_text(collect_param, encoding='utf-8')
+    except OSError:  # Just for information, can continue
+        logger.warning('Error writing refcalc-PARAM file: ', exc_info=True)
+    return comp_tasks_by_lmax
+
+
+def _prepare_input_files(slab, rpars):
+    """Create all input files needed for a reference calculation.
+
+    Parameters
+    ----------
+    slab : Slab
+        The slab for which to prepare input files.
+    rpars : Rparams
+        The run parameters corresponding to `slab`.
+
+    Returns
+    -------
+    fin_contents : str
+        Contents of the FIN file, the input piped to the refcalc
+        executable.
+    """
+
+    @dataclass
+    class _InputBuilder:
+        """How should an input file be written."""
+        func: callable
+        args: tuple = ()
+        kwargs: dict = field(default_factory=dict)
+        error_msg: str = None
+
+        def exec_(self):
+            """Execute self.func with self.args and self.kwargs."""
+            try:
+                return self.func(*self.args, **self.kwargs)
+            except Exception:
+                logger.error(self.error_msg
+                             or f'Exception during {self.func.__name__}:')
+                raise
+
+    to_write = [
+        _InputBuilder(iorefcalc.writeAUXLATGEO, args=(slab, rpars)),
+        _InputBuilder(iorefcalc.writeAUXNONSTRUCT, args=(slab, rpars)),
+        _InputBuilder(iorefcalc.writeAUXGEO, args=(slab, rpars)),
+        ]
+    # Now version-dependent files.
+    # pylint: disable-next=magic-value-comparison
+    if rpars.TL_VERSION < '1.7.3':
+        to_write.append(
+            _InputBuilder(iobeams.writeAUXBEAMS,
+                          kwargs={'ivbeams': rpars.ivbeams,
+                                  'beamlist': rpars.beamlist})
+            )
+    # pylint: disable-next=magic-value-comparison
+    if rpars.TL_VERSION < '1.7.0':  # muftin.f deprecated in v1.7
+        to_write.append(_InputBuilder(iorefcalc.writeMuftin, args=(rpars,)))
+
+    for writer in to_write:
+        writer.exec_()
+
+    fin_collector = _InputBuilder(
+        iorefcalc.collectFIN,
+        kwargs={'version': rpars.TL_VERSION},
+        error_msg='Exception while trying to collect input for refcalc FIN:',
+        )
+    fin_contents = fin_collector.exec_()
+    try:
+        Path('refcalc-FIN').write_text(fin_contents, encoding='utf-8')
+    except OSError:
+        logger.error(
+            'Exception while trying to write refcalc-FIN file. '
+            'Execution will proceed. The exception was: ',
+            exc_info=True,
+            )
+    else:
+        logger.debug('Wrote input for refcalc as file refcalc-FIN.')
+    return fin_contents
+
+
+# TODO: very similar to delta's one
+def _prepare_run_log_file(rpars, single_threaded):
+    """Create a log file for collating those of multiple calculations."""
+    log_name = f'refcalc-{rpars.timestamp}.log'
+    if single_threaded:
+        return log_name
+    log_header = ('Logs from multiple reference calculations are '
+                  'collected here. Their order may not be preserved.\n')
+    try:
+        Path(log_name).write_text(log_header, encoding='utf-8')
+    except OSError:
+        logger.warning('Error creating refcalc log file. This will not '
+                       'affect execution, proceeding...')
+    return log_name
+
+
+def _prepare_run_tasks(single_threaded,                                         # TODO: horrible
+                       energies,
+                       comp_tasks_by_lmax,
+                       lmax_per_energy,
+                       fin,
+                       logname,
+                       collection_dir,
+                       tl_version):
+    """Return a list of RefcalcRunTasks."""
+    kwargs = {  # Those common to all tasks
+        'piped_input': fin,
+        'log_name': logname,
+        }
+    if single_threaded:
+        comp_task = next(iter(comp_tasks_by_lmax.values()))
+        return [SingleThreadedRefcalcTask(compile_task=comp_task, **kwargs)]
+    kwargs.update({
+        'collect_at': collection_dir,
+        'tl_version': tl_version,
+        })
+    comptask_by_energy = {e: comp_tasks_by_lmax[lmax_per_energy[e]]
+                          for e in sorted(energies, reverse=True)}
+    return [ParallelizedRefcalcTask(comp_task, energy=energy, **kwargs)
+            for energy, comp_task in comptask_by_energy.items()]
+
+
+def _process_refcalc_results(rpars, slab, subdomain):
+    """Store refcalc results into `rpars` and `slab`."""
+    _store_refcalc_results(rpars)
+    _check_theobeams_indices_consistent(rpars)
+    if not subdomain:
+        _warn_if_small_beam_intensities(rpars)
+    _write_and_plot_calculated_beams(rpars)
+    _rename_refcalc_result_files()
+
+    # Clear oriState. Current state will be new origin
+    _clear_slab_oristate(slab)
+    if 1 in rpars.TENSOR_OUTPUT:
+        _pack_tensor(rpars)
+        _reinitialize_deltas(slab)
+
+
+def _process_refcalc_results_domains(rpars):
+    """Store results of a multi-domain refcalc into `rpars`."""
+    _store_domain_averaged_beams(rpars)
+    try:                                                                        # TODO: why not complex amplitudes? Why no plot?
+        iobeams.write_theobeams(rpars)
+    except Exception:
+        logger.error('Error writing THEOBEAMS after reference calculation.',
+                     exc_info=rpars.is_debug_mode)
+    try:
+        rpars.fdbeams['superpos'] = iobeams.writeFdOut(
+            rpars.theobeams['refcalc'],
+            rpars.beamlist,
+            filename='refcalc-fd.out',
+            header=rpars.systemName,
+            )
+    except Exception:
+        logger.error('Error writing averaged refcalc-fd.out for R-factor '
+                     'calculation.', exc_info=rpars.is_debug_mode)
+
+
+def _reinitialize_deltas(slab):
+    """Remove references to deltas from previous tensors.
+
+    Delete old delta files in main work folder, if necessary
+    (there should not be any, unless there was an error). Also,
+    empty all atom.current_deltas because they would refer to
+    previous tensors.
+
+    Parameters
+    ----------
+    slab : Slab
+    """
+    # delete old delta files in main work folder, if necessary
+    deltas_to_remove = (f for f in Path().glob('DEL_*') if f.is_file())
+    for delta_file in deltas_to_remove:
+        try:
+            delta_file.unlink()
+        except OSError:
+            logger.warning(
+                'Error deleting old Delta file in work directory. This may '
+                'cause the delta file to incorrectly be labelled as belonging '
+                'with the new set of tensors.'
+                )
+
+    # empty atom.current_deltas, reset displacements and constraints
+    for atom in slab:
+        atom.current_deltas = []
+        atom.initDisp(force=True)
+        atom.constraints = {1: {}, 2: {}, 3: {}}
+
+
+def _rename_refcalc_result_files():
+    """Give clearer names to the files generated by the Fortran code."""
+    files = {'fd.out': 'refcalc-fd.out'}
+    optional_files = {'amp.out': 'refcalc-amp.out'}
+    iolib.rename_files('refcalc output', files, optional_files)
+
+
+def _store_domain_averaged_beams(rpars):
+    """Store in rpars.theobeams the average of those from domains."""
+    if 3 in rpars.runHistory and rpars.searchResultConfig:
+        weights = [rpars.searchResultConfig[0][i][0]
+                   for i in range(0, len(rpars.domainParams))]
         logger.info(
-            "Reference calculations were done for all domains. Getting "
-            "weighted average over domain beams, using weights from last "
-            "search result...")
+            'Reference calculations were done for all domains. Getting '
+            'weighted average over domain beams, using weights from last '
+            'search result...'
+            )
     else:
         weights = None
         logger.info(
-            "Reference calculations were done for all domains, but no "
-            "area weights for the different domains are available yet. "
-            "Getting unweighted average over domain beams...")
-    rp.theobeams["refcalc"] = beams.averageBeams([dp.rpars.theobeams["refcalc"]
-                                                  for dp in rp.domainParams],
-                                                 weights=weights)
+            'Reference calculations were done for all domains, but no '
+            'area weights for the different domains are available yet. '
+            'Getting unweighted average over domain beams...'
+            )
+    beams_to_average = [domain.rpars.theobeams['refcalc']
+                        for domain in rpars.domainParams]
+    rpars.theobeams['refcalc'] = iobeams.averageBeams(beams_to_average,
+                                                      weights=weights)
+
+
+def _store_refcalc_results(rpars):
+    """Store the results of the most-recent refcalc from CWD into `rpars`."""
     try:
-        beams.writeOUTBEAMS(rp.theobeams["refcalc"], filename="THEOBEAMS.csv")
-        theobeams_norm = copy.deepcopy(rp.theobeams["refcalc"])
-        for b in theobeams_norm:
-            b.normMax()
-        beams.writeOUTBEAMS(theobeams_norm, filename="THEOBEAMS_norm.csv")
+        iobeams.store_fdout(rpars, 'refcalc')
+    except FileNotFoundError:
+        logger.error('fd.out not found after reference calculation. '
+                     'Check settings and refcalc log.')
+        raise
     except Exception:
-        logger.error("Error writing THEOBEAMS after reference calculation.",
-                     exc_info=rp.is_debug_mode)
+        logger.error('Error reading fd.out after reference calculation. '
+                     'Check settings and refcalc log.')
+        raise
+    if rpars.theobeams['refcalc'] is None:
+        logger.error('No data found in fd.out. Check if file is empty.')
+        raise RuntimeError
+
+
+def _write_and_plot_calculated_beams(rpars):
+    """Save to file beams (and amplitudes) produced by the refcalc."""
     try:
-        rp.superpos_specout = beams.writeFdOut(rp.theobeams["refcalc"],
-                                               rp.beamlist,
-                                               filename="refcalc-fd.out",
-                                               header=rp.systemName)
+        theobeams_norm = iobeams.write_theobeams(rpars)
     except Exception:
-        logger.error("Error writing averaged refcalc-fd.out for R-factor "
-                     "calculation.", exc_info=rp.is_debug_mode)
+        logger.error('Error writing THEOBEAMS after reference calculation: ',
+                     exc_info=True)
+        rpars.setHaltingLevel(2)
+    if len(rpars.theobeams['refcalc'][0].complex_amplitude) != 0:
+        try:
+            iobeams.write_complex_amplitudes(rpars.theobeams['refcalc'])
+        except Exception:
+            logger.error('Error writing complex amplitudes after reference '
+                         'calculation.', exc_info=rpars.is_debug_mode)
+    try:
+        plot_iv(theobeams_norm, 'THEOBEAMS.pdf', formatting=rpars.PLOT_IV)
+    except Exception:
+        logger.warning('Error writing THEOBEAMS.pdf after reference '
+                       'calculation.')

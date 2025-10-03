@@ -164,8 +164,17 @@ at the end'''
 class TestWriteDeltaInputFile:
     """Tests for the write_delta_input_file function."""
 
+    @fixture(name='make_task')
+    def factory_make_task(self, mocker):
+        """Return a fake DeltaRunTask."""
+        def _make(name='', **kwargs):
+            task = mocker.MagicMock(**kwargs)
+            task.name = name
+            return task
+        return _make
+
     @fixture(name='mock_tasks')
-    def fixture_mock_tasks(self, mocker):
+    def fixture_mock_tasks(self, make_task, mocker):
         """Return fake compile and run tasks."""
         compile_tasks = (
             mocker.MagicMock(param='param 1. Has one runtaks'),
@@ -173,15 +182,15 @@ class TestWriteDeltaInputFile:
             mocker.MagicMock(param='param 3. Has no runtasks'),
             )
         run_tasks = (
-            mocker.MagicMock(comptask=compile_tasks[0],
-                             deltaname='DEL_runtask_1',
-                             din_short='comp 1, short 1'),
-            mocker.MagicMock(comptask=compile_tasks[1],
-                             deltaname='DEL_runtask_2',
-                             din_short='comp 2, short 1'),
-            mocker.MagicMock(comptask=compile_tasks[1],
-                             deltaname='DEL_runtask_3',
-                             din_short='comp 2, short 2'),
+            make_task(compiled=compile_tasks[0],
+                      name='DEL_runtask_1',
+                      din_short='comp 1, short 1'),
+            make_task(compiled=compile_tasks[1],
+                      name='DEL_runtask_2',
+                      din_short='comp 2, short 1'),
+            make_task(compiled=compile_tasks[1],
+                      name='DEL_runtask_3',
+                      din_short='comp 2, short 2'),
             )
         return compile_tasks, run_tasks
 

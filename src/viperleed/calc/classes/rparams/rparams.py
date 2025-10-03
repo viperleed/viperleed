@@ -230,8 +230,11 @@ class Rparams:
         self.expbeams_file_name = ''     # EXPBEAMS or EXPBEAMS.csv?
         self.phaseshifts = []
         self.phaseshifts_firstline = ''  # contains parameters for MUFTIN
-        self.refcalc_fdout = ''
-        self.superpos_specout = ''
+        self.fdbeams= {
+            # Contents of .out files from Fortran, i.e., raw beams
+            'refcalc': '',
+            'superpos': '',
+            }
         self.best_v0r = None     # best value for v0r from previous R-factor
         self.disp_blocks = []    # tuples (lines, name) in DISPLACEMENTS file
         self.disp_block_read = False  # current displacements block read?
@@ -699,7 +702,7 @@ class Rparams:
                               'compiler not found.')
             raise FileNotFoundError('Fortran compiler not found')
         if found == 'ifort':
-            self.FORTRAN_COMP = [
+            self.FORTRAN_COMP = [                                               # On Windows these seem not to be enough: e.g., refcalc complains it can't find LAPACK/BLAS names (unresolved external symbol CGETRF/CGETRS/CGEMM). See https://groups.google.com/g/comp.lang.fortran/c/icAbMgqz8a0?pli=1
                 'ifort -O2 -I/opt/intel/mkl/include',
                 '-L/opt/intel/mkl/lib/intel64 -lmkl_intel_lp64 '
                 '-lmkl_intel_thread -lmkl_core -liomp5 -lpthread -lm -ldl '

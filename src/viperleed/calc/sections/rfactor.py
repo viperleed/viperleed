@@ -10,22 +10,19 @@ __created__ = '2020-08-11'
 __license__ = 'GPLv3+'
 
 import logging
-import os
 from pathlib import Path
-import shutil
-import subprocess
 
 import numpy as np
 
+from viperleed.calc.classes.executable.compiler import SingleThreadCompileTask
+from viperleed.calc.classes.executable.runner import SingleThreadRunTask
 from viperleed.calc.constants import DEFAULT_OUT
-from viperleed.calc.constants import DEFAULT_SUPP
 from viperleed.calc.constants import DEFAULT_TENSORS
+from viperleed.calc.files import beams as iobeams
+from viperleed.calc.files import iolib
 from viperleed.calc.files import iorfactor
 from viperleed.calc.files import iotensors
-from viperleed.calc.files.iorefcalc import readFdOut
-from viperleed.calc.lib import fs_utils
 from viperleed.calc.lib import leedbase
-from viperleed.calc.lib.checksums import validate_multiple_files
 
 try:
     from viperleed.calc.wrapped.rfactor import r_factor_new as rf
@@ -35,99 +32,122 @@ else:
     from viperleed.calc.wrapped.error_codes import check_ierr
     _HAS_NEW_R_FACTOR = True
 
+_SMALL_R = 1e-5
 logger = logging.getLogger(__name__)
 
 
-def rfactor(sl, rp, index, for_error=False, only_vary=None):                    # TODO: Parameters __doc__
+class RfactorCompileTask(SingleThreadCompileTask):
+    """Information to compile an executable for the R-Factor calculation."""
+
+    long_name = 'R-factor calculation'
+    short_name = 'rfactor'
+    src_to_oname = {
+        'rfactor.*': 'main.o',
+        'rfacsb*': 'rfacsb.o',
+        }
+    static_src_files = (
+        'src/rfactor.*',
+        'lib/rfacsb*',
+        )
+
+
+class RfactorRunTask(SingleThreadRunTask):
+    """A task for executing the R-factor calculation."""
+
+
+def rfactor(slab, rpars, index, for_error=False, only_vary=None):               # TODO: Parameters __doc__
     """Runs the r-factor calculation for either the reference calculation
     (index 11) or the superpos (index 12)."""
-    if rp.THEO_ENERGIES.n_energies < 2:
-        logger.info("Only one theoretical energy found: Cannot "
-                    "calculate a meaningful R-Factor. Stopping...")
+    if rpars.THEO_ENERGIES.n_energies < 2:
+        logger.info('Only one theoretical energy found: Cannot '
+                    'calculate a meaningful R-Factor. Stopping...')
         return []
-    if for_error and rp.best_v0r is None:
+    if for_error and rpars.best_v0r is None:
         # Cannot proceed with planned section
-        err_msg = ("Cannot calculate R-factor for error without a stored"
-                   "V0r value. Execute a normal R-factor calculation first.")
-        rp.setHaltingLevel(3)
+        err_msg = ('Cannot calculate R-factor for error without a stored '
+                   'V0r value. Execute a normal R-factor calculation first.')
+        rpars.setHaltingLevel(3)
         logger.error(err_msg)
         raise RuntimeError(err_msg)
 
     # Both refcalc (11) and superpos should work fine with new R-factor
-    if index == 11:
-        name = "refcalc"
-    else:
-        name = "superpos"
-    _need_spectra = (index == 11 and not len(rp.refcalc_fdout)
-                     or index == 12 and not len(rp.superpos_specout))
+    _need_spectra = not rpars.fdbeams[_index_to_section(index)]
     if _need_spectra:
-        _fetch_and_check_spectra(rp, index, name)
-    theobeams = rp.theobeams[name]
-    expbeams = rp.expbeams
+        _fetch_and_check_spectra(rpars, index)
+    expbeams = rpars.expbeams
 
     # Branch off for new R factor calculation
-    if not rp.R_FACTOR_LEGACY and _HAS_NEW_R_FACTOR:                            # TODO: we may want to raise some errors if we want to use it but it's not there
-        return run_new_rfactor(sl, rp, for_error, name, theobeams, expbeams)
-    return run_legacy_rfactor(sl, rp, for_error, name, theobeams, index, only_vary)
+    if not rpars.R_FACTOR_LEGACY and _HAS_NEW_R_FACTOR:                         # TODO: we may want to raise some errors if we want to use it but it's not there
+        return run_new_rfactor(slab, rpars, for_error, index, expbeams)
+    return run_legacy_rfactor(slab, rpars, for_error, index, only_vary)
 
 
-def _fetch_and_check_spectra(rp, index, name):
+def _fetch_and_check_spectra(rpars, index):
     """Look for full-dynamic spectra, then check consistency."""
-    if index == 11:
-        fn = Path("refcalc-fd.out")
-    else:
-        fn = Path("superpos-spec.out")
+    name = _index_to_section(index)
+    fd_file = (Path('refcalc-fd.out') if index == 11
+               else Path('superpos-spec.out'))
     directory = None
     path = None
-    if fn.is_file():
+    if fd_file.is_file():
         directory = Path.cwd().name
-        path = fn
-    elif (DEFAULT_OUT / fn).is_file():
+        path = fd_file
+    elif (DEFAULT_OUT / fd_file).is_file():
         directory = DEFAULT_OUT
-        path = DEFAULT_OUT / fn
+        path = DEFAULT_OUT / fd_file
     elif index == 11:
         # try getting from Tensors
-        iotensors.fetch_unpacked_tensor(rp.TENSOR_INDEX)
-        directory = Path(f"{DEFAULT_TENSORS}_{rp.TENSOR_INDEX:03d}")
-        if (DEFAULT_TENSORS / directory / fn).is_file():
-            path = DEFAULT_TENSORS / directory / fn
+        iotensors.fetch_unpacked_tensor(rpars.TENSOR_INDEX)
+        directory = Path(f'{DEFAULT_TENSORS}_{rpars.TENSOR_INDEX:03d}')
+        if (DEFAULT_TENSORS / directory / fd_file).is_file():
+            path = DEFAULT_TENSORS / directory / fd_file
 
     if path:
-        logger.warning("R-factor calculation was called without stored "
-                       f"spectrum data. Reading from file {fn} in {directory} "
-                       "folder...")
+        logger.warning('R-factor calculation was called without stored '
+                       f'spectrum data. Reading from file {fd_file} in '
+                       f'{directory} folder...')
     else:
-        logger.error("Cannot execute R-factor calculation: no stored "
-                     f"spectrum data and no {fn} file was found.")
-        raise RuntimeError("No spectrum data found")
+        logger.error('Cannot execute R-factor calculation: no stored '
+                     f'spectrum data and no {fd_file} file was found.')
+        raise RuntimeError('No spectrum data found')
     try:
-        theobeams, theospec = readFdOut(readfile=path)
+        iobeams.store_fdout(rpars, name, readfile=path)
     except Exception:
-        logger.error(f"Failed to read {path}")
+        logger.error(f'Failed to read {path}')
         raise
 
     # if we haven't returned, then it was read. check data vs ivbeams:
-    if index == 11:
-        rp.refcalc_fdout = theospec
-    else:
-        rp.superpos_specout = theospec
-    rp.theobeams[name] = theobeams
-
     eps = 1e-3
-    consistent = (len(rp.ivbeams) == len(theobeams)
+    theobeams = rpars.theobeams[name]
+    consistent = (len(rpars.ivbeams) == len(theobeams)
                   and all(any(ivbeam.isEqual(theobeam, eps=eps)
                               for theobeam in theobeams)
-                              for ivbeam in rp.ivbeams))
+                              for ivbeam in rpars.ivbeams))
     if not consistent:
-        logger.error("The list of beams read from IVBEAMS is not equivalent "
-                     f"to the list of beams in {path}. R-Factor calculation "
-                     "cannot proceed.")
-        raise ValueError("Contradiction in beam sets")
+        logger.error('The list of beams read from IVBEAMS is not equivalent '
+                     f'to the list of beams in {path}. R-Factor calculation '
+                     'cannot proceed.')
+        raise ValueError('Contradiction in beam sets')
 
 
-def run_new_rfactor(sl, rp, for_error, name, theobeams, expbeams):
+def _index_to_section(section_index):
+    """Return an R-factor section name from its index."""
+    _index_to_name = {
+        11: 'refcalc',
+        12: 'superpos',
+        }
+    try:
+        return _index_to_name[section_index]
+    except KeyError:
+        raise ValueError('Unknown R-factor section '
+                         f'index {section_index}') from None
+
+
+def run_new_rfactor(sl, rp, for_error, index, expbeams):
     logger.debug("Using new R-factor calculation. This is still experimental!")
     which_r = rp.R_FACTOR_TYPE
+    name = _index_to_section(index)
+    theobeams = rp.theobeams[name]
 
     if which_r == 1:
         n_derivs = 1
@@ -421,182 +441,147 @@ def run_new_rfactor(sl, rp, for_error, name, theobeams, expbeams):
     return rfaclist
 
 
-def run_legacy_rfactor(sl, rp, for_error, name, theobeams, index, only_vary):
+def run_legacy_rfactor(slab, rpars, for_error, index, only_vary):
+    """Execute the R-factor calculation using TensErLEED."""
+    section_name = _index_to_section(index)
+    _write_input_files(slab, rpars, section_name, for_error, only_vary)
 
-    if index == 11:
-        theospec = rp.refcalc_fdout
-    elif index == 12:
-        theospec = rp.superpos_specout
-    # WEXPEL before PARAM, to make sure number of exp. beams is correct
-    try:
-        iorfactor.writeWEXPEL(sl, rp, theobeams, for_error=for_error)
-    except Exception:
-        logger.error("Exception during writeWEXPEL: ")
-        raise
-    try:
-        iorfactor.writeRfactPARAM(rp, theobeams,
-                                  for_error=for_error,
-                                  only_vary=only_vary)
-    except Exception:
-        logger.error("Exception during writeRfactPARAM: ")
-        raise
-
-    # get fortran files and compile
-    try:
-        tl_source = rp.get_tenserleed_directory()
-        tl_path = tl_source.path
-        libpath = tl_path / "lib"
-        libname = next(libpath.glob("rfacsb*"))                                 # StopIteration??
-        srcpath = tl_path / "src"
-        srcname = next(srcpath.glob("rfactor.*"))                               # StopIteration??
-        shutil.copy2(libname, libname.name)  # Copy here from source
-        shutil.copy2(srcname, srcname.name)  # Copy here from source
-    except Exception:
-        logger.error(
-            "Error getting TensErLEED files for r-factor calculation:"
-            )
-        raise
-    if rp.SUPPRESS_EXECUTION:
-        logger.warning("SUPPRESS_EXECUTION parameter is on. R-factor "
-                       "calculation will not proceed. Stopping...")
-        rp.setHaltingLevel(3)
+    if rpars.SUPPRESS_EXECUTION:
+        logger.warning('SUPPRESS_EXECUTION parameter is on. R-factor '
+                       'calculation will not proceed. Stopping...')
+        rpars.setHaltingLevel(3)
         return []
-    # validate checksums
-    if not rp.TL_IGNORE_CHECKSUM:
-        files_to_check = (Path(libpath) / libname,
-                          Path(srcpath) / srcname)
-        validate_multiple_files(files_to_check, logger,
-                                "R-factor", rp.TL_VERSION)
 
-    logger.info("Compiling fortran input files...")
-    rfacname = f"rfactor-{rp.timestamp}"
-    if rp.FORTRAN_COMP[0] == "":
-        rp.getFortranComp()
-    # compile
-    _pre, _post = rp.FORTRAN_COMP
-    ctasks = [
-        (f"{_pre} -o rfacsb.o -c", libname.name, _post),
-        (f"{_pre} -o main.o -c", srcname.name, _post),
-        (f"{_pre} -o {rfacname}", "rfacsb.o main.o", _post)
-        ]
+    # Get Fortran files and compile
+    compiler = RfactorCompileTask.from_rpars(rpars)
+    compiler.run(rpars)
 
-    # Compile
-    compile_log = Path("compile-rfactor.log")
+    # Run
+    executable = RfactorRunTask(compiler,
+                                piped_input=rpars.fdbeams[section_name])
+    executable.run()
+    logger.info(f'Finished {executable.long_name}. Processing files...')
+
+    _rename_input_files()
     try:
-        leedbase.fortran_compile_batch(ctasks, logname=compile_log)
+        r_per_beam = _process_outputs(rpars, for_error, section_name)
     except Exception:
-        logger.error("Error compiling fortran files: ", exc_info=True)
-        # move compile log to compile_logs directory
-        leedbase.copy_compile_log(rp, compile_log, "rfactor-compile")
-        raise
-
-    # move log file to supp
-    try:
-        fs_utils.move(compile_log, "compile_logs" / compile_log)
-    except OSError:
-        logger.warning(f"Could not move {compile_log} to {DEFAULT_SUPP}")
-    # run
-    rfaclogname = Path(rfacname).with_suffix(".log")
-    logger.info(
-        "Starting R-factor calculation...\n"
-        f"R-factor log will be written to file {rfaclogname}"
-        )
-    try:
-        with rfaclogname.open("w") as log:
-            subprocess.run(
-                str(Path(rfacname).resolve()),
-                input=theospec,
-                encoding="ascii",
-                stdout=log,
-                stderr=log,
-                )
-    except Exception:
-        logger.error("Error during R-factor calculation. "
-                     "Also check R-factor log file.")
-        raise
-    logger.info("Finished R-factor calculation. Processing files...")
-    # rename and move files
-    try:
-        os.rename("WEXPEL", "rfactor-WEXPEL")
-    except OSError:
-        logger.warning("Failed to rename R-factor input "
-                       "file WEXPEL to rfactor-WEXPEL")
-    try:
-        os.rename("PARAM", "rfactor-PARAM")
-    except OSError:
-        logger.warning("Failed to rename R-factor input "
-                       "file PARAM to rfactor-PARAM")
-    if not Path("ROUT").is_file():
-        logger.error("No ROUT file was found after R-Factor calculation!")
-        rp.setHaltingLevel(2)
+        rpars.setHaltingLevel(2)
         return []
+
+    if not for_error:
+        _write_rfactor_plots(rpars, r_per_beam, section_name)
+    return r_per_beam
+
+
+def _process_outputs(rpars, for_error, section_name):
+    """Process R-factor results and return R-factors per beam."""
+    if not Path('ROUT').is_file():
+        logger.error('No ROUT file was found after R-Factor calculation!')
+        raise FileNotFoundError('ROUT not found.')
 
     # read output
     if for_error:
         try:
-            rfaclist = iorfactor.readROUTSHORT()
+            return iorfactor.readROUTSHORT()
         except Exception:
-            logger.error("Error reading ROUTSHORT file",
-                         exc_info=rp.is_debug_mode)
-            rp.setHaltingLevel(2)
-        return rfaclist
+            logger.error('Error reading ROUTSHORT file',
+                         exc_info=rpars.is_debug_mode)
+            raise
 
-    try:
-        (rfac, r_int, r_frac), v0rshift, rfaclist = iorfactor.readROUT()
-    except Exception:  # TODO catch correct exception
-        logger.error("Error reading ROUT file", exc_info=rp.is_debug_mode)
-        rp.setHaltingLevel(2)
-        return []
+    _remove_old_rout_files()
+    rfaclist = _store_r_factor_results(rpars, section_name)
+    # Rename ROUT file
+    to_rename = {'ROUT': f'R_OUT_{section_name}_R={rpars.last_R:.4f}'}
+    iolib.rename_files('R-factor output', to_rename)
+    return rfaclist
 
-    logger.info("With inner potential shift of {:.2f} eV: "
-                "R = {:.4f}\n".format(v0rshift, rfac))
-    rp.best_v0r = v0rshift
+
+def _remove_old_rout_files():
+    """Delete R_OUT* files from previous calculations."""
     dir_list = [Path(), Path(DEFAULT_OUT)]
     for dir_name in dir_list:
-        for f_name in dir_name.glob(f"R_OUT*"):
+        for f_name in dir_name.glob('R_OUT*'):
             if not f_name.is_file():
                 continue
-            try:  # delete old R_OUT files
+            try:
                 f_name.unlink()
-            except Exception:
+            except OSError:
                 pass
-    if rfac <= 0.00001:
+
+
+def _rename_input_files():
+    """Rename inuput files from the Fortran code."""
+    to_rename = {'WEXPEL': 'rfactor-WEXPEL',
+                 'PARAM': 'rfactor-PARAM'}
+    iolib.rename_files('R-factor input', to_rename)
+
+
+def _store_r_factor_results(rpars, section_name):
+    """Read ROUT and store results into `rpars`. Return R for each beam."""
+    try:
+        (rfac, r_int, r_frac), v0rshift, r_per_beam = iorfactor.readROUT()
+    except Exception:                                                           # TODO catch correct exception
+        logger.error('Error reading ROUT file', exc_info=rpars.is_debug_mode)
+        raise
+
+    logger.info(f'With inner potential shift of {v0rshift:.2f} eV: '
+                f'R = {rfac:.4f}\n')
+    rpars.best_v0r = v0rshift
+    if rfac <= _SMALL_R:
         logger.warning(
-            "ROUT reports R-Factor as zero. This may mean "
-            "something went wrong in the reference "
-            "calculation or in the R-factor calculation. "
-            "If you are comparing with pseudo-experiment data, "
-            "you can ignore this warning."
+            'ROUT reports R-Factor as zero. This may mean '
+            'something went wrong in the reference '
+            'calculation or in the R-factor calculation. '
+            'If you are comparing with pseudo-experiment data, '
+            'you can ignore this warning.'
             )
 
-    f_name = f"R_OUT_{name}_R={rfac:.4f}"
-    rp.last_R = rfac
-    rp.stored_R[name] = (rfac, r_int, r_frac)
-    try:
-        os.rename("ROUT", f_name)
-    except OSError:
-        logger.warning("Failed to rename R-factor "
-                       f"output file ROUT to {f_name}")
-    if len(rfaclist) != len(rp.expbeams):
-        logger.warning("Failed to read R-Factors per "
-                       "beam from R-factor output file ROUT.")
-        rfaclist = [-1] * len(rp.expbeams)
+    rpars.last_R = rfac
+    rpars.stored_R[section_name] = (rfac, r_int, r_frac)
+    if len(r_per_beam) != len(rpars.expbeams):
+        logger.warning('Failed to read R-Factors per '
+                       'beam from R-factor output file ROUT.')
+        r_per_beam = [-1] * len(rpars.expbeams)
+    return r_per_beam
 
-    if rp.PLOT_IV["plot"]:
-        outname = f"Rfactor_plots_{name}.pdf"
-        aname = f"Rfactor_analysis_{name}.pdf"
-        labelstyle = "overbar" if rp.PLOT_IV["overbar"] else "minus"
-        labelwidth = max(beam.getLabel(style=labelstyle)[1]
-                         for beam in rp.expbeams)
-        try:
-            iorfactor.writeRfactorPdf(
-                [(b.getLabel(lwidth=labelwidth, style=labelstyle)[0], r)
-                 for b, r in zip(rp.expbeams, rfaclist)],
-                outName=outname,
-                analysisFile=aname,
-                v0i=rp.V0_IMAG,
-                formatting=rp.PLOT_IV,
-                )
-        except Exception:                                                       # TODO catch correct exception
-            logger.warning("Error plotting R-factors.", exc_info=True)
-    return rfaclist
+
+def _write_input_files(slab, rpars, section_name, for_error, only_vary):
+    """Produce input files for the R-factor Fortran program."""
+    theobeams = rpars.theobeams[section_name]
+
+    # WEXPEL before PARAM, to make sure number of exp. beams is correct
+    try:
+        iorfactor.writeWEXPEL(slab, rpars, theobeams, for_error=for_error)
+    except Exception:
+        logger.error('Exception during writeWEXPEL: ')
+        raise
+    try:
+        iorfactor.writeRfactPARAM(rpars, theobeams,
+                                  for_error=for_error,
+                                  only_vary=only_vary)
+    except Exception:
+        logger.error('Exception during writeRfactPARAM: ')
+        raise
+
+
+def _write_rfactor_plots(rpars, r_per_beam, section_name):
+    """Produce plots of the R-factor beams."""
+    if not rpars.PLOT_IV['plot']:
+        return
+    outname = f'Rfactor_plots_{section_name}.pdf'
+    aname = f'Rfactor_analysis_{section_name}.pdf'
+    labelstyle = 'overbar' if rpars.PLOT_IV['overbar'] else 'minus'
+    labelwidth = max(beam.getLabel(style=labelstyle)[1]
+                     for beam in rpars.expbeams)
+    try:
+        iorfactor.writeRfactorPdf(
+            [(b.getLabel(lwidth=labelwidth, style=labelstyle)[0], r)
+             for b, r in zip(rpars.expbeams, r_per_beam)],
+            outName=outname,
+            analysisFile=aname,
+            v0i=rpars.V0_IMAG,
+            formatting=rpars.PLOT_IV,
+            )
+    except Exception:                                                           # TODO catch correct exception
+        logger.warning('Error plotting R-factors.', exc_info=True)

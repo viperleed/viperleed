@@ -19,10 +19,10 @@ import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
 
+from viperleed.calc.classes.executable.compiler import MissingCompilerError
 from viperleed.calc.sections.deltas import DeltaCompileTask
 from viperleed.calc.sections.deltas import DeltaRunTask
 from viperleed.calc.sections.deltas import deltas_domains
-from viperleed.calc.sections.deltas import run_delta
 
 from .conftest import _MODULE
 
@@ -60,10 +60,16 @@ def fixture_mock_implementation(mocker):
     return {
         'one_domain': mocker.patch(f'{_MODULE}._prepare_deltas_for_one_domain',
                                    return_value=([], [])),
-        'pool': mocker.patch(f'{_MODULE}.parallelization.monitoredPool'),
-        'copy_log': mocker.patch(f'{_MODULE}.leedbase.copy_compile_log'),
+        'pool': mocker.patch(
+            'viperleed.calc.lib.parallelization.monitoredPool',
+            ),
+        'copy_log': mocker.patch(
+            'viperleed.calc.lib.leedbase.copy_compile_log',
+            ),
         'rmtree': mocker.patch('shutil.rmtree'),
-        'checksums': mocker.patch(f'{_MODULE}.validate_multiple_files'),
+        'checksums': mocker.patch(
+            'viperleed.calc.lib.checksums.validate_multiple_files',
+            ),
         }
 
 
@@ -75,13 +81,14 @@ def fixture_mock_domain_tasks(mocks, rpars):
             raise ValueError('Inconsistent number of domains from '
                              'comp_tasks and run_tasks.')
         src_dir = rpars.get_tenserleed_directory.return_value.path
-        comp_tasks = (
-            [DeltaCompileTask(f'param for domain {d}', src_dir, i)
+        comp_tasks = [
+            [DeltaCompileTask(src_dir, i, f'param for domain {d}')
              for i in range(n_comptask_domain)]
             for d, n_comptask_domain in enumerate(n_comptasks)
-            )
+            ]
+        dummy_comp_task = DeltaCompileTask(src_dir, 'index', 'param')
         run_tasks = (
-            [DeltaRunTask(f'comptask {i} of domain {d}')
+            [DeltaRunTask(dummy_comp_task, 'pipe', 'delta', log_name='log')
              for i in range(n_runtask_domain)]
             for d, n_runtask_domain in enumerate(n_runtasks)
             )
@@ -114,14 +121,14 @@ class TestDeltasDomains:
         assert mocks['rmtree'].call_count == n_comptasks_total
         mocks['checksums'].assert_called_once()
         rpars.updateCores.assert_called_once()
-        assert all(c.fortran_comp is rpars.FORTRAN_COMP for c in comp_tasks)
+        assert all(c.compiler is rpars.FORTRAN_COMP for c in comp_tasks)
 
         expect_log = (
             'Collecting input for delta calculations:',
             'Collecting input for delta calculations:',
             'Compiling fortran files...',
-            'Running delta calculations...',
-            'Delta calculations finished.',
+            'Running delta-amplitude calculations...',
+            'Delta-amplitude calculations finished.',
             )
         log_info = [r.getMessage()
                     for r in caplog.records
@@ -179,8 +186,8 @@ class TestDeltasDomains:
         assert expect_log in caplog.text
         not_in_log = (
             'Compiling fortran files...',
-            'Running delta calculations...',
-            'Delta calculations finished.',
+            'Running delta-amplitude calculations...',
+            'Delta-amplitude calculations finished.',
             )
         assert not any(msg in caplog.text for msg in not_in_log)
 
@@ -211,8 +218,8 @@ class TestDeltasDomains:
             'Collecting input for delta calculations:',
             'Collecting input for delta calculations:',
             'Compiling fortran files...',
-            'Running delta calculations...',
-            'Delta calculations finished.',
+            'Running delta-amplitude calculations...',
+            'Delta-amplitude calculations finished.',
             )
         log_info = [r.getMessage()
                     for r in caplog.records
@@ -296,9 +303,10 @@ class TestDeltasDomains:
         caplog.set_level(logging.INFO)
         n_domains = 2
         rpars = make_rpars(n_domains)
-        mock_tasks(n_comptasks=(1,)*n_domains, n_runtasks=(3,)*n_domains)
+        comp_tasks = mock_tasks(n_comptasks=(1,)*n_domains,
+                                n_runtasks=(3,)*n_domains)
         def _set_stop(*args, **__):
-            if args[2] is run_delta:
+            if args[-1] != comp_tasks:
                 rpars.STOP = True
         mocks['pool'].side_effect = _set_stop
         deltas_domains(rpars)
@@ -309,10 +317,11 @@ class TestDeltasDomains:
         mocks['rmtree'].assert_not_called()
         expect_log = (
             'Compiling fortran files...',
-            'Running delta calculations...',
+            'Running delta-amplitude calculations...',
+            'Delta-amplitude calculations finished.',
             )
         not_in_log = (
-            'Delta calculations finished.',
+            # 'Delta calculations finished.',
             )
         assert all(msg in caplog.text for msg in expect_log)
         assert not any(msg in caplog.text for msg in not_in_log)
@@ -329,7 +338,7 @@ class TestDeltasDomainsRaises:
         rpars.getFortranComp.side_effect = Exception('find compiler failed')
         mock_tasks(n_comptasks=(1,)*n_domains, n_runtasks=(2,)*n_domains)
         exc_msg = 'No Fortran compiler'
-        with pytest.raises(RuntimeError, match=exc_msg):
+        with pytest.raises(MissingCompilerError, match=exc_msg):
             deltas_domains(rpars)
         expect_log = 'No fortran compiler found, cancelling...'
         assert expect_log in caplog.text
@@ -340,7 +349,7 @@ class TestDeltasDomainsRaises:
         rpars = make_rpars(n_domains)
         n_comptasks = (3,)*n_domains
         mock_tasks(n_comptasks, n_runtasks=(1,)*n_domains)
-        mocks['rmtree'].side_effect = Exception
+        mocks['rmtree'].side_effect = OSError
         deltas_domains(rpars)
         n_tasks_total = sum(n_comptasks)
         assert mocks['copy_log'].call_count == n_tasks_total

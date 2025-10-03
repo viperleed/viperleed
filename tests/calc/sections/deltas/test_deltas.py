@@ -19,13 +19,12 @@ import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
 
+from viperleed.calc.classes.executable.compiler import MissingCompilerError
 from viperleed.calc.constants import DEFAULT_DELTAS
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.sections.deltas import DeltaCompileTask
 from viperleed.calc.sections.deltas import DeltaRunTask
-from viperleed.calc.sections.deltas import compile_delta
 from viperleed.calc.sections.deltas import deltas
-from viperleed.calc.sections.deltas import run_delta
 
 from .conftest import _MOCK_COMPILER
 from .conftest import _MODULE
@@ -79,10 +78,14 @@ def fixture_mock_atoms_need_deltas(mocks, mocker):
 def fixture_mock_implementation(rpars, mocker):
     """Replace implementation details of the deltas function with mocks."""
     tl_path = rpars.get_tenserleed_directory.return_value.path
+    comp_task = DeltaCompileTask(tl_path, 'index', 'param')
+    run_task = DeltaRunTask(comp_task, 'piped', 'name', log_name='log')
     return {
         'read_disp': mocker.patch(f'{_MODULE}.readDISPLACEMENTS_block'),
         'fetch_tensor': mocker.patch(f'{_MODULE}._ensure_tensors_loaded'),
-        'fetch_deltas': mocker.patch(f'{_MODULE}.leedbase.getDeltas'),
+        'fetch_deltas': mocker.patch(
+            'viperleed.calc.lib.leedbase.getDeltas',
+            ),
         'rmtree': mocker.patch('shutil.rmtree'),
         'is_dir': mocker.patch('pathlib.Path.is_dir', return_value=True),
         'os.listdir': mocker.patch('os.listdir', return_value=[]),
@@ -94,11 +97,19 @@ def fixture_mock_implementation(rpars, mocker):
             'viperleed.calc.files.iodeltas.generateDeltaInput',
             side_effect=(('din', 'short', f'param {i}') for i in range(99999)),
             ),
-        'check delta': mocker.patch(f'{_MODULE}.iodeltas.checkDelta',
-                                    return_value=False),
-        'checksums': mocker.patch(f'{_MODULE}.validate_multiple_files'),
-        'pool': mocker.patch(f'{_MODULE}.parallelization.monitoredPool'),
-        'copy_log': mocker.patch(f'{_MODULE}.leedbase.copy_compile_log'),
+        'check delta': mocker.patch(
+            'viperleed.calc.files.iodeltas.checkDelta',
+            return_value=False,
+            ),
+        'checksums': mocker.patch(
+            'viperleed.calc.lib.checksums.validate_multiple_files',
+            ),
+        'pool': mocker.patch(
+            'viperleed.calc.lib.parallelization.monitoredPool',
+            ),
+        'copy_log': mocker.patch(
+            'viperleed.calc.lib.leedbase.copy_compile_log',
+            ),
         'remove_param': mocker.patch(f'{_MODULE}._remove_old_param_file'),
         'sort_deltas': mocker.patch(
             f'{_MODULE}._sort_current_deltas_by_element',
@@ -106,13 +117,8 @@ def fixture_mock_implementation(rpars, mocker):
         'write_input': mocker.patch(
             'viperleed.calc.files.iodeltas.write_delta_input_file',
             ),
-        'make_tasks': mocker.patch(
-            f'{_MODULE}._assemble_tasks',
-            return_value=(
-                [DeltaCompileTask('param', tl_path, 'index')],
-                [DeltaRunTask('comptask')],
-                ),
-            )
+        'make_tasks': mocker.patch(f'{_MODULE}._assemble_tasks',
+                                   return_value=([comp_task], [run_task])),
         }
 
 
@@ -154,8 +160,8 @@ class TestDeltasCalls:
             r'Generating delta files\.\.\.',
             r'Delta log will be written to local subfolders, and collected in',
             r'Compiling fortran files\.\.\.',
-            r'Running delta calculations\.\.\.',
-            r'Delta calculations finished\.',
+            r'Running delta-amplitude calculations\.\.\.',
+            r'Delta-amplitude calculations finished\.',
             )
         log = caplog.text
         assert all(re.search(pattern, log) for pattern in expect_log)
@@ -223,15 +229,16 @@ class TestDeltasCalls:
             rpars,
             mocks,
             n_parallel_calls=1,  # compile only
-            pool_run=compile_delta,
+            pool_run=DeltaCompileTask.run_quiet,
             expect_tasks=mocks['make_tasks'].return_value[0],
             )
 
     @use('mock_atoms_need_deltas')
     def test_stop_after_run(self, rpars, call_in_tmp, mocks):
         """Check expected calls when deltas are only compiled."""
+        _, run_tasks = mocks['make_tasks'].return_value
         def _set_stop_after_run(*args, **__):
-            if args[2] is run_delta:
+            if args[-1] == run_tasks:
                 rpars.STOP = True
 
         mocks['pool'].side_effect = _set_stop_after_run
@@ -240,8 +247,8 @@ class TestDeltasCalls:
             rpars,
             mocks,
             n_parallel_calls=2,  # compile, then run
-            pool_run=run_delta,
-            expect_tasks=mocks['make_tasks'].return_value[1],
+            pool_run=DeltaRunTask.run_quiet,
+            expect_tasks=run_tasks,
             )
 
     @use('mock_atoms_need_deltas', 'mocks')
@@ -294,7 +301,7 @@ class TestDeltasRaises:
         """Check failure when finding a missing compiler fails."""
         rpars.FORTRAN_COMP[0] = ''
         rpars.getFortranComp.side_effect = Exception('no compiler')
-        with pytest.raises(RuntimeError):
+        with pytest.raises(MissingCompilerError):
             call_in_tmp()
 
 

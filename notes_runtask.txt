@@ -1,0 +1,75 @@
+REFCALC:
+    1) Fetch piped input from self
+    2) Fetch executable from comptask.         Fail==Stop
+    3) subprocess.run with (local) log.        Fail==Stop
+        (see below for log name)
+
+    Only if multi-threaded:
+    4) Move/copy results to collection path.   Fail==Stop
+    5) Append log contents to global log.      Fail==Log
+        - folder: where it started, not the same as collect_at.
+        - file name: runtask.logname
+    6) Remove work folder
+
+    Differences for single- vs. multi-threaded (i.e., python-parallelized):
+        - log file name during subprocess differs:
+          * single:   runtask.logname
+          * parallel: static (can be taken from comptask.short_name)
+          --> Check whether this is indeed true when it is created
+        - piped input differs (written for multi-threaded)
+    Check how single-threaded-ness is determined:
+        - is it related to .foldername (i.e., exec_dir now)?
+
+
+DELTAS: (always python-parallelized)
+    1) Fetch needed input files (tensors).    Fail==Stop
+    2) Fetch executable from comptask.        Fail==Stop
+    3) subprocess.run with local log.         Fail==Stop
+         file name: static (can be taken from comptask.short_name)
+    4) Copy results to where it was started.  Fail==Stop
+    5) Append log contents to global log.     Fail==Log
+        - folder: where it started
+        - file name: runtask.deltalogname
+    6) Remove work folder
+
+
+RFACTOR: (always single-threaded, executes in work)
+    BEFORE COMPILATION:
+    1) Fetch piped input from rpars, depending on section.
+        --> Can be done also later as it is unused till running
+    2) write input files                      Fail==Raise
+    AFTER COMPILATION:
+    3) subprocess.run with log (out&err).     Fail==Raise
+        file name: compiler.executable.with_suffix('.log')
+    4) Rename inputs                          Fail==Log
+    4) Process output                         Fail==Stop
+    ONLY IF NOT for_error
+    4) Rename results                         Fail==Log
+
+
+SUPERPOS: (always single-threaded, executes in work)
+    BEFORE COMPILATION:
+    1) Write piped input                      Fail==Stop
+    2) Fetch piped input (while writing it)
+    AFTER COMPILATION:
+    3) subprocess WITHOUT LOG                 Fail==Raise
+       capture out (== results) and err in two different places
+       --> Can be modified to also have a log file for stderr,
+           plus an output file for stdout.
+    4) Check err contents and warn
+    5) process out                            Fail==Raise
+    6) Rename inputs and results              Fail==Log (input)/Pass(output)
+
+
+SEARCH: (always "single-threaded", executes in work)
+--> Probably needs to be done without a RunTask. Too complicated to fit the others
+    BEFORE COMPILATION:
+    1) Collect input files
+    2) Collect piped input
+    2) Write more input files
+    AFTER COMPILATION
+    3) prepare command for subprocess.Popen
+    (LOOP)
+    4) subprocess.Popen, may use log or not (out&err). Appending if yes.
+       --> kwargs differ from all the others
+    ...

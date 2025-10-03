@@ -12,6 +12,7 @@ __created__ = '2025-07-08'
 __license__ = 'GPLv3+'
 
 from collections import Counter
+from operator import attrgetter
 from pathlib import Path
 import logging
 
@@ -26,7 +27,7 @@ from viperleed.calc.sections.deltas import DeltaRunTask
 from viperleed.calc.sections.deltas import DeltasError
 from viperleed.calc.sections.deltas import _assemble_tasks
 from viperleed.calc.sections.deltas import _ensure_tensors_loaded
-from viperleed.calc.sections.deltas import _prepare_log_file
+from viperleed.calc.sections.deltas import _prepare_run_log_file
 from viperleed.calc.sections.deltas import _remove_old_param_file
 from viperleed.calc.sections.deltas import _sort_current_deltas_by_element
 
@@ -94,21 +95,21 @@ class TestAssembleTasks:
         """Ensure the tasks created have the expected attributes."""
         expect_attrs = {
             task: {'param': f'param_{el}',
-                   'foldername': f'Delta_Compile_{ind}'}
+                   'exec_dir.name': f'delta-compile-{ind}'}                     # TODO: do something better here for domains, as a test for #440
             for ind, (task, (_, el)) in enumerate(zip(comp_tasks, at_el_pairs))
             }
         expect_attrs.update({
-            run_task: {'comptask': comp_task,
+            run_task: {'compiled': comp_task,
                        'din': f'din_{at.num}_{el}',
                        'din_short': f'dinshort_{at.num}_{el}',
-                       'deltalogname': mock_log}
+                       '_log_file_name': mock_log}
             for run_task, comp_task, (at, el) in zip(run_tasks,
                                                      comp_tasks,
                                                      at_el_pairs)
             })
         for obj, attrs in expect_attrs.items():
             for attr_name, value in attrs.items():
-                assert getattr(obj, attr_name) == value
+                assert attrgetter(attr_name)(obj) == value
 
     def test_implementation(self, rpars, mocks, make_at_el_pairs, mocker):
         """Check calls to mocked functions."""
@@ -148,7 +149,7 @@ class TestAssembleTasks:
                                               run_tasks,
                                               expect_delta_names):
             assert atom.current_deltas == [deltaname]
-            assert task.deltaname == deltaname
+            assert task.name == deltaname
 
     @use('mocks')
     def test_compile_tasks_by_hash(self, rpars, make_at_el_pairs, mocker):
@@ -164,7 +165,7 @@ class TestAssembleTasks:
             )
         assert len(comp_tasks) == len(set(el for _, el in atom_element_pairs))
         assert len(run_tasks) == len(atom_element_pairs)
-        count_comptasks = Counter(rt.comptask for rt in run_tasks)
+        count_comptasks = Counter(rt.compiled for rt in run_tasks)
         assert count_comptasks == {comp_tasks[0]: 3, comp_tasks[1]: 1}
 
 
@@ -219,9 +220,8 @@ class TestEnsureTensorsLoaded:
         mocks['load refcalc'].assert_not_called()
 
 
-
-class TestPrepareLogFile:
-    """Tests for the _prepare_log_file helper."""
+class TestPrepareRunLogFile:
+    """Tests for the _prepare_run_log_file helper."""
 
     def check_file_contents(self, file_path):
         """Ensure the delta log file has the expected contents."""
@@ -237,10 +237,10 @@ class TestPrepareLogFile:
 
     @fixture(name='call')
     def fixture_call(self, mock_rpars, tmp_path):
-        """Call _prepare_log_file in a temporary directory."""
+        """Call _prepare_run_log_file in a temporary directory."""
         def _call(**kwargs):
             with execute_in_dir(tmp_path):
-                result = _prepare_log_file(mock_rpars, **kwargs)
+                result = _prepare_run_log_file(mock_rpars, **kwargs)
             assert result == f'delta-{mock_rpars.timestamp}.log'
             return tmp_path/result
         return _call

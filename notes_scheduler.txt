@@ -1,0 +1,89 @@
+REFCALC:
+    (one domain)
+    - process slab argument (may go with next)
+    - prepare inputs
+    - stop if suppressed
+    - determine single vs. multithreaded
+    - determine which LMAX
+    - produce compile tasks (based on LMAX)
+    - prepare run log
+    - (multi-thread) prepare collection dir
+    - prepare run tasks
+    - compile and run
+    - (multi-thread) combine results
+    - process results
+
+    (domains)
+    - find slabs that need calculation
+    - process rpars argument
+    - execute refcalc for each domain in series
+    (if all domains)
+    - combine results
+    - process results
+
+
+DELTAS:
+    (one domain)
+    - process rpars argument (may go with next)
+    - collect input files
+    - determine which atom/elements
+    (only if anything to calculate)
+        - clean up cwd
+        - prepare run log
+        - prepare compile and run tasks
+        - process atoms (can go with previous)
+        - write input for logging purposes
+        - update manifest
+    - stop if suppressed
+    - compile and run
+    (NB: no post-processing of files)
+
+    (domains)
+    - do all up to manifest update for each domain to accumulate all tasks
+    - stop if suppressed
+    - compile and run
+
+
+RFACTOR: (no difference between single- and multi-domain cases)
+    - prepare inputs
+    - stop if suppressed
+    - prepare compile task
+    - compile (could be done later, together with run)
+    - prepare run log
+    - prepare run task
+    - run
+    - process inputs and results
+
+
+SEARCH:
+    - process slab/rpars args (small diff for single- and multi-domain) & prepare inputs
+    - stop if suppressed
+    - prepare compile task
+    - compile
+    - prepare run log file
+    - clean up CWD
+    - prepare state variables
+    (loop)
+        - open process with LOG
+        - communicate piped input
+        - monitor progress, update state
+        - decide whether iteration is done
+        - restart search if needed
+    - clean up processes
+    - process results
+    - clean up CWD
+
+
+SUPERPOS:
+    (one domain)
+    - process arguments, get info on what is varied
+    - prepare inputs
+    - stop if suppressed
+    - compile and run
+    - process results
+
+    (domains)
+    - process arguments, get info on what is varied (slight difference with single domain)
+    - execute single-domain superpos (each stops if suppressed)
+    - combine results (ALSO IF SUPPRESSED! probably not right)
+    - process results

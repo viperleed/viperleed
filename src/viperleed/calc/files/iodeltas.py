@@ -453,10 +453,10 @@ def write_delta_input_file(compile_tasks, run_tasks):
 {compile_task.param}
 '''
         for run_task in run_tasks:
-            if run_task.comptask is not compile_task:
+            if run_task.compiled is not compile_task:
                 continue
             dinput += f'''
-#### INPUT for new DELTA file {run_task.deltaname}: ####
+#### INPUT for new DELTA file {run_task.name}: ####
 
 {run_task.din_short}
 '''

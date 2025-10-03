@@ -13,6 +13,7 @@ __created__ = '2023-07-28'
 __license__ = 'GPLv3+'
 
 
+# class DO_NOT_TestDeltasAg100:
 class TestDeltasAg100:
     """Test the successful outcome of a delta-amplitudes calculation."""
 

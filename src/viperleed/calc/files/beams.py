@@ -209,9 +209,9 @@ def sortIVBEAMS(sl, rp):
 def readOUTBEAMS(filename="EXPBEAMS.csv", sep=",", enrange=None):
     #TODO: this need some optimizing; use csv and dict reader class
     """Reads beams from an EXPBEAMS.csv or THEOBEAMS.csv file.
-    
+
     The beams are returned as a list of Beam objects.
-    
+
     Parameters
     ----------
     filename : str, StringIO, optional
@@ -225,7 +225,7 @@ def readOUTBEAMS(filename="EXPBEAMS.csv", sep=",", enrange=None):
         data within the range will be filtered out before returning.
         If given and not None, it should be a Sequence with two elements
         (min and max).
-    
+
     Returns
     -------
     beams : list of Beam
@@ -301,13 +301,13 @@ def readOUTBEAMS(filename="EXPBEAMS.csv", sep=",", enrange=None):
                         beams[i].intens[en] = f
                 except (ValueError, IndexError):
                     pass
-                
+
     # cleanup of beams
     threshold_intes = 1e-8  # threshold value of TensErLEED (rfacsb.f in subroutine grid)
     lowest_real_en = 0
     for beam in beams:
 
-        unfiltered_intens = copy.deepcopy(list(beam.intens.items())) 
+        unfiltered_intens = copy.deepcopy(list(beam.intens.items()))
         # find first intensity > threshold
         for en, intensity in unfiltered_intens:
             if intensity > threshold_intes:
@@ -470,6 +470,134 @@ def readAUXEXPBEAMS(filename="AUXEXPBEAMS", interactive=False):
                 newbeam.intens[newvals[i]] = newvals[i+1] / scaling
                 i += 2
     return expbeams
+
+
+def readFdOut(readfile="fd.out", for_error=False, ampfile="amp.out"):
+    """Reads the fd.out file produced by the refcalc and returns a list of
+    Beam objects. If 'ampfile' is set, will attempt to read complex amplitudes
+    from the given file as well."""
+
+    def parse_data(lines, which, filename, theobeams, nbeams):
+        out_str = ""
+        blocks = []
+        for line in lines:
+            if ".  CORRECT TERMINATION" in line:
+                # sometimes superpos output is not in right line. sync issue?
+                continue
+            out_str += line + "\n"
+            llist = line.split()
+            if len(llist) == 0:
+                continue  # skip empty lines
+            try:
+                float(llist[0])
+            except ValueError:
+                break  # end of data
+            blocks.extend(llist)
+
+        # Each block contains exactly nbeams+2 entries (double for amp)
+        # reshape blocks so that each line corresponds to one block
+        if which == "fd":
+            blocks = np.reshape(blocks, (-1, nbeams+2))
+        else:
+            blocks = np.reshape(blocks, (-1, 2*nbeams+2))
+
+        # and parse the data
+        warned = False
+        for block in blocks:
+            if block[1] != "0.0001":
+                if not for_error and not warned:
+                    warned = True
+                    logger.warning(f"File {filename} contains unexpected "
+                                   "data for more than one structural "
+                                   "variation. Only the first block was read.")
+                continue
+            en = float(block[0])
+            values = [float(s) for s in block[2:]]
+            for (j, beam) in enumerate(theobeams):
+                if which == "fd":
+                    beam.intens[en] = values[j]
+                else:
+                    beam.complex_amplitude[en] = complex(values[2*j],
+                                                         values[2*j + 1])
+        return out_str
+
+    try:
+        with open(readfile, 'r') as rf:
+            filelines = [line[:-1] for line in rf.readlines()]
+            rf.seek(0)
+    except FileNotFoundError:
+        logger.error(f"Error in readFdOut: file {readfile} not found.")
+        raise
+    if filelines[0].startswith(" SOME ERROR OCCURED WHILE READING"):
+        logger.error(f"File {readfile} reports error: {filelines[0]}")
+        raise Exception(f"File {readfile} reports error.")
+    fdout = ""
+    theobeams = []
+    i = 1   # number lines as in text editor - be careful about indexing!
+    nbeams = 1e10   # some large number, just to enter the while loop
+    while i < nbeams+3:
+        fdout += filelines[i-1] + "\n"
+        llist = filelines[i-1].split()
+        if i == 1:
+            pass  # header - skip
+        elif i == 2:
+            nbeams = int(llist[0])
+        else:
+            theobeams.append(Beam((float(llist[1]), float(llist[2]))))
+        i += 1
+
+    # re-label the beams to get the correct number of characters and formatting
+    mw = max([beam.getLabel()[1] for beam in theobeams])
+    for beam in theobeams:
+        beam.label = beam.getLabel(lwidth=mw)[0]
+
+    fdout += parse_data(filelines[i-1:], "fd", readfile, theobeams ,nbeams)
+
+    if ampfile and os.path.isfile(ampfile):
+        with open(ampfile, 'r') as rf:
+            amplines = [line[:-1] for line in rf.readlines()]
+        # check header
+        if any(amplines[i] != filelines[i] for i in range(1, nbeams + 2)):
+            logger.warning("Failed to read " + ampfile + ": Header does not "
+                           f"match {readfile}")
+            return theobeams, fdout
+        # now read the rest
+        parse_data(amplines[nbeams+2:], "amp", ampfile, theobeams, nbeams)
+    if not theobeams:
+        raise RuntimeError(f"No beams found in {readfile}")
+    return theobeams, fdout
+
+
+def store_fdout(rpars, section, *args, **kwargs):
+    """Store results from an fd.out-like file into `rpars`.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The parameters object in which results should be stored.
+    section : str
+        Which section produced the .out file.
+    *args : object
+        Other positional arguments, passed unaltered to readFdOut.
+    **kwargs : object
+        Keyword arguments, passed unaltered to readFdOut.
+
+    Returns
+    -------
+    None.
+    """
+    (rpars.theobeams[section],
+     rpars.fdbeams[section]) = readFdOut(*args, **kwargs)
+
+
+def write_complex_amplitudes(beams, filename_prefix='Complex_amplitudes'):
+    """Write complex-amplitude information in `beams` to two files."""
+    writeOUTBEAMS(beams,
+                  filename=f'{filename_prefix}_real.csv',
+                  which='amp_real')
+    writeOUTBEAMS(beams,
+                  filename=f'{filename_prefix}_imag.csv',
+                  which='amp_imag')
 
 
 def writeIVBEAMS(sl, rp, filename="IVBEAMS", domains=False):
@@ -636,14 +764,14 @@ def writeAUXEXPBEAMS(beams, filename="AUXEXPBEAMS", header="Unknown system",
         output += bformatter.write([n+1 for n in range(0, len(beams))]) + "\n"
         if len(beams) % 25 == 0:
             output += "\n"
-    # Standard format used to be 12F6.2, but this may 
+    # Standard format used to be 12F6.2, but this may
     # have too little dynamic range for theory-theory comparisons.
     # Instead we can use 12E14.5 which is the same as used everywhere else.
     if output_format not in ("12F6.2", "12E14.5"):
         logger.error(f"Incompatible format requested for AUXEXPEBAMS: {output_format}\n"
                      f"Possible are '12F6.2' and '12E14.5'.")
         raise RuntimeError
-    
+
     output += f" ({output_format})\n"
     decimal_writer = ff.FortranRecordWriter(output_format)
     integer_writer = ff.FortranRecordWriter('I4')
@@ -726,3 +854,13 @@ def writeFdOut(beams, beamlist=None, filename="refcalc-fd.out",
                        .format(filename))
         raise
     return out
+
+
+def write_theobeams(rpars, section='refcalc', filename='THEOBEAMS'):
+    """Write theobeams to `filename` and their normalized version."""
+    writeOUTBEAMS(rpars.theobeams[section], filename=f'{filename}.csv')
+    theobeams_norm = copy.deepcopy(rpars.theobeams[section])
+    for beam in theobeams_norm:
+        beam.normMax()
+    writeOUTBEAMS(theobeams_norm, filename=f'{filename}_norm.csv')
+    return theobeams_norm

@@ -13,21 +13,23 @@ import functools
 import hashlib
 import itertools
 import logging
-import os
 from pathlib import Path
 import shutil
-import subprocess
 
 import numpy as np
 
+from viperleed.calc.classes.executable.compiler import Fortran77CompileTask
+from viperleed.calc.classes.executable.compiler import ParallelizedCompilePool
+from viperleed.calc.classes.executable.compiler import ParallelizedCompileTask
+from viperleed.calc.classes.executable.runner import ParallelizedRunPool
+from viperleed.calc.classes.executable.runner import ParallelizedRunTask
+from viperleed.calc.classes.executable.runner import RunTaskError
 from viperleed.calc.constants import DEFAULT_DELTAS
 from viperleed.calc.constants import DEFAULT_TENSORS
 from viperleed.calc.files import iodeltas
 from viperleed.calc.files import iotensors
 from viperleed.calc.files.displacements import readDISPLACEMENTS_block
 from viperleed.calc.lib import leedbase
-from viperleed.calc.lib import parallelization
-from viperleed.calc.lib.checksums import validate_multiple_files
 from viperleed.calc.lib.context import execute_in_dir
 
 logger = logging.getLogger(__name__)
@@ -37,106 +39,30 @@ class DeltasError(Exception):
     """Base exception for delta-amplitudes-related errors."""
 
 
-# TODO: see note in refcalc. #43
-class DeltaCompileTask:
-    """Information to compile a delta-amplitudes executable.
+class DeltaCompileTask(ParallelizedCompileTask, Fortran77CompileTask):
+    """Information to compile a delta-amplitudes executable."""
 
-    Attributes
-    ----------
-    exename : str
-        File name of the executable that will be compiled.
-    foldername : str
-        Name of the folder in which `exename` can be found
-        after successful compilation.
-    fortran_comp : tuple
-        Compiler and compilation flags.
-    hash : str
-        A unique identifier for this task. Usually calculated
-        from `param`.
-    param : str
-        Contents of the PARAM file, defining array dimensions
-        for compilation.
-    source_dir : Path
-        Path to the folder containing the static Fortran
-        source files to be compiled.
-    """
-
-    def __init__(self, param, source_dir, index):
-        """Initialize instance.
-
-        Parameters
-        ----------
-        param : str
-            Contents of the PARAM file, defining array dimensions
-            for compilation.
-        source_dir : Path
-            Path to the folder containing the static Fortran
-            source files to be compiled.
-        index : int
-            A progressive identifier for the executable to be
-            compiled. This value affects both the .foldername
-            and the .exename attributes.
-
-        Returns
-        -------
-        None.
-        """
-        self.exename = f'delta-{index}'
-        self.foldername = f'Delta_Compile_{index}'
-        self.fortran_comp = ['', '']
-        self.param = param
-        self.source_dir = Path(source_dir).resolve()  # where the fortran files are
-
-        if os.name == 'nt':
-            self.exename += '.exe'
-
-    def __str__(self):
-        """Return a string representation of this DeltaCompileTask."""
-        return f'{type(self).__name__} {self.foldername}'
-
-    @property
-    def logfile(self):
-        """Return the (relative) path to the compilation log file."""
-        return Path(self.foldername) / 'fortran-compile.log'
-
-    @property
-    def compile_log_name(self):
-        """Name of the log file as it should appear in compile_logs."""
-        return self.foldername
-
-    def get_source_files(self):
-        """Return files needed for a delta-amplitude compilation."""
-        srcpath = self.source_dir / 'src'
-        srcname = next(srcpath.glob('delta*'), None)
-        libpath = self.source_dir / 'lib'
-        lib_tleed = next(libpath.glob('lib.tleed*'), None)
-        lib_delta = next(libpath.glob('lib.delta*'), None)
-        globalname = srcpath / 'GLOBAL'
-        if any(f is None for f in (srcname, lib_tleed, lib_delta)):
-            raise RuntimeError(f'Source files missing in {self.source_dir}')    # TODO: use a better custom exception in CompileTask (e.g., MissingSourceFileError)
-        return srcname, lib_tleed, lib_delta, globalname
-
-    def copy_source_files_to_local(self):
-        """Copy delta source files to current directory."""
-        for filepath in self.get_source_files():
-            if filepath:
-                shutil.copy2(filepath, filepath.name)
+    exec_dir_fmt = '{__name__}-compile-{__id__}'
+    long_name = 'delta-amplitude calculations'
+    short_name = 'delta'
+    src_to_oname = {
+        'delta*': 'main.o',
+        'lib.tleed*': 'lib.tleed.o',
+        'lib.delta*': 'lib.delta.o',
+        }
+    static_src_files = (
+        'lib/lib.tleed*',
+        'lib/lib.delta*',
+        'src/delta*',
+        'src/GLOBAL',
+        )
 
 
-# TODO: see note in refcalc.run_refcalc. #43
-class DeltaRunTask:
+class DeltaRunTask(ParallelizedRunTask):
     """Information for executing a delta-amplitudes calculation.
 
     Attributes
     ----------
-    comptask : DeltaCompileTask
-        The task that was used to create an executable for this
-        calculation.
-    deltalogname : str
-        Name of the log file to which runtime information is
-        collected.
-    deltaname : str
-        Name of the main output file of this calculation.
     din : str
         Contents of the input piped to the delta-amplitudes
         calculation executable.
@@ -147,206 +73,68 @@ class DeltaRunTask:
         File name for the Tensors file that this calculation uses.
     """
 
-    def __init__(self, comptask):
-        """Initialize instance from a compilation task."""
-        self.comptask = comptask
-        self.deltalogname = ''
-        self.deltaname = ''
-        self.din = ''
+    def __init__(self, compile_task, piped_input, delta_name, **kwargs):
+        """Initialize instance.
+
+        Parameters
+        ----------
+        compile_task : DeltaCompileTask
+            The task that was used to create an executable for this
+            calculation.
+        piped_input : str
+            Contents of the input piped to the delta-amplitudes
+            executable.
+        delta_name : str
+            Name of the main output file of this calculation.
+        **kwargs : object
+            Optional arguments passed unaltered to the parent class.
+
+        Returns
+        -------
+        None,
+        """
+        super().__init__(compile_task, piped_input, **kwargs)
+        self._delta_name = delta_name
         self.din_short = ''
         self.tensorname = ''
+        self._exec_dir = Path(f'calculating_{self.name}')
 
     @property
-    def foldername(self):
-        """Return a name for the subfolder in which this should run."""
-        return f'calculating_{self.name}'
+    def din(self):
+        """Return the input to be piped to STDIN when executing."""
+        return self._piped_input
 
     @property
     def name(self):
         """Return a name for this task."""
-        return self.deltaname
+        return self._delta_name
 
-    def __str__(self):
-        """Return a string representation of this DeltaRunTask."""
-        return f'{type(self).__name__} {self.name}'
+    def _collect_results(self):
+        """Copy local results to a safe place."""
+        try:
+            shutil.copy2('DELWV', self._start_path / self._delta_name)
+        except OSError as exc:
+            logger.error('Failed to copy delta output file DELWV to main '
+                         f'folder as {self._delta_name}', exc_info=True)
+            raise RunTaskError('Failed to copy result file out.',
+                               task=self) from exc
 
-
-# TODO: see note in refcalc.run_refcalc. #43
-def run_delta(runtask):
-    """Execute a single delta-amplitude DeltaRunTask.
-
-    The calculation is executed in a subfolder of the current working
-    directory. The subfolder is removed upon successful execution.
-    This function is meant to be executed by parallelized workers.
-
-    Parameters
-    ----------
-    runtask : DeltaRunTask
-        Information about the delta-amplitudes calculation
-        to be executed.
-
-    Returns
-    -------
-    error_info : str
-        A message with information about errors occurred during
-        execution of `runtask`.
-    """
-    base = Path.cwd()
-    workfolder = base / runtask.foldername
-    # Make folder and go there:
-    try:
-        workfolder.mkdir()
-    except FileExistsError:
-        logger.warning(f'Folder {workfolder.name} already exists. '
-                       'Contents may get overwritten.')
-    with execute_in_dir(workfolder):
+    def _fetch_input_files(self):
+        """Collect and process input files needed for this task."""
         # Collect tensor file
-        tensor = base / DEFAULT_TENSORS / runtask.tensorname
+        tensor = self._start_path / DEFAULT_TENSORS / self.tensorname
         try:
             shutil.copy2(tensor, 'AMP')
-        except FileNotFoundError:
+        except FileNotFoundError as exc:
             logger.error(f'{DEFAULT_TENSORS} file not '
-                         f'found: {runtask.tensorname}')
-            return (f'Error encountered by {runtask}: '
-                    f'{DEFAULT_TENSORS} not found.')
-        except OSError:
+                         f'found: {self.tensorname}')
+            raise RunTaskError(f'{DEFAULT_TENSORS} not found.',
+                               task=self) from exc
+        except OSError as exc:
             logger.error(f'Error copying {DEFAULT_TENSORS} file: ',
                          exc_info=True)
-            return (f'Error encountered by {runtask}: Error '
-                    f'copying {DEFAULT_TENSORS} file.')
-
-        # Fetch compiled executable
-        exename = runtask.comptask.exename
-        try:
-            shutil.copy2(base / runtask.comptask.foldername / exename, '.')
-        except OSError:
-            logger.error('Error getting delta executable: ', exc_info=True)
-            return (f'Error encountered by {runtask}: '
-                    'Failed to get delta executable.')
-
-        # Run delta-amplitudes calculation
-        log_file = Path('delta.log')
-        with log_file.open('w', encoding='utf-8') as log:
-            try:
-                subprocess.run(str(workfolder / exename),
-                               input=runtask.din,
-                               encoding='ascii',
-                               stdout=log,
-                               stderr=log,
-                               check=False)
-            except Exception:
-                logger.error('Error while executing delta-amplitudes '
-                             f'calculation for {runtask.name}. Also '
-                             'check delta log file.',
-                             exc_info=True)
-                return (f'Error encountered by {runtask}: '
-                        'Error during delta execution.')
-
-        # Copy delta file out
-        try:
-            shutil.copy2('DELWV', base / runtask.deltaname)
-        except OSError:
-            logger.error('Failed to copy delta output file DELWV to main '
-                         f'folder as {runtask.deltaname}', exc_info=True)
-            return (f'Error encountered by {runtask}: '
-                    'Failed to copy result file out.')
-
-        # Collate log results
-        log = ''
-        try:
-            log = log_file.read_text(encoding='utf-8')
-        except OSError:
-            logger.warning('Could not read local delta '
-                           f'log for {runtask.name}')
-        if log:
-            deltalog = base / runtask.deltalogname
-            try:  # pylint: disable=too-many-try-statements
-                with deltalog.open('a', encoding='utf-8') as collated_log:
-                    collated_log.write(
-                        f'\n\n### STARTING LOG FOR {runtask.name} ###\n\n{log}'
-                        )
-            except OSError:
-                logger.warning(
-                    f'Error writing delta log part {runtask.name}: ',
-                    exc_info=True
-                    )
-
-    # Clean up
-    try:
-        shutil.rmtree(workfolder)
-    except OSError:
-        logger.warning(f'Error deleting folder {workfolder.name}')
-    return ''
-
-
-# TODO: see note in refcalc.compile_refcalc. #43
-def compile_delta(comptask):
-    """Compile a delta-amplitudes calculation executable.
-
-    Compilation is performed in the comptask.foldername
-    subfolder of the current directory. This function may
-    be executed by parallelized workers.
-
-    Parameters
-    ----------
-    comptask : DeltaCompileTask
-        Information about the compilation to be performed.
-
-    Returns
-    -------
-    error_info : str
-        Description of any error that occurred while compiling.
-    """
-    workfolder = Path(comptask.foldername).resolve()
-    try:
-        workfolder.mkdir()
-    except FileExistsError:
-        logger.warning(f'Folder {workfolder.name} already exists. '
-                       'Contents may get overwritten.')
-    with execute_in_dir(workfolder):
-        # write PARAM:
-        try:
-            Path('PARAM').write_text(comptask.param, encoding='utf-8')
-        except OSError:
-            logger.error('Error writing PARAM file: ', exc_info=True)
-            return (f'Error encountered by {comptask} '
-                    'while trying to write PARAM file.')
-        try:
-            comptask.copy_source_files_to_local()
-        except OSError:
-            logger.error('Error getting TensErLEED files for '
-                         'delta-amplitudes: ', exc_info=True)
-            return (f'Error encountered by {comptask} while '
-                    'trying to fetch fortran source files')
-
-        # TODO: we could skip this, if we implemented
-        # a general CompileTask (Issue #43)
-        (srcname, lib_tleed, lib_delta, _) = (
-             str(fname.name) if fname is not None else None
-             for fname in comptask.get_source_files()
-             )
-
-        # compile
-        compiler = comptask.fortran_comp
-        compile_list = [
-            (srcname, 'main.o'),
-            (lib_tleed, 'lib.tleed.o'),
-            (lib_delta, 'lib.delta.o'),
-            ]
-        ctasks = [(f'{compiler[0]} -o {oname} -c', fname, compiler[1])
-                  for fname, oname in compile_list]
-        _, object_files = zip(*compile_list)
-        ctasks.append(
-            (f'{compiler[0]} -o {comptask.exename}',
-             ' '.join(object_files),
-             compiler[1])
-            )
-        try:
-            leedbase.fortran_compile_batch(ctasks)
-        except Exception as exc:
-            logger.error(f'Error compiling fortran files: {exc}')
-            return f'Fortran compile error in {comptask}'
-    return ''
+            raise RunTaskError(f'Error copying {DEFAULT_TENSORS} file.',
+                               task=self) from exc
 
 
 def deltas(slab, rpars):
@@ -364,7 +152,7 @@ def deltas_domains(rpars):
     _execute_deltas(rpars, prepare_delta_tasks=_prepare_deltas_for_domains)
 
 
-def _assemble_tasks(slab, rpars, atom_element_pairs, deltalogname):
+def _assemble_tasks(slab, rpars, atom_element_pairs, log_name):
     """Return compilation/execution tasks for atoms that need deltas.
 
     Parameters
@@ -376,7 +164,7 @@ def _assemble_tasks(slab, rpars, atom_element_pairs, deltalogname):
     atom_element_pairs : Sequence of (Atom, str)
         Atoms and the corresponding element names for which delta
         amplitudes should be calculated.
-    deltalogname : str
+    log_name : str
         Name of the log file where runtime information from the
         execution tasks should be collected.
 
@@ -408,22 +196,21 @@ def _assemble_tasks(slab, rpars, atom_element_pairs, deltalogname):
         hash_ = hashlib.md5(param.encode()).digest()
         compile_task = comp_tasks_by_hash.setdefault(
             hash_,
-            DeltaCompileTask(param, tl_path, len(comp_tasks_by_hash)),
+            DeltaCompileTask(tl_path, len(comp_tasks_by_hash), param),
             )
         run_tasks.append(
-            _create_runtask(atom, element, compile_task, din, tensordir)
+            _create_runtask(atom, element, compile_task, log_name, *din)
             )
-        run_tasks[-1].deltalogname = deltalogname
+        _, run_tasks[-1].din_short = din
+        run_tasks[-1].tensorname = str(tensordir / f'T_{atom.num}')
     return list(comp_tasks_by_hash.values()), run_tasks
 
 
-def _create_runtask(atom, element, compile_task, din, tensordir):
+def _create_runtask(atom, element, compile_task, log_name, din, *_):
     """Return a new DeltaRunTask for an (atom, element) pair."""
-    run_task = DeltaRunTask(compile_task)
-    run_task.din, run_task.din_short = din
-    run_task.tensorname = str(tensordir / f'T_{atom.num}')
-    run_task.deltaname = _get_unique_delta_file_name(atom, element)
-    atom.current_deltas.append(run_task.deltaname)
+    delta_name = _get_unique_delta_file_name(atom, element)
+    run_task = DeltaRunTask(compile_task, din, delta_name, log_name=log_name)
+    atom.current_deltas.append(delta_name)
     return run_task
 
 
@@ -433,59 +220,21 @@ def _compile_and_run_deltas_in_parallel(rpars, compile_tasks, run_tasks):
     _compile_deltas_in_parallel(rpars, compile_tasks)
     if rpars.STOP:
         return
-    ran_anything = _run_deltas_in_parallel(rpars, run_tasks)
+    _run_deltas_in_parallel(rpars, run_tasks)
     if rpars.STOP:
         return
-    if ran_anything:
-        logger.info('Delta calculations finished.')
 
     # Clean up compile folders
     for comp_task in compile_tasks:
-        leedbase.copy_compile_log(rpars,
-                                  comp_task.logfile,
-                                  comp_task.compile_log_name)
-        try:
-            shutil.rmtree(comp_task.foldername)
-        except Exception:
-            logger.warning('Error deleting delta '
-                           f'compile folder {comp_task.foldername}')
+        comp_task.remove_folder(rpars)
 
 
 def _compile_deltas_in_parallel(rpars, compile_tasks):
     """Compile multiple delta-amplitudes in a parallelized manner."""
     if not compile_tasks:  # Nothing to compile
         return False
-
-    # Make sure there's a compiler ready
-    if rpars.FORTRAN_COMP[0] == "":                                             # TODO: this may mask problems of PARAMETERS settings when running a delta without a refcalc if the specified compiler does not exist.
-        try:
-            rpars.getFortranComp()
-        except Exception:
-            logger.error("No fortran compiler found, cancelling...")
-            raise RuntimeError("No Fortran compiler")
-
-    for task in compile_tasks:
-        task.fortran_comp = rpars.FORTRAN_COMP
-
-    # Validate TensErLEED checksums
-    if not rpars.TL_IGNORE_CHECKSUM:
-        validate_multiple_files(compile_tasks[0].get_source_files(),
-                                logger, "delta calculations",
-                                rpars.TL_VERSION)
-
-    # Compile files
-    logger.info('Compiling fortran files...')
-    poolsize = min(len(compile_tasks), rpars.N_CORES)
-    try:
-        parallelization.monitoredPool(rpars, poolsize,
-                                      compile_delta,
-                                      compile_tasks)
-    except Exception:  # Save log files in case of error
-        for task in compile_tasks:
-            leedbase.copy_compile_log(rpars,
-                                      task.logfile,
-                                      task.compile_log_name)
-        raise
+    compiler = ParallelizedCompilePool(compile_tasks)
+    compiler.run(rpars)
     return True
 
 
@@ -731,7 +480,7 @@ def _prepare_deltas_for_one_domain(slab, rpars, subdomain=False):
 
     # Create compilation and running tasks, as well as a log
     # file for collating the runtime information of the latter.
-    collated_logs_name = _prepare_log_file(rpars, subdomain)
+    collated_logs_name = _prepare_run_log_file(rpars, subdomain)
     delta_tasks = _assemble_tasks(slab,
                                   rpars,
                                   atom_element_pairs_requiring_new_deltas,
@@ -750,7 +499,7 @@ def _prepare_deltas_for_one_domain(slab, rpars, subdomain=False):
     return delta_tasks
 
 
-def _prepare_log_file(rpars, subdomain):
+def _prepare_run_log_file(rpars, subdomain):
     """Create a log file for collating those of multiple calculations."""
     log_name = f'delta-{rpars.timestamp}.log'
     if not subdomain:
@@ -788,11 +537,9 @@ def _remove_old_param_file():
 def _run_deltas_in_parallel(rpars, run_tasks):
     """Execute multiple delta-amplitude calculations in parallel."""
     if not run_tasks:  # Nothing to run
-        return False
-    logger.info('Running delta calculations...')
-    poolsize = min(len(run_tasks), rpars.N_CORES)
-    parallelization.monitoredPool(rpars, poolsize, run_delta, run_tasks)
-    return True
+        return
+    executable = ParallelizedRunPool(run_tasks)
+    executable.run(rpars)
 
 
 def _sort_current_deltas_by_element(atoms, atoms_with_vacancies):
