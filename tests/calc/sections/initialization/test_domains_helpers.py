@@ -3,20 +3,23 @@
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-02-07'
 __license__ = 'GPLv3+'
 
 from copy import deepcopy
 
+import numpy as np
 import pytest
 from pytest_cases import fixture
 
+from viperleed.calc.classes.slab import AlreadyMinimalError
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
 from viperleed.calc.sections.initialization import _check_domain_consistent
 from viperleed.calc.sections.initialization import _inherit_from_main
 from viperleed.calc.sections.initialization import _make_domain_workdir
+from viperleed.calc.sections.initialization import initialization
 
 _MODULE = 'viperleed.calc.sections.initialization'
 
@@ -146,8 +149,16 @@ class TestInheritFromMain:
         'THETA',
         'PHI',
         'N_CORES',
+        'beamlist',
         'ivbeams',
+        'ivbeams_sorted',
         )
+
+    @staticmethod
+    def check_ivbeams_copied(mock_copy, domain):
+        """Check that IVBEAMS was copied once to domain.workdir."""
+        mock_copy.assert_called_once_with('IVBEAMS', domain.workdir)
+        assert domain.rpars.fileLoaded['IVBEAMS'] is True
 
     @fixture(name='main_rpars')
     def mock_main_rpars(self, mocker):
@@ -166,6 +177,7 @@ class TestInheritFromMain:
             domain.workdir.mkdir()
             domain.rpars = mocker.MagicMock()
             domain.rpars.readParams = {'THEO_ENERGIES'}
+            domain.rpars.fileLoaded = {}
             domain.rpars.LMAX.max = 0
             return domain
         return _make
@@ -194,8 +206,8 @@ class TestInheritFromMain:
         args, _ = domain.rpars.inherit_from.call_args
         assert all(inherited in args for inherited in self.expect_inherited)
 
-        # copy2 called once per domain
-        mocks['copy'].assert_called_once_with('IVBEAMS', domain.workdir)
+        # copy2 called once per domain and file
+        self.check_ivbeams_copied(mocks['copy'], domain)
 
         # LMAX updated for TL_VERSION <= 1.6.0
         assert domain.rpars.LMAX.max == main_rpars.LMAX.max
@@ -227,7 +239,7 @@ class TestInheritFromMain:
         assert domain.rpars.LMAX.max != main_rpars.LMAX.max
 
         # IVBEAMS copied
-        mocks['copy'].assert_called_once_with('IVBEAMS', domain.workdir)
+        self.check_ivbeams_copied(mocks['copy'], domain)
         # But no parameters modified
         mocks['modify'].assert_not_called()  # All consistent
         mocks['execute_in_dir'].assert_called_once_with(domain.workdir)
@@ -261,6 +273,58 @@ class TestInheritFromMain:
             mocker.call(domain_two.rpars, 'BEAM_INCIDENCE'),
             ]
         mocks['modify'].assert_has_calls(expect_calls, any_order=True)
+
+
+class TestInitializationSubdomain:
+    """Tests for initialization(..., subdomain=True)."""
+
+    @fixture(name='mocks')
+    def fixture_mocks(self, mocker, tmp_path, monkeypatch):
+        """Replace everything but the control flow with mocks."""
+        monkeypatch.chdir(tmp_path)
+        to_mock = (
+            '_check_slab_duplicates_and_vacuum',
+            '_check_and_warn_ambiguous_phi',
+            '_check_and_warn_layer_cuts',
+            'calc_and_write_beamlist',
+            'make_compile_logs_dir',
+            'poscar',
+            'phaseshifts',
+            'runPhaseshiftGen',
+            'iobeams',
+            'experiment_symmetry',
+            )
+        mocks = {name: mocker.patch(f'{_MODULE}.{name}') for name in to_mock}
+        mocks['runPhaseshiftGen'].return_value = ('', [])
+        return mocks
+
+    @fixture(name='slab_and_rpars')
+    def fixture_slab_and_rpars(self, mocker):
+        """Return mock slab and Rparams that need no further processing."""
+        slab = mocker.MagicMock(planegroup='p1')
+        slab.get_minimal_ab_cell.side_effect = AlreadyMinimalError
+        slab.symbaseslab = None
+        slab.bulkslab = mocker.MagicMock(planegroup='p1', n_sublayers=100)
+        slab.bulkslab.elements = []
+        rpars = mocker.MagicMock(
+            DOMAINS=[],
+            domainParams=[],
+            BULK_LIKE_BELOW=0,
+            SYMMETRY_CELL_TRANSFORM=np.identity(2),
+            TL_VERSION=Version('1.6.0'),
+            PHASESHIFTS_CALC_OLD=False,
+            )
+        return slab, rpars
+
+    def test_returns_before_beamlist(self, mocks, slab_and_rpars):
+        """Check that no BEAMLIST/IVBEAMS are generated for subdomains."""
+        initialization(*slab_and_rpars, subdomain=True)
+        mocks['make_compile_logs_dir'].assert_called_once_with(
+            slab_and_rpars[1]
+            )
+        mocks['calc_and_write_beamlist'].assert_not_called()
+        assert not mocks['iobeams'].method_calls
+        mocks['experiment_symmetry'].write.assert_not_called()
 
 
 class TestMakeDomainWork:
