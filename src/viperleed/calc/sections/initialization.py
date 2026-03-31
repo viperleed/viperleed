@@ -539,6 +539,12 @@ def init_domains(rp):
     if not rp.ivbeams_sorted:
         rp.ivbeams = iobeams.sortIVBEAMS(None, rp)
         rp.ivbeams_sorted = True
+    for dp in rp.domainParams:
+        # inherit the beamlist and sort IVBEAMS if present
+        dp.rpars.inherit_from(rp, 'beamlist')
+        if dp.rpars.fileLoaded['IVBEAMS']:
+            dp.rpars.ivbeams = iobeams.sortIVBEAMS(dp.slab, dp.rpars)
+            dp.rpars.ivbeams_sorted = True
 
     rp.updateDerivedParams()  # Also sets LMAX
     if not rp.LMAX.has_max:
@@ -817,7 +823,7 @@ def _inherit_from_main(domains, main_rpars, inconsistent_params_by_domain):
         }
     inherited = (
         *inherited_params,
-        'beamlist', 'ivbeams', 'ivbeams_sorted',
+        'ivbeams', 'ivbeams_sorted',
         )
     params_to_write = {p for p in inherited_params.values() if p}
     if main_rpars.TL_VERSION <= Version('1.6.0'):

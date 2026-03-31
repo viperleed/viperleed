@@ -8,17 +8,22 @@ __created__ = '2025-02-07'
 __license__ = 'GPLv3+'
 
 from copy import deepcopy
+from pathlib import Path
 
 import numpy as np
 import pytest
 from pytest_cases import fixture
 
+from viperleed.calc.classes.beam import Beam
+from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.classes.slab import AlreadyMinimalError
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
+from viperleed.calc.sections import initialization as _init_module
 from viperleed.calc.sections.initialization import _check_domain_consistent
 from viperleed.calc.sections.initialization import _inherit_from_main
 from viperleed.calc.sections.initialization import _make_domain_workdir
+from viperleed.calc.sections.initialization import init_domains
 from viperleed.calc.sections.initialization import initialization
 
 _MODULE = 'viperleed.calc.sections.initialization'
@@ -149,7 +154,6 @@ class TestInheritFromMain:
         'THETA',
         'PHI',
         'N_CORES',
-        'beamlist',
         'ivbeams',
         'ivbeams_sorted',
         )
@@ -300,7 +304,7 @@ class TestInitializationSubdomain:
 
     @fixture(name='slab_and_rpars')
     def fixture_slab_and_rpars(self, mocker):
-        """Return mock slab and Rparams that need no further processing."""
+        """Return a mock slab and Rparams needing no more processing."""
         slab = mocker.MagicMock(planegroup='p1')
         slab.get_minimal_ab_cell.side_effect = AlreadyMinimalError
         slab.symbaseslab = None
@@ -317,7 +321,7 @@ class TestInitializationSubdomain:
         return slab, rpars
 
     def test_returns_before_beamlist(self, mocks, slab_and_rpars):
-        """Check that no BEAMLIST/IVBEAMS are generated for subdomains."""
+        """Check that subdomains do not generate BEAMLIST/IVBEAMS."""
         initialization(*slab_and_rpars, subdomain=True)
         mocks['make_compile_logs_dir'].assert_called_once_with(
             slab_and_rpars[1]
@@ -404,3 +408,107 @@ class TestMakeDomainWork:
         work = make_work(name=name)
         assert work.is_dir()
         assert work.name == f'Domain_{name}'
+
+
+class TestInitDomainsBeamOrder:
+    """Tests for the order of IVBEAMS in init_domains."""
+
+    beams = ((0, 0), (1, 0), (0, 1), (1, 1))
+    beamlist = tuple(f'{h:>8}{k:>8}\n' for h, k in beams)
+
+    @fixture(name='run_init')
+    def fixture_run_init(self, mocker, tmp_path, monkeypatch):
+        """Return a function running init_domains with given IVBEAMS."""
+        monkeypatch.chdir(tmp_path)
+        mocker.patch(f'{_MODULE}.parameters.modify')
+        mocker.patch(
+            f'{_MODULE}.calc_and_write_beamlist',
+            side_effect=lambda *_, **__: Path('BEAMLIST').write_text(
+                ''.join(self.beamlist), encoding='utf-8'
+                ),
+            )
+        mocker.patch(f'{_MODULE}.iobeams.readBEAMLIST',
+                     return_value=list(self.beamlist))
+        mocker.patch(f'{_MODULE}.DomainParameters.collect_input_files')
+        mocker.patch.object(Rparams, 'try_loading_expbeams_file')
+        mocker.patch.object(Rparams, 'initTheoEnergies')
+        mocker.patch.object(Rparams, 'updateDerivedParams')
+
+        def _make_workdir(name, *_):
+            workdir = tmp_path/name
+            workdir.mkdir()
+            return workdir
+
+        mocker.patch(f'{_MODULE}._make_domain_workdir',
+                     side_effect=_make_workdir)
+
+        def _run(main_order, domain_order):
+            def _init_one_domain(domain, rpars):
+                slab = mocker.MagicMock(ab_cell=np.identity(2),
+                                        ucell=np.identity(3))
+                slab.bulkslab.ab_cell = np.identity(2)
+                slab.bulkslab.ucell = np.identity(3)
+                domain.slab = slab
+                domain.rpars = Rparams()
+                domain.rpars.AVERAGE_BEAMS = False
+                domain.rpars.LMAX.max = 8
+                domain.rpars.THEO_ENERGIES = mocker.MagicMock()
+                domain.rpars.THEO_ENERGIES.contains.return_value = True
+                domain.rpars.fileLoaded['IVBEAMS'] = True
+                domain.rpars.ivbeams = self.make_beams(domain_order)
+                rpars.domainParams.append(domain)
+
+            mocker.patch(f'{_MODULE}._run_initialization_for_domain',
+                         side_effect=_init_one_domain)
+            rpars = Rparams()
+            rpars.AVERAGE_BEAMS = False
+            rpars.TL_VERSION = Version('2.0.0')
+            rpars.RUN = [2]
+            rpars.DOMAINS = {'a': (Path('a'), ''), 'b': (Path('b'), '')}
+            rpars.fileLoaded['IVBEAMS'] = True
+            rpars.ivbeams = self.make_beams(main_order)
+            rpars.ivbeams_sorted = False
+            init_domains(rpars)
+            return rpars
+
+        return _run
+
+    def make_beams(self, order):
+        """Return Beams for the given indices in self.beams."""
+        return [Beam(self.beams[i]) for i in order]
+
+    def test_ivbeams_sorted_before_consistency_check(self, run_init, mocker):
+        """Check that a different beam order forces no refcalc."""
+        spy = mocker.spy(_init_module, '_check_domain_consistent')
+        sort_spy = mocker.spy(_init_module.iobeams, 'sortIVBEAMS')
+        rpars = run_init((0, 3, 1, 2), (2, 1, 3, 0))
+        assert spy.call_count == len(rpars.domainParams)
+        # Domains are sorted with their own slab: only the slab of the
+        # domain can be used to find symmetry-equivalent beams
+        sorted_with = [c.args[0] for c in sort_spy.call_args_list]
+        assert sorted_with == [None] + [d.slab for d in rpars.domainParams]
+        expect_hk = list(self.beams)
+        for domain in rpars.domainParams:
+            assert [b.hk for b in domain.rpars.ivbeams] == expect_hk
+            assert domain.rpars.ivbeams_sorted
+            assert domain.rpars.beamlist == list(self.beamlist)
+            assert not domain.refcalc_required
+
+    def test_beamlist_in_each_domain_workdir(self, run_init):
+        """Check that all domains get a BEAMLIST, even if no refcalc."""
+        rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2))
+        assert rpars.domainParams
+        for domain in rpars.domainParams:
+            assert not domain.refcalc_required
+            beamlist = domain.workdir/'BEAMLIST'
+            assert beamlist.read_text(encoding='utf-8') == ''.join(
+                self.beamlist
+                )
+            assert domain.rpars.fileLoaded['BEAMLIST']
+
+    def test_different_beam_set_needs_refcalc(self, run_init):
+        """Check that domain IVBEAMS with other beams need a refcalc."""
+        Path('IVBEAMS').write_text('', encoding='utf-8')
+        rpars = run_init((0, 3, 1, 2), (2, 1, 3))
+        assert rpars.domainParams
+        assert all(d.refcalc_required for d in rpars.domainParams)
