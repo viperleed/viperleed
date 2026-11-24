@@ -750,6 +750,63 @@ def _check_domain_consistent(domain, main_rpars):
     return inconsistent_params
 
 
+def _check_run_wide_params_consistent(domain, main_rpars):
+    """Complain if domain and main PARAMETERS differ in run-wide ones.
+
+    Parameters that affect the whole calculation (those in
+    ParameterInterpreter.domains_run_wide_params) are taken from
+    the PARAMETERS of each domain. They are ignored in the main
+    PARAMETERS. ATTENUATION_EPS is used in both: the main value
+    sets the energy cutoff of the BEAMLIST, the domain value that
+    of its reference calculation. Should a user give one of these
+    in both files, the values must agree, otherwise it is unclear
+    which one is meant.
+
+    Parameters
+    ----------
+    domain : DomainParameters
+        The domain whose (already interpreted) PARAMETERS should be
+        checked.
+    main_rpars : Rparams
+        The PARAMETERS of the **main** calculation.
+
+    Raises
+    ------
+    ParameterConflictError
+        If any of these parameters is given in both the main and
+        the domain PARAMETERS with different values.
+    """
+    must_agree = (parameters.ParameterInterpreter.domains_run_wide_params
+                  | {'ATTENUATION_EPS'})
+    for param in sorted(must_agree):
+        if (param not in main_rpars.readParams
+                or param not in domain.rpars.readParams):
+            continue
+        main_value = getattr(main_rpars, param)
+        domain_value = getattr(domain.rpars, param)
+        if _same_interpreted_value(main_value, domain_value):
+            continue
+        raise parameters.errors.ParameterConflictError(
+            param,
+            message=(f'{param} is given in the main PARAMETERS file of '
+                     f'a DOMAIN calculation and in the one of {domain} '
+                     f'with different values ({main_value!r} and '
+                     f'{domain_value!r}). Give the same value in both '
+                     'files, or remove it from the main one.'),
+            )
+
+
+def _same_interpreted_value(first, second):
+    """Return whether two interpreted PARAMETERS values are the same.
+
+    Strings (e.g., a V0_REAL formula) that differ only in white
+    space are considered equal.
+    """
+    if isinstance(first, str) and isinstance(second, str):
+        return ''.join(first.split()) == ''.join(second.split())
+    return first == second
+
+
 def _check_slab_duplicates_and_vacuum(slab, rpars):
     """Complain if slab has duplicate atoms or an inadequate vacuum gap."""
     # Make sure that there are no duplicate atoms
@@ -942,6 +999,7 @@ def _read_inputs_for_domain(domain, main_rpars):
 
     silent = rpars.LOG_LEVEL > logging.DEBUG
     parameters.interpret(rpars, slab=slab, silent=silent)
+    _check_run_wide_params_consistent(domain, main_rpars)
     slab.full_update(rpars)
     rpars.fileLoaded['POSCAR'] = True
     rpars.updateDerivedParams()

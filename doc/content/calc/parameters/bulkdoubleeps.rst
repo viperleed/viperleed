@@ -42,3 +42,5 @@ doubling iterations.
     calculation (with :ref:`DOMAIN<domain>`): each domain uses the value
     in its own PARAMETERS file, or the default. Giving it there produces
     a warning.
+    Giving it in both the main and a domain PARAMETERS file, with
+    different values, is an error.

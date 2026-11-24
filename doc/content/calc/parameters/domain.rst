@@ -68,4 +68,8 @@ will be generated automatically.
     Parameters that affect the whole calculation, but are currently taken
     from the PARAMETERS files of the individual domains (e.g.,
     :ref:`V0_REAL<muftin>`), produce a warning in the main PARAMETERS
-    file, where they are ignored.
+    file, where they are ignored. If they are also given in a domain
+    PARAMETERS file, the values must be the same.
+    The values of :ref:`ATTENUATION_EPS<attenuation_eps>` must also be the
+    same: the main PARAMETERS file uses it to select the beams of the whole
+    calculation.

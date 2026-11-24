@@ -13,10 +13,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 from pytest_cases import fixture
+from pytest_cases import parametrize
 
 from viperleed.calc.classes.beam import Beam
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.classes.slab import AlreadyMinimalError
+from viperleed.calc.files import parameters
+from viperleed.calc.files.parameters.errors import ParameterConflictError
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
 from viperleed.calc.sections import initialization as _init_module
@@ -512,3 +515,98 @@ class TestInitDomainsBeamOrder:
         rpars = run_init((0, 3, 1, 2), (2, 1, 3))
         assert rpars.domainParams
         assert all(d.refcalc_required for d in rpars.domainParams)
+
+
+# Parameters whose values must agree when given in both the main and
+# a domain PARAMETERS file (#145), each with two values that differ
+_MUST_AGREE = {
+    'ATTENUATION_EPS': ('0.001', '0.01'),
+    'BULKDOUBLING_EPS': ('0.001', '0.01'),
+    'BULKDOUBLING_MAX': ('10', '20'),
+    'FILAMENT_WF': ('W', 'LaB6'),
+    'LAYER_STACK_VERTICAL': ('True', 'False'),
+    'PHASESHIFT_EPS': ('0.01', '0.05'),
+    'PHASESHIFTS_CALC_OLD': ('True', 'False'),
+    'PHASESHIFTS_OUT_OLD': ('True', 'False'),
+    'V0_REAL': ('-10 - 76/sqrt(EEV+10)', 'rundgren 1 2 3 4'),
+    'V0_Z_ONSET': ('1.5', '2.0'),
+    }
+
+# Different spellings of the same value
+_SAME_VALUE = {
+    'ATTENUATION_EPS': ('0.001', '1e-3'),
+    'FILAMENT_WF': ('W', '4.5'),
+    'LAYER_STACK_VERTICAL': ('True', 'T'),
+    'V0_REAL': ('-10 - 76/sqrt(EEV+10)', '-10-76/sqrt( EEV + 10 )'),
+    'V0_Z_ONSET': ('1', '1.0'),
+    }
+
+# Parameters given in only one of the files, or not in the list
+_GIVEN_ONCE = {
+    'only main': ('V0_Z_ONSET = 1.5\n', ''),
+    'only domain': ('', 'V0_Z_ONSET = 1.5\n'),
+    'other parameter': ('N_CORES = 2\n', 'N_CORES = 3\n'),
+    }
+
+
+class _StopReadingError(Exception):
+    """Raised to stop reading the inputs of a domain."""
+
+
+class TestCheckRunWideParamsConsistent:
+    """Tests for parameters given in both main and domain PARAMETERS."""
+
+    @fixture(name='read_domain')
+    def fixture_read_domain(self, mocker, tmp_path, monkeypatch):
+        """Return a function reading PARAMETERS of main and domain."""
+        mocker.patch(f'{_MODULE}.preserve_original_inputs')
+        mocker.patch(f'{_MODULE}.warn_if_slab_has_atoms_in_multiple_c_cells')
+        slab = mocker.patch(f'{_MODULE}.poscar.read').return_value
+        # Called right after the check: no need to read further
+        slab.full_update.side_effect = _StopReadingError
+
+        def _read_params(directory, contents):
+            directory.mkdir()
+            (directory/'PARAMETERS').write_text(contents, encoding='utf-8')
+            monkeypatch.chdir(directory)
+            return parameters.read()
+
+        def _read(main_params, domain_params):
+            main_rpars = _read_params(tmp_path/'main', main_params)
+            parameters.interpret(main_rpars, slab=slab, silent=True)
+            _read_params(tmp_path/'domain', domain_params)
+            domain = mocker.MagicMock()
+            domain.__str__.return_value = 'domain A'
+            # pylint: disable-next=protected-access
+            _init_module._read_inputs_for_domain(domain, main_rpars)
+        return _read
+
+    @parametrize('param,values', _MUST_AGREE.items(), idgen='{param}')
+    def test_different_values(self, param, values, read_domain):
+        """Check complaints when the values differ."""
+        main_value, domain_value = values
+        with pytest.raises(ParameterConflictError, match=param):
+            read_domain(f'{param} = {main_value}\n',
+                        f'{param} = {domain_value}\n')
+
+    @parametrize('param,values', _MUST_AGREE.items(), idgen='{param}')
+    def test_same_values(self, param, values, read_domain):
+        """Check no complaints when the values are equal."""
+        value, _ = values
+        with pytest.raises(_StopReadingError):
+            read_domain(f'{param} = {value}\n', f'{param} = {value}\n')
+
+    @parametrize('param,values', _SAME_VALUE.items(), idgen='{param}')
+    def test_same_value_spelled_differently(self, param, values,
+                                            read_domain):
+        """Check no complaints when values differ only in spelling."""
+        main_value, domain_value = values
+        with pytest.raises(_StopReadingError):
+            read_domain(f'{param} = {main_value}\n',
+                        f'{param} = {domain_value}\n')
+
+    @parametrize('params', _GIVEN_ONCE.values(), ids=_GIVEN_ONCE)
+    def test_given_once(self, params, read_domain):
+        """Check no complaints when a parameter is not in both files."""
+        with pytest.raises(_StopReadingError):
+            read_domain(*params)
