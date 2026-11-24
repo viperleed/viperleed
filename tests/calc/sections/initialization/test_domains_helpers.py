@@ -17,9 +17,11 @@ from pytest_cases import parametrize
 
 from viperleed.calc.classes.beam import Beam
 from viperleed.calc.classes.rparams.rparams import Rparams
+from viperleed.calc.classes.rparams.special.energy_range import TheoEnergies
 from viperleed.calc.classes.slab import AlreadyMinimalError
 from viperleed.calc.files import parameters
 from viperleed.calc.files.parameters.errors import ParameterConflictError
+from viperleed.calc.files.parameters.write import modify
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
 from viperleed.calc.sections import initialization as _init_module
@@ -445,18 +447,24 @@ class TestInitDomainsBeamOrder:
         mocker.patch(f'{_MODULE}._make_domain_workdir',
                      side_effect=_make_workdir)
 
-        def _run(main_order, domain_order):
+        def _run(main_order, domain_order, run=(2,), domain_params=''):
             def _init_one_domain(domain, rpars):
                 slab = mocker.MagicMock(ab_cell=np.identity(2),
                                         ucell=np.identity(3))
                 slab.bulkslab.ab_cell = np.identity(2)
                 slab.bulkslab.ucell = np.identity(3)
                 domain.slab = slab
-                domain.rpars = Rparams()
+                if domain_params:  # Read from a real file in workdir
+                    Path('PARAMETERS').write_text(domain_params,
+                                                  encoding='utf-8')
+                    domain.rpars = parameters.read()
+                    parameters.interpret(domain.rpars)
+                else:
+                    domain.rpars = Rparams()
+                    domain.rpars.THEO_ENERGIES = mocker.MagicMock()
+                    domain.rpars.THEO_ENERGIES.contains.return_value = True
                 domain.rpars.AVERAGE_BEAMS = False
                 domain.rpars.LMAX.max = 8
-                domain.rpars.THEO_ENERGIES = mocker.MagicMock()
-                domain.rpars.THEO_ENERGIES.contains.return_value = True
                 domain.rpars.fileLoaded['IVBEAMS'] = True
                 domain.rpars.ivbeams = self.make_beams(domain_order)
                 rpars.domainParams.append(domain)
@@ -466,7 +474,8 @@ class TestInitDomainsBeamOrder:
             rpars = Rparams()
             rpars.AVERAGE_BEAMS = False
             rpars.TL_VERSION = Version('2.0.0')
-            rpars.RUN = [2]
+            rpars.RUN = list(run)
+            rpars.THEO_ENERGIES = TheoEnergies(50, 152, 3)
             rpars.DOMAINS = {'a': (Path('a'), ''), 'b': (Path('b'), '')}
             rpars.fileLoaded['IVBEAMS'] = True
             rpars.ivbeams = self.make_beams(main_order)
@@ -515,6 +524,29 @@ class TestInitDomainsBeamOrder:
         rpars = run_init((0, 3, 1, 2), (2, 1, 3))
         assert rpars.domainParams
         assert all(d.refcalc_required for d in rpars.domainParams)
+
+    def test_requested_refcalc_inherits_energies(self, run_init):
+        """Check that requested refcalcs use the main energy range."""
+        Path('IVBEAMS').write_text('', encoding='utf-8')
+        rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=(1,))
+        assert rpars.domainParams
+        for domain in rpars.domainParams:
+            assert domain.refcalc_required
+            assert domain.rpars.THEO_ENERGIES == rpars.THEO_ENERGIES
+
+    def test_requested_refcalc_writes_energies(self, run_init, mocker):
+        """Check that domain PARAMETERS files get the main energies."""
+        mocker.patch(f'{_MODULE}.parameters.modify', wraps=modify)
+        Path('IVBEAMS').write_text('', encoding='utf-8')
+        # Wider than the main range, so no refcalc is needed
+        rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=(1,),
+                         domain_params='THEO_ENERGIES = 50 302 3\n')
+        assert rpars.domainParams
+        for domain in rpars.domainParams:
+            assert domain.refcalc_required
+            written = parameters.read(domain.workdir/'PARAMETERS')
+            parameters.interpret(written)
+            assert written.THEO_ENERGIES == rpars.THEO_ENERGIES
 
 
 # Parameters whose values must agree when given in both the main and

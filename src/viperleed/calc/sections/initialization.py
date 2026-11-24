@@ -581,8 +581,13 @@ def init_domains(rp):
     for section in rp.RUN:
         if section == 1:
             # Users explicitly requested a refcalc for all domains.
-            for domain in rp.domainParams:
+            # Also those that do not need one must run it like the
+            # others, e.g., with the energy range of the main BEAMLIST.
+            requested = [d for d in rp.domainParams
+                         if not d.refcalc_required]
+            for domain in requested:
                 domain.refcalc_required = True
+            _inherit_from_main(requested, rp, inconsistent_params_by_domain)
         if section in sections_that_run_refcalc:
             # A refcalc will be executed if needed, before other
             # segments that may require it. No need to check further.
@@ -866,7 +871,9 @@ def _inherit_from_main(domains, main_rpars, inconsistent_params_by_domain):
     each domain.workdir:
         IVBEAMS
     The following PARAMETERS values are written to each domain if
-    they were not given or they were inconsistent:
+    they were not given, they were inconsistent, or the inherited
+    value differs from the one given (so that the PARAMETERS stored
+    with the new Tensors match the reference calculation):
         THEO_ENERGIES
         BEAM_INCIDENCE
         LMAX (only for TL_VERSION <= 1.6.0)
@@ -886,7 +893,15 @@ def _inherit_from_main(domains, main_rpars, inconsistent_params_by_domain):
     if main_rpars.TL_VERSION <= Version('1.6.0'):
         params_to_write.add('LMAX')
     for domain in domains:
+        given_values = {attr: copy.deepcopy(getattr(domain.rpars, attr))
+                        for attr, param in inherited_params.items()
+                        if param}
         domain.rpars.inherit_from(main_rpars, *inherited, override=True)
+        changed_params = {
+            inherited_params[attr]
+            for attr, given in given_values.items()
+            if getattr(domain.rpars, attr) != given
+            }
         if main_rpars.TL_VERSION <= Version('1.6.0'):
             domain.rpars.LMAX.max = main_rpars.LMAX.max
         # Copy over the IVBEAMS from the main work, otherwise
@@ -899,9 +914,10 @@ def _inherit_from_main(domains, main_rpars, inconsistent_params_by_domain):
             write_this_domain = (
                 p for p in params_to_write
                 # Don't overwrite user-given parameters
-                # as long as they're consistent
+                # as long as they're consistent and unchanged
                 if p not in domain.rpars.readParams
                 or p in inconsistent_params_by_domain[domain]
+                or p in changed_params
                 )
             for param_to_write in write_this_domain:
                 parameters.modify(domain.rpars, param_to_write)
