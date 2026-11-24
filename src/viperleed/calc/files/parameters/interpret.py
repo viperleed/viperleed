@@ -203,6 +203,8 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
         'SYMMETRY_FIX',
         # Vibration amplitudes are determined for each domain
         'T_DEBYE', 'T_EXPERIMENT', 'VIBR_AMP_SCALE',
+        # The bulk is determined for each domain
+        'BULK_LIKE_BELOW',
         }
 
     grouplist = [                                                               # TODO: take from elsewhere

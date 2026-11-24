@@ -152,6 +152,8 @@ class TestDomainCalcMainParameters:
         'SYMMETRY_FIX',
         # Vibrations
         'T_DEBYE', 'T_EXPERIMENT', 'VIBR_AMP_SCALE',
+        # Bulk
+        'BULK_LIKE_BELOW',
         )
 
     @parametrize(param=newly_domain_only)
