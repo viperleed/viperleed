@@ -46,3 +46,9 @@ Fe_surf atoms will be set to 0.13 Å.
     :ref:`PARAMETERS` file; the vibration amplitudes will be defined in the
     VIBROCC file instead. Even if the parameters were un-commented again,
     they would never be used as long as a :ref:`VIBROCC` file is present.
+
+.. versionchanged:: 0.15.0
+    VIBR_AMP_SCALE has no effect in the main PARAMETERS file of a domain
+    calculation (with :ref:`DOMAIN<domain>`): each domain uses the value
+    in its own PARAMETERS file. Giving it there is an error. Earlier,
+    it was silently ignored.

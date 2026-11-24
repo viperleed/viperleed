@@ -150,6 +150,8 @@ class TestDomainCalcMainParameters:
         # Symmetry
         'SYMMETRIZE_INPUT', 'SYMMETRY_EPS', 'SYMMETRY_FIND_ORI',
         'SYMMETRY_FIX',
+        # Vibrations
+        'T_DEBYE', 'T_EXPERIMENT', 'VIBR_AMP_SCALE',
         )
 
     @parametrize(param=newly_domain_only)

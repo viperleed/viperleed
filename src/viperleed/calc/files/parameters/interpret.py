@@ -201,6 +201,8 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
         # Symmetry is determined for each domain separately
         'SYMMETRIZE_INPUT', 'SYMMETRY_EPS', 'SYMMETRY_FIND_ORI',
         'SYMMETRY_FIX',
+        # Vibration amplitudes are determined for each domain
+        'T_DEBYE', 'T_EXPERIMENT', 'VIBR_AMP_SCALE',
         }
 
     grouplist = [                                                               # TODO: take from elsewhere
