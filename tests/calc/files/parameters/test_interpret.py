@@ -134,6 +134,17 @@ class TestDomainCalcMainParameters:
         with pytest.raises(err.SuperfluousParameterError, match=param):
             interpreter.interpret(slab=None)
 
+    @parametrize(run=('1-3', None))
+    def test_domain_given(self, run, interpreter, tmp_path):
+        """Check complaints when DOMAIN is given, regardless of RUN."""
+        self._add_param(interpreter.rpars, 'DOMAIN', str(tmp_path))
+        self._add_param(interpreter.rpars, 'TENSOR_OUTPUT')
+        if run is not None:
+            self._add_param(interpreter.rpars, 'RUN', run)
+        with pytest.raises(err.SuperfluousParameterError,
+                           match='TENSOR_OUTPUT'):
+            interpreter.interpret(slab=None)
+
     @parametrize(param=domain_only)
     def test_domains_present(self, param, interpreter):
         """Check complaints for domain-only parameters with domains."""

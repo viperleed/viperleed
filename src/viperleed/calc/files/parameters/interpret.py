@@ -240,7 +240,11 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
     # ----------------  Helper methods for interpret() ----------------
     def _complain_if_invalid_param_in_domain_calc(self, param):
         """Raise if an invalid param is given in a DOMAINS calculation."""
-        _is_domain_calc = 4 in self.rpars.RUN or self.rpars.domainParams
+        _is_domain_calc = (
+            'DOMAIN' in self.rpars.readParams
+            or 4 in self.rpars.RUN
+            or self.rpars.domainParams
+            )
         if not _is_domain_calc or param not in self.domains_ignore_params:
             return
         err_ = (

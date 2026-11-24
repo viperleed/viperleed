@@ -82,3 +82,9 @@ coordinates as in the :ref:`POSCAR` file, that is with |c|
 to the :ref:`PARAMETERS` file during the initialization to ensure
 that in future runs, the bulk repeat value is conserved even if the bottom-most
 non-bulk layers are varied.
+
+.. versionchanged:: 0.15.0
+    BULK_REPEAT in the main PARAMETERS file of a domain calculation is an
+    error whenever :ref:`DOMAIN<domain>` is given. Earlier, it was an
+    error only if :ref:`RUN` contained a domain search, and was
+    silently ignored otherwise.

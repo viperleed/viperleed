@@ -45,3 +45,9 @@ It is recommended to avoid overlap in the element names, e.g.,
 
 The actual occupations of the split sites are defined in the :ref:`VIBROCC`
 file, and can be fitting parameters.
+
+.. versionchanged:: 0.15.0
+    ELEMENT_MIX in the main PARAMETERS file of a domain calculation is an
+    error whenever :ref:`DOMAIN<domain>` is given. Earlier, it was an
+    error only if :ref:`RUN` contained a domain search, and was
+    silently ignored otherwise.

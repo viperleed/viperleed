@@ -58,3 +58,10 @@ will be generated automatically.
 .. versionchanged:: 0.13.0
     Relative ``DOMAIN`` paths also consider the folder in which |calc| was
     started. In earlier versions, only the work directory was searched.
+
+.. versionchanged:: 0.15.0
+    Parameters that only apply to the individual domains (e.g.,
+    :ref:`SITE_DEF<sitedef>` or :ref:`LAYER_CUTS<layer_cuts>`) are rejected
+    in the main PARAMETERS file whenever ``DOMAIN`` is given. Earlier,
+    they were rejected only if :ref:`RUN` contained a domain search,
+    and silently ignored otherwise.
