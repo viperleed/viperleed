@@ -207,6 +207,16 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
         'BULK_LIKE_BELOW',
         }
 
+    # Parameters that affect the whole calculation, but are currently
+    # taken from the PARAMETERS of each domain. Given in the main file
+    # of a domain calculation, they are ignored. Rather than rejecting
+    # them, warn: they may be inherited by the domains in the future.
+    domains_run_wide_params = frozenset({
+        'BULKDOUBLING_EPS', 'BULKDOUBLING_MAX', 'FILAMENT_WF',
+        'LAYER_STACK_VERTICAL', 'PHASESHIFT_EPS', 'PHASESHIFTS_CALC_OLD',
+        'PHASESHIFTS_OUT_OLD', 'V0_REAL', 'V0_Z_ONSET',
+        })
+
     grouplist = [                                                               # TODO: take from elsewhere
         'p1', 'p2', 'pm', 'pg', 'cm', 'rcm', 'pmm', 'pmg', 'pgg', 'cmm',
         'rcmm', 'p4', 'p4m', 'p4g', 'p3', 'p3m1', 'p31m', 'p6', 'p6m']
@@ -246,13 +256,27 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
 
     # ----------------  Helper methods for interpret() ----------------
     def _complain_if_invalid_param_in_domain_calc(self, param):
-        """Raise if an invalid param is given in a DOMAINS calculation."""
+        """Raise if an invalid param is given in a DOMAINS calculation.
+
+        Parameters in `domains_run_wide_params` are not invalid, but
+        they are ignored. Emit a warning instead.
+        """
         _is_domain_calc = (
             'DOMAIN' in self.rpars.readParams
             or 4 in self.rpars.RUN
             or self.rpars.domainParams
             )
-        if not _is_domain_calc or param not in self.domains_ignore_params:
+        if not _is_domain_calc:
+            return
+        if param in self.domains_run_wide_params:
+            _LOGGER.warning(
+                f'Parameter {param} in the main PARAMETERS file of a DOMAIN '
+                'calculation is ignored. The individual structural domains '
+                'use the values in their own PARAMETERS files, or their '
+                'defaults'
+                )
+            return
+        if param not in self.domains_ignore_params:
             return
         err_ = (
             f'Found parameter {param} in the main PARAMETERS file of a '

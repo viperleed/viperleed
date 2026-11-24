@@ -29,3 +29,9 @@ the calculated |IV| curves with respect to the experimental ones to find
 the best match. However, this can also be used as a cross-check at the end
 of the search: If the the filament workfunction is set correctly, any
 significant energy shift in the fit will indicate that something is wrong.
+
+.. versionchanged:: 0.15.0
+    FILAMENT_WF has no effect in the main PARAMETERS file of a domain
+    calculation (with :ref:`DOMAIN<domain>`): each domain uses the value
+    in its own PARAMETERS file, or the default. Giving it there produces
+    a warning.

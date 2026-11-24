@@ -31,3 +31,9 @@ the bulk. See :ref:`BULKDOUBLEEPS`  for more information on layer doubling.
     too much/too little intense)! In normal conditions, the convergence
     criterion on :ref:`BULKDOUBLEEPS`  should be satisfied much earlier
     than after BULKDOUBLING_MAX iterations.
+
+.. versionchanged:: 0.15.0
+    BULKDOUBLING_MAX has no effect in the main PARAMETERS file of a domain
+    calculation (with :ref:`DOMAIN<domain>`): each domain uses the value
+    in its own PARAMETERS file, or the default. Giving it there produces
+    a warning.

@@ -30,3 +30,9 @@ atom coordinates given relative to lowest non-bulk layer)
 the overall arrangement of atoms from the atom coordinates.
 However, ``LAYER_STACK_VERTICAL = False`` can make mostly
 equivalent layers more easily comparable in the AUXGEO file.
+
+.. versionchanged:: 0.15.0
+    LAYER_STACK_VERTICAL has no effect in the main PARAMETERS file of a domain
+    calculation (with :ref:`DOMAIN<domain>`): each domain uses the value
+    in its own PARAMETERS file, or the default. Giving it there produces
+    a warning.

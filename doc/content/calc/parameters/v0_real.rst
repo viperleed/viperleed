@@ -92,3 +92,9 @@ Square root           sqrt()  sqrt(a)
 Tangent               tan()   tan(a), a in radians
 Hyperbolic tangent    tanh()  tanh(a)
 ===================== ======= ===================================
+
+.. versionchanged:: 0.15.0
+    V0_REAL has no effect in the main PARAMETERS file of a domain
+    calculation (with :ref:`DOMAIN<domain>`): each domain uses the value
+    in its own PARAMETERS file, or the default. Giving it there produces
+    a warning.

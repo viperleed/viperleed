@@ -65,3 +65,7 @@ will be generated automatically.
     in the main PARAMETERS file whenever ``DOMAIN`` is given. Earlier,
     they were rejected only if :ref:`RUN` contained a domain search,
     and silently ignored otherwise.
+    Parameters that affect the whole calculation, but are currently taken
+    from the PARAMETERS files of the individual domains (e.g.,
+    :ref:`V0_REAL<muftin>`), produce a warning in the main PARAMETERS
+    file, where they are ignored.

@@ -119,7 +119,33 @@ class TestInterpreterBasics:
 class TestDomainCalcMainParameters:
     """Tests for invalid parameters in the main file of a DOMAIN run."""
 
-    domain_only = sorted(parameters.ParameterInterpreter.domains_ignore_params)
+    # Rejected in the main PARAMETERS of a domain calculation
+    domain_only = (
+        'BULK_REPEAT', 'ELEMENT_MIX', 'ELEMENT_RENAME', 'LAYER_CUTS',
+        'N_BULK_LAYERS', 'SITE_DEF', 'SUPERLATTICE',
+        'SYMMETRY_CELL_TRANSFORM', 'TENSOR_INDEX', 'TENSOR_OUTPUT',
+        # Ignored in the main PARAMETERS, rejected since 0.15.0 (#145)
+        'SYMMETRIZE_INPUT', 'SYMMETRY_EPS', 'SYMMETRY_FIND_ORI',
+        'SYMMETRY_FIX', 'T_DEBYE', 'T_EXPERIMENT', 'VIBR_AMP_SCALE',
+        'BULK_LIKE_BELOW',
+        )
+
+    # Ignored in the main PARAMETERS, with a warning since 0.15.0
+    run_wide = (
+        'BULKDOUBLING_EPS', 'BULKDOUBLING_MAX', 'FILAMENT_WF',
+        'LAYER_STACK_VERTICAL', 'PHASESHIFT_EPS', 'PHASESHIFTS_CALC_OLD',
+        'PHASESHIFTS_OUT_OLD', 'V0_REAL', 'V0_Z_ONSET',
+        )
+
+    def test_domain_only_params(self):
+        """Check which parameters are rejected in the main file."""
+        interpreter = parameters.ParameterInterpreter
+        assert interpreter.domains_ignore_params == set(self.domain_only)
+
+    def test_run_wide_params(self):
+        """Check which parameters are ignored in the main file."""
+        interpreter = parameters.ParameterInterpreter
+        assert interpreter.domains_run_wide_params == set(self.run_wide)
 
     @staticmethod
     def _add_param(rpars, param, value_str='1'):
@@ -134,41 +160,34 @@ class TestDomainCalcMainParameters:
         with pytest.raises(err.SuperfluousParameterError, match=param):
             interpreter.interpret(slab=None)
 
+    @parametrize(param=domain_only)
     @parametrize(run=('1-3', None))
-    def test_domain_given(self, run, interpreter, tmp_path):
+    def test_domain_given(self, param, run, interpreter, tmp_path):
         """Check complaints when DOMAIN is given, regardless of RUN."""
         self._add_param(interpreter.rpars, 'DOMAIN', str(tmp_path))
-        self._add_param(interpreter.rpars, 'TENSOR_OUTPUT')
+        self._add_param(interpreter.rpars, param)
         if run is not None:
             self._add_param(interpreter.rpars, 'RUN', run)
-        with pytest.raises(err.SuperfluousParameterError,
-                           match='TENSOR_OUTPUT'):
-            interpreter.interpret(slab=None)
-
-    # Ignored in the main PARAMETERS, rejected since 0.15.0 (#145)
-    newly_domain_only = (
-        # Symmetry
-        'SYMMETRIZE_INPUT', 'SYMMETRY_EPS', 'SYMMETRY_FIND_ORI',
-        'SYMMETRY_FIX',
-        # Vibrations
-        'T_DEBYE', 'T_EXPERIMENT', 'VIBR_AMP_SCALE',
-        # Bulk
-        'BULK_LIKE_BELOW',
-        )
-
-    @parametrize(param=newly_domain_only)
-    def test_newly_domain_only(self, param, interpreter, tmp_path):
-        """Check complaints for parameters the main file used to ignore."""
-        self._add_param(interpreter.rpars, 'DOMAIN', str(tmp_path))
-        self._add_param(interpreter.rpars, param)
         with pytest.raises(err.SuperfluousParameterError, match=param):
             interpreter.interpret(slab=None)
 
-    @parametrize(param=newly_domain_only)
-    def test_newly_domain_only_no_domains(self, param, interpreter):
-        """Check no complaints for these parameters without DOMAIN."""
+    @parametrize(param=run_wide)
+    def test_run_wide_param_warns(self, param, interpreter, caplog):
+        """Check a warning for an ignored run-wide parameter."""
+        caplog.set_level(logging.WARNING)
+        self._add_param(interpreter.rpars, 'DOMAIN', '.')
         # pylint: disable-next=protected-access
         interpreter._complain_if_invalid_param_in_domain_calc(param)
+        assert f'Parameter {param} in the main PARAMETERS' in caplog.text
+        assert 'or their defaults' in caplog.text
+
+    @parametrize(param=run_wide)
+    def test_run_wide_param_no_domains(self, param, interpreter, caplog):
+        """Check no warning for a run-wide parameter without domains."""
+        caplog.set_level(logging.WARNING)
+        # pylint: disable-next=protected-access
+        interpreter._complain_if_invalid_param_in_domain_calc(param)
+        assert not caplog.text
 
     @parametrize(param=domain_only)
     def test_domains_present(self, param, interpreter):
@@ -185,7 +204,7 @@ class TestDomainCalcMainParameters:
         interpreter._complain_if_invalid_param_in_domain_calc(param)
 
     def test_no_complaint_other_param(self, interpreter):
-        """Check no complaints for a parameter valid in the main file."""
+        """Check no complaints for a valid main-file parameter."""
         self._add_param(interpreter.rpars, 'RUN', '4')
         self._add_param(interpreter.rpars, 'THEO_ENERGIES', '50 100 2')
         interpreter.interpret(slab=None)

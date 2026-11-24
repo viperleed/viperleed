@@ -27,3 +27,9 @@ only exceptions are those cases in which the topmost layer is severely rough
 (e.g., sparse adsorbates with large free areas in between). In this case, it
 might be a good idea to try out a few different values: moving the plane closer
 to the surface (i.e., decreasing V0_Z_ONSET) might lead to an improvement.
+
+.. versionchanged:: 0.15.0
+    V0_Z_ONSET has no effect in the main PARAMETERS file of a domain
+    calculation (with :ref:`DOMAIN<domain>`): each domain uses the value
+    in its own PARAMETERS file, or the default. Giving it there produces
+    a warning.
