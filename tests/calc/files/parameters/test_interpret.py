@@ -145,6 +145,27 @@ class TestDomainCalcMainParameters:
                            match='TENSOR_OUTPUT'):
             interpreter.interpret(slab=None)
 
+    # Ignored in the main PARAMETERS, rejected since 0.15.0 (#145)
+    newly_domain_only = (
+        # Symmetry
+        'SYMMETRIZE_INPUT', 'SYMMETRY_EPS', 'SYMMETRY_FIND_ORI',
+        'SYMMETRY_FIX',
+        )
+
+    @parametrize(param=newly_domain_only)
+    def test_newly_domain_only(self, param, interpreter, tmp_path):
+        """Check complaints for parameters the main file used to ignore."""
+        self._add_param(interpreter.rpars, 'DOMAIN', str(tmp_path))
+        self._add_param(interpreter.rpars, param)
+        with pytest.raises(err.SuperfluousParameterError, match=param):
+            interpreter.interpret(slab=None)
+
+    @parametrize(param=newly_domain_only)
+    def test_newly_domain_only_no_domains(self, param, interpreter):
+        """Check no complaints for these parameters without DOMAIN."""
+        # pylint: disable-next=protected-access
+        interpreter._complain_if_invalid_param_in_domain_calc(param)
+
     @parametrize(param=domain_only)
     def test_domains_present(self, param, interpreter):
         """Check complaints for domain-only parameters with domains."""

@@ -197,7 +197,10 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
     domains_ignore_params = {
         'BULK_REPEAT', 'ELEMENT_MIX', 'ELEMENT_RENAME',
         'LAYER_CUTS', 'N_BULK_LAYERS', 'SITE_DEF', 'SUPERLATTICE',
-        'SYMMETRY_CELL_TRANSFORM', 'TENSOR_INDEX', 'TENSOR_OUTPUT'
+        'SYMMETRY_CELL_TRANSFORM', 'TENSOR_INDEX', 'TENSOR_OUTPUT',
+        # Symmetry is determined for each domain separately
+        'SYMMETRIZE_INPUT', 'SYMMETRY_EPS', 'SYMMETRY_FIND_ORI',
+        'SYMMETRY_FIX',
         }
 
     grouplist = [                                                               # TODO: take from elsewhere
