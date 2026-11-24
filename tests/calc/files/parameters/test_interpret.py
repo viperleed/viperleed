@@ -116,6 +116,46 @@ class TestInterpreterBasics:
             interpreter.interpret_bool_parameter(None, aliases)
 
 
+class TestDomainCalcMainParameters:
+    """Tests for invalid parameters in the main file of a DOMAIN run."""
+
+    domain_only = sorted(parameters.ParameterInterpreter.domains_ignore_params)
+
+    @staticmethod
+    def _add_param(rpars, param, value_str='1'):
+        """Add an assignment of value_str to param to rpars."""
+        rpars.readParams[param].append(Assignment(value_str, param))
+
+    @parametrize(param=domain_only)
+    def test_run_has_domain_segment(self, param, interpreter):
+        """Check complaints for domain-only parameters with RUN = 4."""
+        self._add_param(interpreter.rpars, 'RUN', '4')
+        self._add_param(interpreter.rpars, param)
+        with pytest.raises(err.SuperfluousParameterError, match=param):
+            interpreter.interpret(slab=None)
+
+    @parametrize(param=domain_only)
+    def test_domains_present(self, param, interpreter):
+        """Check complaints for domain-only parameters with domains."""
+        interpreter.rpars.domainParams = ['fake domain']
+        self._add_param(interpreter.rpars, param)
+        with pytest.raises(err.SuperfluousParameterError, match=param):
+            interpreter.interpret(slab=None)
+
+    @parametrize(param=domain_only)
+    def test_no_complaint_single_domain(self, param, interpreter):
+        """Check no complaints for a calculation without domains."""
+        # pylint: disable-next=protected-access
+        interpreter._complain_if_invalid_param_in_domain_calc(param)
+
+    def test_no_complaint_other_param(self, interpreter):
+        """Check no complaints for a parameter valid in the main file."""
+        self._add_param(interpreter.rpars, 'RUN', '4')
+        self._add_param(interpreter.rpars, 'THEO_ENERGIES', '50 100 2')
+        interpreter.interpret(slab=None)
+        assert interpreter.rpars.THEO_ENERGIES == [50, 100, 2]
+
+
 class _TestInterpretBase:
     """Base class for parameter-interpretation tests."""
     param = None
