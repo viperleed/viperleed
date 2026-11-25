@@ -494,7 +494,7 @@ class TestInitDomainsBeamOrder:
 
     @parametrize(has_home=(True, False))
     def test_results_folder(self, has_home, run_init, tmp_path):
-        """Check that domains get the results folder of their work folder.
+        """Check that domains get the results folder of their workdir.
 
         The results folder has the name of the work folder, also when
         it is an automatic Domain_<name> one (e.g., for a zip source,

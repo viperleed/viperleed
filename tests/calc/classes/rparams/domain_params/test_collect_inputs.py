@@ -363,7 +363,7 @@ class TestResultsInOtherFolder:
             assert set(archive.namelist()) == expect
 
     def test_results_in_source(self, domain, collect_with_tensors, src_dir):
-        """Check that no Tensors are kept if results go to the source."""
+        """Check that no Tensors are kept for results in the source."""
         collect_with_tensors({'Tensors': {'Tensors_003.zip': 'zip'}},
                              index=3, results_dir=src_dir)
         assert not domain.keep_tensors

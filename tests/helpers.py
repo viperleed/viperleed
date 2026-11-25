@@ -283,7 +283,7 @@ def _wrap_method(method):
 
 
 def fail_if_tl_version_missing(source, version):
-    """Fail the current test/fixture if `source` has no TensErLEED `version`.
+    """Fail the current test/fixture if `source` lacks TL `version`.
 
     The tests that call this are in the 'tensorleed' tier, where a
     missing TensErLEED version is an error rather than a reason to skip.
