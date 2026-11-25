@@ -35,7 +35,12 @@ new reference calculation is needed. If the source is a Tensors.zip file, the
 input files saved in the .zip archive will be compared.
 If they are compatible (i.e. same number and order of beams, same unit cell,
 same energy range etc.), then no further reference calculation is executed,
-and the Tensor files are used as-is. If the right-hand side is a directory
+and the Tensor files are used as-is. Their energy range may be wider than
+the main one: all domains run with the :ref:`THEO_ENERGIES` and
+:ref:`BEAMINCIDENCE` of the main PARAMETERS file, which are also written
+to the PARAMETERS file of each domain, and with the main :ref:`IVBEAMS`
+file, which is copied to each domain directory.
+If the right-hand side is a directory
 instead, the program will first check for existing Tensors files in that
 directory, and check them as described above. If no Tensors files are found,
 or if the Tensors files are incompatible, the target path will be searched
@@ -97,3 +102,10 @@ will be generated automatically.
     Tensors used is taken as well, and the Tensors used are copied to
     the Tensors folder of ``Domain_<name>``, with the next free number,
     when the results of the domain are stored there.
+
+.. versionchanged:: 0.15.0
+    All domains take :ref:`THEO_ENERGIES`, :ref:`BEAMINCIDENCE` and
+    :ref:`IVBEAMS` from the main directory. Earlier, domains with
+    compatible Tensor files kept their own values unless a reference
+    calculation was requested, which gave wrong R factors when their
+    energy range was wider than the main one.

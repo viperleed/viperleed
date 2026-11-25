@@ -58,7 +58,7 @@ Initialization will always be run, even if the leading 0 is not there. Indices
 a previous run) will fail.
 
 Index 4 is a helper index for :ref:`domain calculations<domain_calculation>`,
-and should only be used together with the :ref:`DOMAIN` parameter. When a
+and requires the :ref:`DOMAIN` parameter: without it, RUN is rejected. When a
 domain calculation is started, the input files for the different domains are
 checked for compatibility. Index 4 is resolved when it is reached: it runs
 reference calculations only for the domains that need one at that moment
@@ -67,7 +67,11 @@ DeltaAmplitudes and Search. If no domain needs a reference calculation, it
 proceeds straight to DeltaAmplitudes and Search. Since a search changes the
 structures of all domains, an index 4 after a search runs reference
 calculations for all domains. An explicit index 1 always runs reference
-calculations for all domains, wherever it stands in RUN.
+calculations for all domains, wherever it stands in RUN. With several search
+blocks in :ref:`DISPLACEMENTS`, a search runs all blocks before the next index
+is reached: ``RUN = 4 4`` runs all blocks, reference calculations for all
+domains, then all blocks again. In ``RUN = 2 3 2 3``, instead, the second
+``2 3`` continues with the next block.
 
 It is recommended to specify the segments of a domain calculation explicitly
 (e.g., ``RUN = 2-3 1`` if compatible Tensor files exist for all domains, or
@@ -79,6 +83,8 @@ reference calculations only for the domains without usable Tensor files.
 
 .. versionchanged:: 0.15.0
     Index 4 is resolved when it is reached, rather than replaced by
-    ``2 3`` or ``1 2 3`` at initialization. ``RUN = 1 4 1`` no longer
-    repeats the reference calculations, and an index 1 runs reference
-    calculations for all domains also after other segments.
+    ``2 3`` or ``1 2 3`` at initialization. With ``RUN = 1 4 1``, the
+    domains that need a reference calculation at the start no longer
+    get a second one at the index 4. An index 1 runs reference
+    calculations for all domains also after other segments. Index 4
+    without :ref:`DOMAIN` is an error.
