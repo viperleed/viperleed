@@ -184,3 +184,63 @@ class TestContinuationDeltas:
         first, second = continuation.deltas
         assert first < second
         assert second - first == {_NEW_DELTA}
+
+
+_ZIP_DOMAIN_SOURCE = f'./{_DISPLACED_DOMAIN}/Tensors/Tensors_001.zip'
+
+
+@fixture(scope='session', name='zip_chain')
+def fixture_zip_chain(make_section_tempdir, tensorleed_path):
+    """Return the home folder after RUN = 2, then RUN = 1, then RUN = 2.
+
+    The displaced domain is given as a Tensors archive in the first
+    run. The structure of the domain is then changed in its results
+    folder, which is where later runs continue from.
+    """
+    fail_if_tl_version_missing(tensorleed_path, tenserleed.CURRENT_TL_VERSION)
+    home = make_section_tempdir('telluride_stacking', 'zip_chain')
+    shutil.copytree(_DOMAINS_DATA, home, dirs_exist_ok=True)
+    params = home / 'PARAMETERS'
+    text = params.read_text().replace(f'DOMAIN {_DISPLACED_DOMAIN} = ./'
+                                      f'{_DISPLACED_DOMAIN}\n',
+                                      f'DOMAIN {_DISPLACED_DOMAIN} = '
+                                      f'{_ZIP_DOMAIN_SOURCE}\n')
+    assert _ZIP_DOMAIN_SOURCE in text
+    version = tenserleed.CURRENT_TL_VERSION
+    params.write_text(f'{text}\nTL_VERSION = {version}\n')
+
+    def _run(run):
+        params.write_text(re.sub(r'RUN = \S+', f'RUN = {run}',
+                                 params.read_text()))
+        with execute_in_dir(home):
+            code = ViPErLEEDCalcCLI()(
+                ['--tensorleed', str(tensorleed_path), '-y']
+                )
+        assert code == 0
+
+    _run(2)
+    results = home / f'Domain_{_DISPLACED_DOMAIN}'
+    first_tensors = (results / 'Tensors' / 'Tensors_001.zip').is_file()
+    poscar = results / 'POSCAR'
+    poscar.write_text(poscar.read_text().replace(_POSCAR_Z_ORIGINAL,
+                                                 _POSCAR_Z_DISPLACED))
+    _run(1)
+    _run(2)
+    return home, first_tensors
+
+
+class TestZipPathDomain:
+    """Tensors travel with the Deltas of a domain given as a Tensors zip."""
+
+    def test_tensors_in_results_after_first_run(self, zip_chain):
+        """Check that the Tensors zip was copied to the results folder."""
+        _, first_tensors = zip_chain
+        assert first_tensors
+
+    def test_new_deltas_after_structural_change(self, zip_chain):
+        """Check that a new reference calculation gets its own Deltas."""
+        home, _ = zip_chain
+        results = home / f'Domain_{_DISPLACED_DOMAIN}'
+        for folder, name in (('Tensors', 'Tensors'), ('Deltas', 'Deltas')):
+            found = {f.name for f in (results / folder).glob('*.zip')}
+            assert found == {f'{name}_001.zip', f'{name}_002.zip'}

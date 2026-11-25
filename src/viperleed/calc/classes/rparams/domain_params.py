@@ -34,7 +34,16 @@ _DOMAIN_INPUT_FILES = (
 
 
 class DomainParameters:
-    """Information about one structural domain."""
+    """Information about one structural domain.
+
+    Attributes
+    ----------
+    keep_tensors : bool
+        Whether the Tensors archive of this domain should be handed
+        back to the user with the results, even if no reference
+        calculation is run for it. Set when the domain inputs come
+        from a Tensors archive.
+    """
 
     def __init__(self, workdir, name):
         """Initialize instance.
@@ -53,6 +62,7 @@ class DomainParameters:
         self.slab = None
         self.rpars = None
         self.refcalc_required = False
+        self.keep_tensors = False
 
     def __str__(self):
         """Return a string representation for this domain."""
@@ -173,6 +183,9 @@ class DomainParameters:
             _LOGGER.error(f'Required file {file} for {self} not found '
                           f'in {DEFAULT_TENSORS} directory {tensor_dir}')
             raise
+        # Keep the archive too, so that Tensors and Deltas stay together
+        shutil.copy2(src_zip, tensor_dir.with_suffix('.zip'))
+        self.keep_tensors = True
         # Deltas may sit next to the Tensors folder (same index)
         *_, index = src_zip.stem.split('_', maxsplit=1)
         if src_zip.parent.name == DEFAULT_TENSORS and index.isdigit():

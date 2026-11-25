@@ -390,7 +390,8 @@ class TestCollectFromZip:
         mocks = collect()
         for mock in mocks.values():
             mock.assert_called()
-        assert mocks['copy'].call_count == len(tensor_input_files)
+        # The input files, plus the Tensors archive
+        assert mocks['copy'].call_count == len(tensor_input_files) + 1
 
     @fixture(name='zip_in_tensors')
     def fixture_zip_in_tensors(self, tmp_path, domain, mocker):
@@ -435,6 +436,18 @@ class TestCollectFromZip:
         # pylint: disable-next=protected-access           # OK in tests
         domain._collect_inputs_from_tensor_file(src_tensor)
         assert (domain.workdir/'POSCAR').read_text() == 'zip POSCAR'
+
+    def test_tensors_zip_kept(self, domain, zip_in_tensors):
+        """Check that the zip is copied next to the unpacked Tensors."""
+        zip_in_tensors({'Tensors': {'Tensors_005.zip': 'zip'}})
+        assert (domain.workdir/'Tensors/Tensors_001.zip').read_text() == 'zip'
+        assert domain.keep_tensors
+
+    def test_folder_source_keeps_no_tensors(self, domain, src_dir, mocker):
+        """Check that a folder source does not flag Tensors to keep."""
+        mocker.patch.object(domain, '_collect_inputs_from_directory')
+        domain.collect_input_files(src_dir)
+        assert not domain.keep_tensors
 
     def test_inputs_missing(self, collect):
         """Check complaints when no tensors exist."""
