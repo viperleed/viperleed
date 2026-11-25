@@ -330,6 +330,15 @@ class TestRootInputsOverTensors:
         for file in set(_DOMAIN_INPUT_FILES) - {'POSCAR'}:
             assert self.read(domain, file) == f'tensors {file}'
 
+    @parametrize(file=_DOMAIN_INPUT_FILES)
+    def test_each_root_input_wins(self, file, domain, collect_with_tensors):
+        """Check that any input file in the root replaces the Tensors one."""
+        collect_with_tensors(self._inputs('root', (file,)),
+                             self._inputs('tensors'))
+        assert self.read(domain, file) == f'root {file}'
+        for other in set(_DOMAIN_INPUT_FILES) - {file}:
+            assert self.read(domain, other) == f'tensors {other}'
+
     def test_ivbeams_from_tensors(self, domain, collect_with_tensors):
         """Check that IVBEAMS is always taken from the Tensors."""
         collect_with_tensors(self._inputs('root'), self._inputs('tensors'))
