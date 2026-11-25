@@ -43,7 +43,15 @@ for the required input files, and a new reference calculation will be executed.
 If the directory contains both Tensors and input files (e.g., a POSCAR) in
 its root, the input files in the root take precedence over their copies in the
 most recent Tensors. Files that are missing from the root are taken from the
-Tensors. The IVBEAMS file is always taken from the Tensors.
+Tensors. An IVBEAMS file in the domain directory is ignored; the one in the
+Tensors is used only to check compatibility.
+The Deltas file that belongs to the Tensors used (e.g., Deltas_003.zip for
+Tensors_003.zip, from the Deltas folder next to the Tensors folder) is also
+taken, so that existing delta files are reused rather than recalculated.
+When the right-hand side is a Tensors.zip file, the results of the domain are
+stored in a new ``Domain_<name>`` directory, and the Tensors.zip file is copied
+to its Tensors folder, next to the Deltas. Later calculations can then
+continue from that directory.
 
 The target directories or Tensor archives
 must contain the following input files:
@@ -77,3 +85,10 @@ will be generated automatically.
     The values of :ref:`ATTENUATION_EPS<attenuation_eps>` must also be the
     same: the main PARAMETERS file uses it to select the beams of the whole
     calculation.
+
+.. versionchanged:: 0.15.0
+    Input files in the root of a domain directory take precedence over
+    their copies in the most recent Tensors of that directory. Earlier,
+    the input files in the Tensors were used. The Deltas file of the
+    Tensors used is taken as well, and a Tensors.zip file given as the
+    domain source is copied to the Tensors folder of ``Domain_<name>``.
