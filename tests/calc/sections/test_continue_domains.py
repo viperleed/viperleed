@@ -340,3 +340,55 @@ class TestOtherTensorsKept:
         results = other_tensors_chain
         found = {f.name for f in (results / 'Deltas').glob('*.zip')}
         assert found == {'Deltas_001.zip', 'Deltas_002.zip'}
+
+
+# The main energy range is narrower than that of the domain Tensors
+_MAIN_THEO_ENERGIES = '49 79 3'
+_FULL_RUN_DATA = _DOMAINS_DATA.parent / 'full_run'
+_R_FACTOR = re.compile(r'With inner potential shift of .* R = (\d+\.\d+)')
+
+
+@fixture(scope='session', name='narrower_main_energies')
+@parametrize(run=('4', '4 4'))
+def fixture_narrower_main_energies(run, make_section_tempdir,
+                                   tensorleed_path):
+    """Return exit code and log of a domain search on a narrower range.
+
+    The main THEO_ENERGIES are within those of the domain Tensors, so
+    the domains need no new reference calculation at the first 4. The
+    second 4 runs one for all domains, after the search.
+    """
+    fail_if_tl_version_missing(tensorleed_path, tenserleed.CURRENT_TL_VERSION)
+    home = make_section_tempdir('telluride_stacking',
+                                f'narrower_{run.replace(" ", "_")}')
+    shutil.copytree(_DOMAINS_DATA, home, dirs_exist_ok=True)
+    for name in ('DISPLACEMENTS', 'EXPBEAMS.csv'):
+        shutil.copy2(_FULL_RUN_DATA / name, home / name)
+    params = home / 'PARAMETERS'
+    text = re.sub(r'RUN = \S+', f'RUN = {run}', params.read_text())
+    text = re.sub(r'THEO_ENERGIES = .*',
+                  f'THEO_ENERGIES = {_MAIN_THEO_ENERGIES}',
+                  text)
+    version = tenserleed.CURRENT_TL_VERSION
+    params.write_text(f'{text}\nTL_VERSION = {version}\n')
+    with execute_in_dir(home):
+        code = ViPErLEEDCalcCLI()(['--tensorleed', str(tensorleed_path), '-y'])
+    (log,) = home.glob(f'{LOG_PREFIX}-*.log')
+    return code, log.read_text()
+
+
+class TestNarrowerMainEnergies:
+    """Domains with Tensors on a wider energy range use the main one."""
+
+    def test_success(self, narrower_main_energies):
+        """Check that the calculation finished without errors."""
+        code, _ = narrower_main_energies
+        assert code == 0
+
+    def test_r_factors_not_zero(self, narrower_main_energies):
+        """Check that all R factors are computed on matching beams."""
+        _, log = narrower_main_energies
+        r_factors = [float(r) for r in _R_FACTOR.findall(log)]
+        assert r_factors
+        # Zero if the domain beams do not match the main BEAMLIST
+        assert all(r_factors)
