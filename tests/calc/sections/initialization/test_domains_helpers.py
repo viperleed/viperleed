@@ -560,7 +560,7 @@ class TestInitDomainsBeamOrder:
         rpars = run_init((0, 3, 1, 2), (2, 1, 3), run=run)
         assert rpars.domainParams
         assert all(d.refcalc_required for d in rpars.domainParams)
-        assert rpars.RUN == list(run)
+        assert list(run) == rpars.RUN
 
     @parametrize(run=((2,), (2, 3), (4,), (4, 4),
                       (2, 1), (4, 1), (2, 3, 4, 1)))

@@ -1,7 +1,4 @@
-"""Tests for the refcalc_domains function of viperleed.calc.sections.refcalc.
-
-No reference calculation is truly executed.
-"""
+"""Tests for refcalc_domains of viperleed.calc.sections.refcalc."""
 
 __authors__ = (
     'Florian Kraushofer (@fkraushofer)',
@@ -15,7 +12,6 @@ from pytest_cases import fixture
 
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.sections.refcalc import refcalc_domains
-
 
 _MODULE = 'viperleed.calc.sections.refcalc'
 
@@ -69,19 +65,23 @@ class TestRefcalcDomains:
         assert flagged == {'A': False, 'B': False, 'C': True}
         mock_average.assert_not_called()
 
-    def test_all_domains_averaged(self, rpars, mock_run, mock_average):
-        """Check unweighted averaging when all domains were calculated."""
+    @fixture(name='all_flagged')
+    def fixture_all_flagged(self, rpars):
+        """Flag all domains as requiring a refcalc."""
         for domain in rpars.domainParams:
             domain.refcalc_required = True
+
+    @pytest.mark.usefixtures('all_flagged')
+    def test_all_domains_averaged(self, rpars, mock_run, mock_average):
+        """Check unweighted averaging if all domains were calculated."""
         refcalc_domains(rpars)
         assert mock_run.call_count == 3
         mock_average.assert_called_once()
         assert mock_average.call_args.kwargs['weights'] is None
 
-    def test_all_domains_weighted(self, rpars, mock_run, mock_average):
+    @pytest.mark.usefixtures('all_flagged', 'mock_run')
+    def test_all_domains_weighted(self, rpars, mock_average):
         """Check averaging with search weights after a search."""
-        for domain in rpars.domainParams:
-            domain.refcalc_required = True
         rpars.runHistory = [0, 1, 2, 3]
         rpars.searchResultConfig = [[(20, 0), (30, 0), (50, 0)]]
         refcalc_domains(rpars)

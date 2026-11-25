@@ -1230,7 +1230,7 @@ class TestRun(_TestInterpretBase):
 
     @parametrize('val,logged', _domain_log.values(), ids=_domain_log)
     def test_domain_segment_logged(self, val, logged, interpreter, caplog):
-        """Check the info message when RUN has a domain segment (#145)."""
+        """Check the info message when RUN has a domain segment."""
         caplog.set_level(logging.INFO)
         self.interpret(interpreter, val)
         assert ('Found domain search.' in caplog.text) == logged

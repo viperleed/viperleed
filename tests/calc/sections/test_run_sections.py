@@ -25,6 +25,48 @@ from viperleed.calc.sections.run_sections import section_loop
 _MODULE = 'viperleed.calc.sections.run_sections'
 
 
+@fixture(name='patch_common')
+def fixture_patch_common(mocker):
+    """Replace implementation details with mocks."""
+    for func in ('viperleed.calc.files.parameters.update',
+                 f'{_MODULE}.cleanup',
+                 f'{_MODULE}.move_oldruns'):
+        mocker.patch(func, return_value=None)
+
+
+def make_fake_run_section(actions_per_index=None, every_call=None):
+    """Return a stateful fake_run_section.
+
+    Parameters
+    ----------
+    actions_per_index : dict, optional
+        Keys are section indices, values are sequences of callables
+        representing actions to perform when the corresponding
+        section is executed. Each action is a callable taking
+        a single `rpars` argument.
+    every_call : dict, optional
+        Keys are section indices, values are callables taking a
+        single `rpars` argument, performed at every execution of
+        the corresponding section.
+    """
+    call_counts = defaultdict(int)
+
+    def fake_run_section(index, _slab, rpars):
+        call_counts[index] += 1
+        rpars.runHistory.append(index)
+
+        if every_call and index in every_call:
+            every_call[index](rpars)
+        if actions_per_index and index in actions_per_index:
+            action_list = actions_per_index[index]
+            call_index = call_counts[index] - 1  # 0-based
+            if call_index < len(action_list):
+                action = action_list[call_index]
+                action(rpars)
+
+    return fake_run_section
+
+
 class TestRunSection:
     """Tests for the run_section function."""
 
@@ -42,16 +84,9 @@ class TestRunSection:
         assert all(d.refcalc_required for d in rpars.domainParams)
 
 
+@pytest.mark.usefixtures('patch_common')
 class TestSectionLoop:
     """Tests for the section_loop function."""
-
-    @fixture(name='patch_common', autouse=True)
-    def patch_common(self, mocker):
-        """Replace implementation details with mocks."""
-        for func in ('viperleed.calc.files.parameters.update',
-                     f'{_MODULE}.cleanup',
-                     f'{_MODULE}.move_oldruns'):
-            mocker.patch(func, return_value=None)
 
     @fixture(name='dummy_slab')
     def _make_dummy_slab(self, mocker):
@@ -66,32 +101,6 @@ class TestSectionLoop:
         rpars.HALTING = 3    # don't halt unless specified
         rpars.fileLoaded['EXPBEAMS'] = True
         return rpars
-
-    def make_fake_run_section(self, actions_per_index=None):
-        """Factory that returns a stateful fake_run_section.
-
-        Parameters
-        ----------
-        actions_per_index: dict, optional
-            Keys are section indices, values are sequences of callables
-            representing actions to perform when the corresponding
-            section is executed. Each action is a callable taking
-            a single `rpars` argument.
-        """
-        call_counts = defaultdict(int)
-
-        def fake_run_section(index, _slab, rpars):
-            call_counts[index] += 1
-            rpars.runHistory.append(index)
-
-            if actions_per_index and index in actions_per_index:
-                action_list = actions_per_index[index]
-                call_index = call_counts[index] - 1  # 0-based
-                if call_index < len(action_list):
-                    action = action_list[call_index]
-                    action(rpars)
-
-        return fake_run_section
 
     def make_attr_setter_list(attr_name, values):
         """
@@ -252,7 +261,7 @@ class TestSectionLoop:
         dummy_rp.RUN = run[:]
 
         monkeypatch.setattr(f'{_MODULE}.run_section',
-                            self.make_fake_run_section(actions))
+                            make_fake_run_section(actions))
         exit_code, _ = section_loop(dummy_rp, dummy_slab)
 
         assert exit_code == 0
@@ -270,7 +279,7 @@ class TestSectionLoop:
         dummy_rp.domainParams = [domain]
 
         monkeypatch.setattr(f'{_MODULE}.run_section',
-                            self.make_fake_run_section(actions))
+                            make_fake_run_section(actions))
         exit_code, _ = section_loop(dummy_rp, dummy_slab)
 
         assert exit_code == 0
@@ -289,7 +298,7 @@ class TestSectionLoop:
             f'{_MODULE}._check_exceeds_tl_limit',
             lambda *_args, **_kwargs: True)
         monkeypatch.setattr(f'{_MODULE}.run_section',
-                            self.make_fake_run_section(actions))
+                            make_fake_run_section(actions))
         exit_code, _ = section_loop(dummy_rp, dummy_slab)
 
         assert exit_code == 0
@@ -303,27 +312,20 @@ class TestSectionLoop:
         dummy_rp.RUN = run[:]
 
         monkeypatch.setattr(f'{_MODULE}.run_section',
-                            self.make_fake_run_section(actions))
+                            make_fake_run_section(actions))
         exit_code, _ = section_loop(dummy_rp, dummy_slab)
 
         assert exit_code == expect_code
         assert dummy_rp.runHistory == expect_history
 
 
+@pytest.mark.usefixtures('patch_common')
 class TestDomainRefcalcFlags:
-    """Tests for which domains section_loop runs reference calculations."""
-
-    @fixture(name='patch_common', autouse=True)
-    def patch_common(self, mocker):
-        """Replace implementation details with mocks."""
-        for func in ('viperleed.calc.files.parameters.update',
-                     f'{_MODULE}.cleanup',
-                     f'{_MODULE}.move_oldruns'):
-            mocker.patch(func, return_value=None)
+    """Tests for which domains section_loop runs a refcalc for."""
 
     @fixture(name='rpars')
     def fixture_rpars(self, mocker):
-        """Return main Rparams with two domains, none needing a refcalc."""
+        """Return main Rparams with two domains, none flagged."""
         rpars = Rparams()
         rpars.HALTING = 3
         rpars.fileLoaded['EXPBEAMS'] = False  # No inserted R factors
@@ -340,22 +342,22 @@ class TestDomainRefcalcFlags:
 
     @fixture(name='refcalcs')
     def fixture_refcalcs(self, mocker):
-        """Patch run_section; return the domains flagged at each refcalc."""
+        """Patch run_section; return domains flagged at each refcalc."""
         flagged_at_refcalc = []
 
-        def fake_run_section(index, _slab, rpars):
-            rpars.runHistory.append(index)
-            if index == 1:
-                flagged = [d for d in rpars.domainParams
-                           if d.refcalc_required]
-                flagged_at_refcalc.append([d.name for d in flagged])
-                for domain in flagged:  # As refcalc_domains does
-                    domain.refcalc_required = False
-            if index == 3:  # As run_section does
-                for domain in rpars.domainParams:
-                    domain.refcalc_required = True
+        def _refcalc_flagged(rpars):  # As refcalc_domains does
+            flagged = [d for d in rpars.domainParams if d.refcalc_required]
+            flagged_at_refcalc.append([d.name for d in flagged])
+            for domain in flagged:
+                domain.refcalc_required = False
 
-        mocker.patch(f'{_MODULE}.run_section', fake_run_section)
+        def _flag_all(rpars):  # As run_section does after a search
+            for domain in rpars.domainParams:
+                domain.refcalc_required = True
+
+        mocker.patch(f'{_MODULE}.run_section',
+                     make_fake_run_section(every_call={1: _refcalc_flagged,
+                                                       3: _flag_all}))
         return flagged_at_refcalc
 
     _explicit = {
@@ -372,31 +374,35 @@ class TestDomainRefcalcFlags:
         assert exit_code == 0
         assert refcalcs == expect
 
-    _segment = {  # name: (RUN, flagged, history, refcalcs)
-        'one flagged': ([0, 4], 'A', [0, 1, 2, 3], [['A']]),
-        'none flagged': ([0, 4], '', [0, 2, 3], []),
+    _segment = {  # name: (RUN, flagged, history, refcalcs, message)
+        'one flagged': ([0, 4], 'A', [0, 1, 2, 3], [['A']],
+                        'reference calculations for domains A, then'),
+        'none flagged': ([0, 4], '', [0, 2, 3], [],
+                         'no domain requires a reference calculation'),
         'explicit around': ([0, 1, 4, 1], '',
-                            [0, 1, 2, 3, 1], [['A', 'B'], ['A', 'B']]),
-        'twice': ([0, 4, 4], '', [0, 2, 3, 1, 2, 3], [['A', 'B']]),
+                            [0, 1, 2, 3, 1], [['A', 'B'], ['A', 'B']], ''),
+        'twice': ([0, 4, 4], '', [0, 2, 3, 1, 2, 3], [['A', 'B']], ''),
         'twice, one flagged': ([0, 4, 4], 'B', [0, 1, 2, 3, 1, 2, 3],
-                               [['B'], ['A', 'B']]),
+                               [['B'], ['A', 'B']], ''),
         }
 
-    @parametrize('run,flagged,history,expect', _segment.values(),
+    @parametrize('run,flagged,history,expect,message', _segment.values(),
                  ids=_segment)
-    def test_domain_segment(self, run, flagged, history, expect,
-                            rpars, refcalcs, mocker):
-        """Check refcalcs of a domain segment for flagged domains only."""
+    def test_domain_segment(self, run, flagged, history, expect, message,
+                            rpars, refcalcs, caplog, mocker):
+        """Check segment refcalcs run for flagged domains only."""
         rpars.RUN = run[:]
         for domain in rpars.domainParams:
             domain.refcalc_required = domain.name in flagged
+        caplog.set_level('INFO')
         exit_code, _ = section_loop(rpars, mocker.MagicMock())
         assert exit_code == 0
         assert rpars.runHistory == history
         assert refcalcs == expect
+        assert message in caplog.text
 
     def test_domain_segment_follow_ups(self, rpars, refcalcs, mocker):
-        """Check the R factors inserted when a domain segment refcalcs."""
+        """Check R factors inserted after a domain segment refcalc."""
         rpars.fileLoaded['EXPBEAMS'] = True
         rpars.RUN = [0, 4, 4]
         exit_code, _ = section_loop(rpars, mocker.MagicMock())
@@ -405,7 +411,7 @@ class TestDomainRefcalcFlags:
         assert refcalcs == [['A', 'B']]
 
     def test_inserted_refcalc_flagged_only(self, rpars, refcalcs, mocker):
-        """Check that a refcalc for MAX_TL_DISPLACEMENT is not for all.
+        """Check that a MAX_TL_DISPLACEMENT refcalc is not for all.
 
         Only the domains flagged by the search (all of them, at the
         moment) need a reference calculation before the next block.
@@ -424,19 +430,3 @@ class TestDomainRefcalcFlags:
         assert exit_code == 0
         assert rpars.runHistory == [0, 2, 3, 31, 12, 1, 11, 2, 3, 31, 12]
         assert refcalcs == [['A']]
-
-    _log = {
-        'flagged': ('B', 'reference calculations for domains B, then'),
-        'none': ('', 'no domain requires a reference calculation'),
-        }
-
-    @parametrize('flagged,message', _log.values(), ids=_log)
-    def test_domain_segment_logs(self, flagged, message,
-                                 rpars, refcalcs, caplog, mocker):
-        """Check the info message telling which domains get a refcalc."""
-        rpars.RUN = [0, 4]
-        for domain in rpars.domainParams:
-            domain.refcalc_required = domain.name in flagged
-        caplog.set_level('INFO')
-        section_loop(rpars, mocker.MagicMock())
-        assert message in caplog.text
