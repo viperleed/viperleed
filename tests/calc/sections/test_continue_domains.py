@@ -54,7 +54,7 @@ class _ContinuationRuns:
     """Run viperleed.calc repeatedly in the same folder with domains."""
 
     def __init__(self, home, tensorleed_path):
-        """Prepare inputs in `home` and the paths to TensErLEED sources."""
+        """Prepare inputs in `home` and TensErLEED source paths."""
         self.home = home
         self.tensorleed_path = tensorleed_path
         self.exit_codes = []
@@ -106,7 +106,7 @@ class _ContinuationRuns:
 
 @fixture(scope='session', name='continuation')
 def fixture_continuation(make_section_tempdir, tensorleed_path):
-    """Return the runs: first a RUN = 2, then a further one with a new delta."""
+    """Return the runs: a RUN = 2, then one with a new delta."""
     fail_if_tl_version_missing(tensorleed_path, tenserleed.CURRENT_TL_VERSION)
     runs = _ContinuationRuns(
         make_section_tempdir('telluride_stacking', 'continue'),
@@ -119,21 +119,21 @@ def fixture_continuation(make_section_tempdir, tensorleed_path):
 
 
 def _first_displacement_in_delta_input(text, delta_file):
-    """Return the first z displacement of `delta_file` in a delta-input."""
+    """Return the first z displacement of `delta_file`."""
     block = text.split(f'INPUT for new DELTA file {delta_file}:')[1]
     first = re.search(r'^\s*(-?\d+\.\d+)\s+\S+\s+\S+\s+CDISP', block, re.M)
     return float(first.group(1))
 
 
 class TestContinuationInputs:
-    """Inputs next to the Tensors of a domain take precedence over them."""
+    """Inputs next to a domain's Tensors take precedence."""
 
     def test_runs_succeed(self, continuation):
         """Check that both calculations finished without errors."""
         assert continuation.exit_codes == [0, 0]
 
     def test_delta_input_uses_root_poscar(self, continuation):
-        """Check that delta inputs are offset by the root-POSCAR geometry."""
+        """Check that delta inputs use the root-POSCAR geometry."""
         # DISPLACEMENTS give -0.1 ... 0.1 around the root-POSCAR
         # geometry. The deltas are relative to the one in the Tensors,
         # so they are shifted by the displacement of the root POSCAR.
@@ -144,7 +144,7 @@ class TestContinuationInputs:
         assert first == pytest.approx(0.1 - _DISPLACEMENT_ANGSTROM, abs=1e-3)
 
     def test_displaced_poscar_kept_in_root(self, continuation):
-        """Check the POSCAR of the run is the root input and its '_ori'."""
+        """Check the run POSCAR is the root input, plus '_ori'."""
         root = continuation.domain_path(_DISPLACED_DOMAIN)
         assert (root / 'POSCAR').read_text() == continuation.displaced_poscar
         assert (root / 'POSCAR_ori').read_text() == (
@@ -153,7 +153,7 @@ class TestContinuationInputs:
 
     @parametrize(domain=_DOMAIN_NAMES)
     def test_domain_root_files(self, domain, continuation):
-        """Check that the domain root has the files of a single-domain run."""
+        """Check that the domain root has single-domain-run files."""
         root = continuation.domain_path(domain)
         ori_files = {f.name for f in root.glob('*_ori')}
         assert ori_files == _ORI_FILES
@@ -164,14 +164,14 @@ class TestContinuationInputs:
 
 
 class TestContinuationDeltas:
-    """A second RUN = 2 reuses the Deltas of the domains and adds to them."""
+    """A second RUN = 2 reuses the domains' Deltas, adding more."""
 
     def test_first_run_computed_all(self, continuation):
         """Check that the first run did not find any Deltas."""
         assert 'Unpacking Deltas' not in continuation.logs[0]
 
     def test_second_run_reuses_deltas(self, continuation):
-        """Check that existing Deltas are found and only new ones computed."""
+        """Check that existing Deltas are found; only new computed."""
         old = len(continuation.deltas[0])
         log = continuation.logs[1]
         assert f'{old} of {old + 1} required Delta-files are already present' \
@@ -180,7 +180,7 @@ class TestContinuationDeltas:
         assert 'All Delta files specified in DISPLACEMENTS are already' in log
 
     def test_deltas_zip_merged(self, continuation):
-        """Check that the Deltas archive in the source has old and new."""
+        """Check that the source Deltas archive has old and new."""
         first, second = continuation.deltas
         assert first < second
         assert second - first == {_NEW_DELTA}
@@ -230,15 +230,15 @@ def fixture_zip_chain(make_section_tempdir, tensorleed_path):
 
 
 class TestZipPathDomain:
-    """Tensors travel with the Deltas of a domain given as a Tensors zip."""
+    """Tensors go with the Deltas of a domain given as a zip."""
 
     def test_tensors_in_results_after_first_run(self, zip_chain):
-        """Check that the Tensors zip was copied to the results folder."""
+        """Check that the Tensors zip was copied to the results."""
         _, first_tensors = zip_chain
         assert first_tensors
 
     def test_new_deltas_after_structural_change(self, zip_chain):
-        """Check that a new reference calculation gets its own Deltas."""
+        """Check that a new refcalc gets its own Deltas."""
         home, _ = zip_chain
         results = home / f'Domain_{_DISPLACED_DOMAIN}'
         for folder, name in (('Tensors', 'Tensors'), ('Deltas', 'Deltas')):

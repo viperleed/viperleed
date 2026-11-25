@@ -273,7 +273,7 @@ class TestDeltasFromFolder:
     """Tests for copying Deltas along with the latest Tensors."""
 
     def test_deltas_copied(self, domain, collect_with_tensors):
-        """Check that Deltas of the same index land in the work folder."""
+        """Check that Deltas of the same index reach the work folder."""
         collect_with_tensors({'Deltas': {'Deltas_003.zip': 'right',
                                          'Deltas_004.zip': 'wrong',
                                          'Deltas_002.zip': 'wrong'}},
@@ -312,7 +312,7 @@ class TestRootInputsOverTensors:
 
     @staticmethod
     def _inputs(origin, files=_DOMAIN_INPUT_FILES + ('IVBEAMS',)):
-        """Return a dict of input files with distinguishable contents."""
+        """Return input files with distinguishable contents."""
         return {f: f'{origin} {f}' for f in files}
 
     def read(self, domain, file):
@@ -320,7 +320,7 @@ class TestRootInputsOverTensors:
         return (domain.workdir / file).read_text()
 
     def test_root_poscar_wins(self, domain, collect_with_tensors, caplog):
-        """Check that a POSCAR in the domain root replaces the Tensors one."""
+        """Check that a POSCAR in the domain root wins over Tensors."""
         caplog.set_level(logging.INFO)
         collect_with_tensors(self._inputs('root'), self._inputs('tensors'))
         assert not domain.refcalc_required
@@ -329,7 +329,7 @@ class TestRootInputsOverTensors:
         assert 'rather than from Tensors' in caplog.text
 
     def test_per_file_fallback(self, domain, collect_with_tensors):
-        """Check that files missing in the root come from the Tensors."""
+        """Check that files missing in the root come from Tensors."""
         collect_with_tensors(self._inputs('root', ('POSCAR',)),
                              self._inputs('tensors'))
         assert not domain.refcalc_required
@@ -339,7 +339,7 @@ class TestRootInputsOverTensors:
 
     @parametrize(file=_DOMAIN_INPUT_FILES)
     def test_each_root_input_wins(self, file, domain, collect_with_tensors):
-        """Check that any input file in the root replaces the Tensors one."""
+        """Check that any input file in the root wins over Tensors."""
         collect_with_tensors(self._inputs('root', (file,)),
                              self._inputs('tensors'))
         assert self.read(domain, file) == f'root {file}'
@@ -450,7 +450,7 @@ class TestCollectFromZip:
 
     @fixture(name='zip_in_tensors')
     def fixture_zip_in_tensors(self, tmp_path, domain, mocker):
-        """Return a function that unpacks a Tensors zip below tmp_path."""
+        """Return a function unpacking a Tensors zip in tmp_path."""
         def _call(src_tree, zip_path='Tensors/Tensors_005.zip',
                   tensor_files=None):
             if tensor_files is None:
@@ -468,7 +468,7 @@ class TestCollectFromZip:
         return _call
 
     def test_deltas_next_to_tensors(self, domain, zip_in_tensors):
-        """Check that Deltas next to the zip are renamed to the new index."""
+        """Check that Deltas next to the zip get the new index."""
         zip_in_tensors({'Tensors': {'Tensors_005.zip': ''},
                         'Deltas': {'Deltas_005.zip': 'deltas'}})
         assert filesystem_to_dict(domain.workdir / 'Deltas') == {
@@ -488,7 +488,7 @@ class TestCollectFromZip:
         assert not (domain.workdir / 'Deltas').exists()
 
     def test_tensors_copy_kept(self, domain, zip_in_tensors):
-        """Check that inputs come from the zip, not from its neighbors."""
+        """Check that inputs come from the zip, not its neighbors."""
         zip_in_tensors(
             {'POSCAR': 'root POSCAR', 'Tensors': {'Tensors_005.zip': ''}},
             tensor_files={f: f'zip {f}'
@@ -497,7 +497,7 @@ class TestCollectFromZip:
         assert (domain.workdir/'POSCAR').read_text() == 'zip POSCAR'
 
     def test_no_deltas_for_zip_outside_tensors(self, domain, zip_in_tensors):
-        """Check that Deltas are only taken for a zip in a Tensors folder."""
+        """Check that Deltas are taken only for a zip in Tensors."""
         zip_in_tensors({'other': {'Tensors_005.zip': ''},
                         'Deltas': {'Deltas_005.zip': 'deltas'}},
                        zip_path='other/Tensors_005.zip')

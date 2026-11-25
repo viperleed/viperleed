@@ -143,7 +143,7 @@ class TestOrganizeAllWorkDirectories:
         organize.assert_has_calls(calls)
 
     def test_domain_keeps_tensors(self, rpars, organize, mocker):
-        """Check that kept Tensors are added after sorting the domain."""
+        """Check that kept Tensors are added after domain sorting."""
         rpars.closePdfReportFigs = mocker.MagicMock()
         domain = mocker.MagicMock()
         domain.keep_tensors = True

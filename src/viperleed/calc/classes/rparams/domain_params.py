@@ -14,8 +14,8 @@ __created__ = '2023-10-23'
 __license__ = 'GPLv3+'
 
 import logging
-import re
 from pathlib import Path
+import re
 import shutil
 from zipfile import BadZipFile
 
@@ -117,7 +117,7 @@ class DomainParameters:
                 raise
 
     def _overlay_inputs_from_directory(self, src):
-        """Prefer input files in the root of `src` over those in Tensors.
+        """Prefer input files in the root of `src` over Tensors ones.
 
         The inputs unpacked from the most recent Tensors are replaced
         by those found directly in `src`, when present. Files that
@@ -136,7 +136,8 @@ class DomainParameters:
                 raise
         if from_root:
             _LOGGER.info(f'Using input files from {src} for {self} rather '
-                         f'than from {DEFAULT_TENSORS}: {", ".join(from_root)}')
+                         f'than from {DEFAULT_TENSORS}: '
+                         f'{", ".join(from_root)}')
 
     def _collect_inputs_from_most_recent_tensor(self, src):
         """Fetch the most recent tensor at `src` and copy its input files."""
@@ -189,13 +190,13 @@ class DomainParameters:
         shutil.copy2(src_zip, tensor_dir.with_suffix('.zip'))
         self.keep_tensors = True
         # Deltas may sit next to the Tensors folder (same index)
-        index = re.fullmatch(rf'{DEFAULT_TENSORS}_(\d+)', src_zip.stem)
-        if src_zip.parent.name == DEFAULT_TENSORS and index:
+        match = re.fullmatch(rf'{DEFAULT_TENSORS}_(\d+)', src_zip.stem)
+        if src_zip.parent.name == DEFAULT_TENSORS and match:
             self._copy_deltas(src_zip.parent.parent / DEFAULT_DELTAS,
-                              int(index.group(1)), tensor_index + 1)
+                              int(match.group(1)), tensor_index + 1)
 
     def _copy_deltas(self, src_deltas_dir, src_index, work_index):
-        """Copy a Deltas archive to Deltas in self.workdir, if it exists.
+        """Copy a Deltas archive to self.workdir/Deltas, if it exists.
 
         Parameters
         ----------
