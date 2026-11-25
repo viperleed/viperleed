@@ -275,11 +275,18 @@ class TestDeltasFromFolder:
     def test_deltas_copied(self, domain, collect_with_tensors):
         """Check that Deltas of the same index land in the work folder."""
         collect_with_tensors({'Deltas': {'Deltas_003.zip': 'right',
+                                         'Deltas_004.zip': 'wrong',
                                          'Deltas_002.zip': 'wrong'}},
                              index=3)
         assert filesystem_to_dict(domain.workdir / 'Deltas') == {
             'Deltas_003.zip': 'right'
             }
+
+    def test_no_deltas_of_same_index(self, domain, collect_with_tensors):
+        """Check that Deltas of another index are not copied."""
+        collect_with_tensors({'Deltas': {'Deltas_002.zip': 'wrong'}},
+                             index=3)
+        assert not (domain.workdir / 'Deltas').exists()
 
     def test_no_deltas(self, domain, collect_with_tensors):
         """Check that missing Deltas are no error."""
