@@ -3,7 +3,7 @@
 __authors__ = (
     'Florian Kraushofer (@fkraushofer)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-05-28'
 __license__ = 'GPLv3+'
 
@@ -308,3 +308,66 @@ class TestSectionLoop:
 
         assert exit_code == expect_code
         assert dummy_rp.runHistory == expect_history
+
+
+class TestDomainRefcalcFlags:
+    """Tests for which domains section_loop runs reference calculations."""
+
+    @fixture(name='patch_common', autouse=True)
+    def patch_common(self, mocker):
+        """Replace implementation details with mocks."""
+        for func in ('viperleed.calc.files.parameters.update',
+                     f'{_MODULE}.cleanup',
+                     f'{_MODULE}.move_oldruns'):
+            mocker.patch(func, return_value=None)
+
+    @fixture(name='rpars')
+    def fixture_rpars(self, mocker):
+        """Return main Rparams with two domains, none needing a refcalc."""
+        rpars = Rparams()
+        rpars.HALTING = 3
+        rpars.fileLoaded['EXPBEAMS'] = False  # No inserted R factors
+        slab = mocker.MagicMock(preprocessed=True)
+        slab.__iter__.return_value = []
+        rpars.domainParams = []
+        for name in ('A', 'B'):
+            domain = DomainParameters('.', name)
+            domain.rpars = Rparams()
+            domain.rpars.HALTING = 3
+            domain.slab = slab
+            rpars.domainParams.append(domain)
+        return rpars
+
+    @fixture(name='refcalcs')
+    def fixture_refcalcs(self, mocker):
+        """Patch run_section; return the domains flagged at each refcalc."""
+        flagged_at_refcalc = []
+
+        def fake_run_section(index, _slab, rpars):
+            rpars.runHistory.append(index)
+            if index == 1:
+                flagged = [d for d in rpars.domainParams
+                           if d.refcalc_required]
+                flagged_at_refcalc.append([d.name for d in flagged])
+                for domain in flagged:  # As refcalc_domains does
+                    domain.refcalc_required = False
+            if index == 3:  # As run_section does
+                for domain in rpars.domainParams:
+                    domain.refcalc_required = True
+
+        mocker.patch(f'{_MODULE}.run_section', fake_run_section)
+        return flagged_at_refcalc
+
+    _explicit = {
+        'after deltas': ([0, 2, 1], [['A', 'B']]),
+        'twice': ([0, 1, 2, 1], [['A', 'B'], ['A', 'B']]),
+        }
+
+    @parametrize('run,expect', _explicit.values(), ids=_explicit)
+    def test_explicit_refcalc_all_domains(self, run, expect,
+                                          rpars, refcalcs, mocker):
+        """Check that an explicit refcalc runs for all domains."""
+        rpars.RUN = run[:]
+        exit_code, _ = section_loop(rpars, mocker.MagicMock())
+        assert exit_code == 0
+        assert refcalcs == expect

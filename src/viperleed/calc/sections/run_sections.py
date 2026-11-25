@@ -9,7 +9,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2020-08-19'
 __license__ = 'GPLv3+'
 
@@ -271,6 +271,8 @@ def section_loop(rp, sl):
     while rp.RUN:
         try:
             sec = rp.RUN.pop(0)
+            if sec == 1:
+                _mark_all_domains_for_refcalc(rp)
             if rp.runHistory and (sectionorder.index(sec)
                                   < sectionorder.index(rp.runHistory[-1])):
                 logger.info("\nExecution repeats. Moving old output to "
@@ -412,6 +414,16 @@ def section_loop(rp, sl):
                f'Total ranges of all displacements:\n{disp_ranges_str}')
     cleanup(rp)
     return 0, state_recorder
+
+
+def _mark_all_domains_for_refcalc(rpars):
+    """Flag all domains (if any) of `rpars` as needing a refcalc.
+
+    An explicit reference-calculation segment in RUN runs for all
+    domains, as it does in a single-domain calculation.
+    """
+    for domain in rpars.domainParams:
+        domain.refcalc_required = True
 
 
 def _check_exceeds_tl_limit(rpars, slab):

@@ -553,6 +553,15 @@ class TestInitDomainsBeamOrder:
             assert domain.refcalc_required
             assert domain.rpars.THEO_ENERGIES == rpars.THEO_ENERGIES
 
+    @parametrize(run=((2, 1), (4, 1), (2, 3, 4, 1)))
+    def test_later_refcalc_inherits_energies(self, run_init, run):
+        """Check that an explicit refcalc anywhere inherits energies."""
+        Path('IVBEAMS').write_text('', encoding='utf-8')
+        rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=run)
+        assert rpars.domainParams
+        for domain in rpars.domainParams:
+            assert domain.rpars.THEO_ENERGIES == rpars.THEO_ENERGIES
+
     _writes = {
         'energies': ('THEO_ENERGIES = 50 302 3\n',  # Wider than main
                      False, ('THEO_ENERGIES',)),

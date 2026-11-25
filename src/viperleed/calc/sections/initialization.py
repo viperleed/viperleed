@@ -579,18 +579,20 @@ def init_domains(rp):
     sections_that_run_refcalc = {1, 4}
     sections_that_need_refcalc = {2, 3, 5}
 
+    if 1 in rp.RUN:
+        # Users explicitly requested a refcalc for all domains, which
+        # section_loop runs when the segment is reached. Also those
+        # that do not need one must run it like the others, e.g.,
+        # with the energy range of the main BEAMLIST.
+        requested = [d for d in rp.domainParams if not d.refcalc_required]
+        _inherit_from_main(requested, rp, inconsistent_params_by_domain)
+
     # Check if a refcalc was explicitly requested,
     # or one is required but it is missing
     for section in rp.RUN:
         if section == 1:
-            # Users explicitly requested a refcalc for all domains.
-            # Also those that do not need one must run it like the
-            # others, e.g., with the energy range of the main BEAMLIST.
-            requested = [d for d in rp.domainParams
-                         if not d.refcalc_required]
-            for domain in requested:
+            for domain in rp.domainParams:
                 domain.refcalc_required = True
-            _inherit_from_main(requested, rp, inconsistent_params_by_domain)
         if section in sections_that_run_refcalc:
             # A refcalc will be executed if needed, before other
             # segments that may require it. No need to check further.
