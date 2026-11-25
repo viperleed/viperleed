@@ -889,9 +889,12 @@ def _inherit_from_main(domains, main_rpars, inconsistent_params_by_domain):
         *inherited_params,
         'ivbeams', 'ivbeams_sorted',
         )
-    params_to_write = {p for p in inherited_params.values() if p}
+    # The order is that in which lines are written to PARAMETERS
+    params_to_write = list(dict.fromkeys(
+        p for p in inherited_params.values() if p
+        ))
     if main_rpars.TL_VERSION <= Version('1.6.0'):
-        params_to_write.add('LMAX')
+        params_to_write.append('LMAX')
     for domain in domains:
         given_values = {attr: copy.deepcopy(getattr(domain.rpars, attr))
                         for attr, param in inherited_params.items()

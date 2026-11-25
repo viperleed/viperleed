@@ -571,6 +571,21 @@ class TestInitDomainsBeamOrder:
             assert written.THETA == rpars.THETA == 0
             assert written.PHI == rpars.PHI == 0
 
+    def test_written_parameters_in_fixed_order(self, run_init, mocker):
+        """Check that inherited values are written in a fixed order."""
+        modify_mock = mocker.patch(f'{_MODULE}.parameters.modify',
+                                   wraps=modify)
+        Path('IVBEAMS').write_text('', encoding='utf-8')
+        rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=(1,),
+                         domain_params=('THEO_ENERGIES = 50 302 3\n'
+                                        'BEAM_INCIDENCE = THETA 2, PHI 0\n'),
+                         flag_refcalc=True)
+        n_domains = len(rpars.domainParams)
+        assert n_domains
+        written = [c.args[1] for c in modify_mock.call_args_list
+                   if c.args[1] in ('THEO_ENERGIES', 'BEAM_INCIDENCE')]
+        assert written == ['THEO_ENERGIES', 'BEAM_INCIDENCE'] * n_domains
+
 
 # Parameters whose values must agree when given in both the main and
 # a domain PARAMETERS file (#145), each with two values that differ
