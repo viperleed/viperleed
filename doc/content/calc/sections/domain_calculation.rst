@@ -173,16 +173,21 @@ after the :ref:`super_pos`).
     ├── PARAMETERS_ori
     └── viperleed-calc-<timestamp>.log
 
-To specify which segments should be run, either use the :ref:`RUN` parameter
-as usual, or set ``RUN = 4 1`` as a shorthand for a domain calculation, plus
-a final reference calculation for the result of the optimization. This will be
-interpreted as ``RUN = 2-3 1`` or ``RUN = 1-3 1``, depending on whether the
-input files are compatible :file:`Tensors.zip` files or whether a reference
-calculation is needed, respectively. For ``RUN = 4``, initial reference
-calculations will only be executed for the domains that need them. Specify
-``RUN = 1-3`` explicitly to rerun reference calculations for all domains.
-However, as discussed above, it is recommended to run the reference
-calculations separately beforehand for better control.
+To specify which segments should be run, use the :ref:`RUN` parameter as
+usual, e.g., ``RUN = 2-3 1`` to optimize the domains starting from compatible
+:file:`Tensors.zip` files, followed by a final reference calculation for the
+result of the optimization. An explicit reference calculation (``1`` in
+:ref:`RUN`) is always executed for all domains. Alternatively, ``RUN = 4 1``
+can be used as a shorthand: ``4`` runs reference calculations only for the
+domains that need one (e.g., those without compatible :file:`Tensors.zip`
+files), then the delta-amplitudes calculation and the search. A ``4`` that
+follows a search runs reference calculations for all domains, as the search
+changes all their structures. However, as discussed above, it is recommended
+to run the reference calculations separately beforehand for better control.
+
+.. versionchanged:: 0.15.0
+    ``RUN = 4`` is resolved when it is reached during execution, rather
+    than replaced at initialization by ``2-3`` or ``1-3``.
 
 .. warning::
     It is important to execute an explicit reference calculation at the end

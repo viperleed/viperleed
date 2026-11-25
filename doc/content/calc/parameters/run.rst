@@ -58,13 +58,27 @@ Initialization will always be run, even if the leading 0 is not there. Indices
 a previous run) will fail.
 
 Index 4 is a helper index for :ref:`domain calculations<domain_calculation>`,
-and should only be used together with the :ref:`DOMAIN`  parameter.
-If index 4 is specified in RUN, the input files for the different domains
-will be checked for compatibility; if Tensor files exist for all domains
-and are compatible, the calculation will proceed straight to DeltaAmplitudes
-and Search. Otherwise, reference calculations will be run as needed for the
-domains. Note that you can also specify domains by the :ref:`DOMAIN` parameter
-and use RUN as normal, without setting it to 4. In that case, the program will
-try to execute the specified segments, and stop if that's not possible (e.g.,
-if no reference calculation was specified, but the Tensors are missing or
-incompatible).
+and should only be used together with the :ref:`DOMAIN` parameter. When a
+domain calculation is started, the input files for the different domains are
+checked for compatibility. Index 4 is resolved when it is reached: it runs
+reference calculations only for the domains that need one at that moment
+(e.g., because their Tensor files are missing or incompatible), then
+DeltaAmplitudes and Search. If no domain needs a reference calculation, it
+proceeds straight to DeltaAmplitudes and Search. Since a search changes the
+structures of all domains, an index 4 after a search runs reference
+calculations for all domains. An explicit index 1 always runs reference
+calculations for all domains, wherever it stands in RUN.
+
+It is recommended to specify the segments of a domain calculation explicitly
+(e.g., ``RUN = 2-3 1`` if compatible Tensor files exist for all domains, or
+``RUN = 1-3`` to rerun reference calculations for all of them). In that case,
+the program will try to execute the specified segments, and stop if that's not
+possible (e.g., if no reference calculation was specified, but the Tensors are
+missing or incompatible). Use index 4 where it adds something, i.e., to run
+reference calculations only for the domains without usable Tensor files.
+
+.. versionchanged:: 0.15.0
+    Index 4 is resolved when it is reached, rather than replaced by
+    ``2 3`` or ``1 2 3`` at initialization. ``RUN = 1 4 1`` no longer
+    repeats the reference calculations, and an index 1 runs reference
+    calculations for all domains also after other segments.
