@@ -1,0 +1,186 @@
+"""Tests for continuing a multi-domain calculation from earlier results.
+
+Domains are given as folders that already hold Tensors (and, after a
+first run, Deltas). The calculations are executed via the command-line
+interface, as the files that end up in the domain folders (inputs, the
+'_ori' copies, the Deltas) are handled when it copies results back.
+"""
+
+__authors__ = (
+    'Florian Kraushofer (@fkraushofer)',
+    )
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
+__created__ = '2026-11-25'
+__license__ = 'GPLv3+'
+
+import re
+import shutil
+from zipfile import ZipFile
+
+import pytest
+from pytest_cases import fixture
+from pytest_cases import parametrize
+
+from viperleed.calc.cli import ViPErLEEDCalcCLI
+from viperleed.calc.constants import LOG_PREFIX
+from viperleed.calc.files import tenserleed
+from viperleed.calc.lib.context import execute_in_dir
+
+from ...helpers import TEST_DATA
+from .conftest import fail_if_tl_version_missing
+
+_DOMAINS_DATA = TEST_DATA / 'domains' / 'telluride_stacking' / 'deltas'
+_DOMAIN_NAMES = ('STA', 'FAU')
+_DISPLACED_DOMAIN = 'STA'
+
+# The first atom (Te_top) of the displaced domain is moved in z by a
+# small fraction of the cell, only in the POSCAR next to the Tensors,
+# not in the one inside them.
+_POSCAR_Z_ORIGINAL = '0.8317490832337385'
+_POSCAR_Z_DISPLACED = '0.8337490832337385'
+_DISPLACEMENT_FRACTION = 0.002
+_POSCAR_SCALE = 3.834130
+_POSCAR_C = 6.1237500000000002
+_DISPLACEMENT_ANGSTROM = _DISPLACEMENT_FRACTION * _POSCAR_SCALE * _POSCAR_C
+
+# A DISPLACEMENTS block that is commented out in the test data and
+# activated for the second run, adding a new delta for Te_bot.
+_COMMENTED_BLOCK = '!              Te_bot     z = -0.1 0.1 0.01'
+_NEW_DELTA = 'DEL_2_Te_1'
+_ORI_FILES = {'PARAMETERS_ori', 'POSCAR_ori', 'VIBROCC_ori'}
+
+
+class _ContinuationRuns:
+    """Run viperleed.calc repeatedly in the same folder with domains."""
+
+    def __init__(self, home, tensorleed_path):
+        """Prepare inputs in `home` and the paths to TensErLEED sources."""
+        self.home = home
+        self.tensorleed_path = tensorleed_path
+        self.exit_codes = []
+        self.deltas = []  # Content of the Deltas zip of the displaced domain
+        self.logs = []
+        self.delta_inputs = []  # Same, delta-input of the displaced domain
+
+        shutil.copytree(_DOMAINS_DATA, home, dirs_exist_ok=True)
+        poscar = self.domain_path(_DISPLACED_DOMAIN) / 'POSCAR'
+        text = poscar.read_text()
+        assert _POSCAR_Z_ORIGINAL in text
+        poscar.write_text(text.replace(_POSCAR_Z_ORIGINAL,
+                                       _POSCAR_Z_DISPLACED))
+        self.displaced_poscar = poscar.read_text()
+        with (home / 'PARAMETERS').open('a', encoding='utf-8') as params:
+            params.write(f'\nTL_VERSION = {tenserleed.CURRENT_TL_VERSION}\n')
+
+    def domain_path(self, domain):
+        """Return the path to the source folder of a `domain`."""
+        return self.home / domain
+
+    def run(self):
+        """Execute viperleed.calc in the home folder."""
+        cli = ViPErLEEDCalcCLI()
+        with execute_in_dir(self.home):
+            self.exit_codes.append(
+                cli(['--tensorleed', str(self.tensorleed_path), '-y'])
+                )
+        (log,) = self.home.glob(f'{LOG_PREFIX}-*.log')
+        self.logs.append(log.read_text())
+        self._collect_displaced_domain_results()
+
+    def _collect_displaced_domain_results(self):
+        """Store delta names and delta-input of the displaced domain."""
+        root = self.domain_path(_DISPLACED_DOMAIN)
+        with ZipFile(root / 'Deltas' / 'Deltas_001.zip', 'r') as archive:
+            self.deltas.append(set(archive.namelist()))
+        self.delta_inputs.append((root / 'SUPP' / 'delta-input').read_text())
+
+    def add_new_displacement(self):
+        """Activate a further delta in the main DISPLACEMENTS file."""
+        displacements = self.home / 'DISPLACEMENTS'
+        text = displacements.read_text()
+        assert _COMMENTED_BLOCK in text
+        displacements.write_text(
+            text.replace(_COMMENTED_BLOCK, _COMMENTED_BLOCK.lstrip('!'), 1)
+            )
+
+
+@fixture(scope='session', name='continuation')
+def fixture_continuation(make_section_tempdir, tensorleed_path):
+    """Return the runs: first a RUN = 2, then a further one with a new delta."""
+    fail_if_tl_version_missing(tensorleed_path, tenserleed.CURRENT_TL_VERSION)
+    runs = _ContinuationRuns(
+        make_section_tempdir('telluride_stacking', 'continue'),
+        tensorleed_path,
+        )
+    runs.run()
+    runs.add_new_displacement()
+    runs.run()
+    return runs
+
+
+def _first_displacement_in_delta_input(text, delta_file):
+    """Return the first z displacement of `delta_file` in a delta-input."""
+    block = text.split(f'INPUT for new DELTA file {delta_file}:')[1]
+    first = re.search(r'^\s*(-?\d+\.\d+)\s+\S+\s+\S+\s+CDISP', block, re.M)
+    return float(first.group(1))
+
+
+class TestContinuationInputs:
+    """Inputs next to the Tensors of a domain take precedence over them."""
+
+    def test_runs_succeed(self, continuation):
+        """Check that both calculations finished without errors."""
+        assert continuation.exit_codes == [0, 0]
+
+    def test_delta_input_uses_root_poscar(self, continuation):
+        """Check that delta inputs are offset by the root-POSCAR geometry."""
+        # DISPLACEMENTS give -0.1 ... 0.1 around the root-POSCAR
+        # geometry. The deltas are relative to the one in the Tensors,
+        # so they are shifted by the displacement of the root POSCAR.
+        first = _first_displacement_in_delta_input(
+            continuation.delta_inputs[0],
+            'DEL_1_Te_1',
+            )
+        assert first == pytest.approx(0.1 - _DISPLACEMENT_ANGSTROM, abs=1e-3)
+
+    def test_displaced_poscar_kept_in_root(self, continuation):
+        """Check the POSCAR of the run is the root input and its '_ori'."""
+        root = continuation.domain_path(_DISPLACED_DOMAIN)
+        assert (root / 'POSCAR').read_text() == continuation.displaced_poscar
+        assert (root / 'POSCAR_ori').read_text() == (
+            continuation.displaced_poscar
+            )
+
+    @parametrize(domain=_DOMAIN_NAMES)
+    def test_domain_root_files(self, domain, continuation):
+        """Check that the domain root has the files of a single-domain run."""
+        root = continuation.domain_path(domain)
+        ori_files = {f.name for f in root.glob('*_ori')}
+        assert ori_files == _ORI_FILES
+        for ori in ori_files:
+            assert (root / ori.replace('_ori', '')).is_file()
+        assert (root / 'Tensors' / 'Tensors_001.zip').is_file()
+        assert (root / 'Deltas' / 'Deltas_001.zip').is_file()
+
+
+class TestContinuationDeltas:
+    """A second RUN = 2 reuses the Deltas of the domains and adds to them."""
+
+    def test_first_run_computed_all(self, continuation):
+        """Check that the first run did not find any Deltas."""
+        assert 'Unpacking Deltas' not in continuation.logs[0]
+
+    def test_second_run_reuses_deltas(self, continuation):
+        """Check that existing Deltas are found and only new ones computed."""
+        old = len(continuation.deltas[0])
+        log = continuation.logs[1]
+        assert f'{old} of {old + 1} required Delta-files are already present' \
+            in log
+        # The other domain has no new delta
+        assert 'All Delta files specified in DISPLACEMENTS are already' in log
+
+    def test_deltas_zip_merged(self, continuation):
+        """Check that the Deltas archive in the source has old and new."""
+        first, second = continuation.deltas
+        assert first < second
+        assert second - first == {_NEW_DELTA}
