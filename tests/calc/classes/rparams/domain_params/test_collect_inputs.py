@@ -452,6 +452,13 @@ class TestCollectFromZip:
         zip_in_tensors({'Tensors': {'Tensors_005.zip': ''}})
         assert not (domain.workdir / 'Deltas').exists()
 
+    def test_no_deltas_for_renamed_zip(self, domain, zip_in_tensors):
+        """Check that a zip not named Tensors_NNN gets no Deltas."""
+        zip_in_tensors({'Tensors': {'Old_003.zip': ''},
+                        'Deltas': {'Deltas_003.zip': 'deltas'}},
+                       zip_path='Tensors/Old_003.zip')
+        assert not (domain.workdir / 'Deltas').exists()
+
     def test_tensors_copy_kept(self, domain, zip_in_tensors):
         """Check that inputs come from the zip, not from its neighbors."""
         zip_in_tensors(
