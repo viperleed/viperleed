@@ -203,12 +203,19 @@ class TestDomainCalcMainParameters:
         # pylint: disable-next=protected-access
         interpreter._complain_if_invalid_param_in_domain_calc(param)
 
-    def test_no_complaint_other_param(self, interpreter):
+    def test_no_complaint_other_param(self, interpreter, tmp_path):
         """Check no complaints for a valid main-file parameter."""
+        self._add_param(interpreter.rpars, 'DOMAIN', str(tmp_path))
         self._add_param(interpreter.rpars, 'RUN', '4')
         self._add_param(interpreter.rpars, 'THEO_ENERGIES', '50 100 2')
         interpreter.interpret(slab=None)
         assert interpreter.rpars.THEO_ENERGIES == [50, 100, 2]
+
+    def test_domain_segment_without_domain(self, interpreter):
+        """Check that RUN = 4 needs DOMAIN in the main file."""
+        self._add_param(interpreter.rpars, 'RUN', '4')
+        with pytest.raises(err.ParameterConflictError, match='RUN'):
+            interpreter.interpret(slab=None)
 
 
 class _TestInterpretBase:

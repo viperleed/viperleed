@@ -7,7 +7,7 @@ read from a PARAMETERS file do not clash with one another.
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2024 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-10-25'
 __license__ = 'GPLv3+'
 
@@ -51,6 +51,14 @@ class ParametersChecker:
     def _get_attribute_values(self, *attr_names):
         """Yield values of rpars attributes with given names."""
         yield from (getattr(self._rpars, attr) for attr in attr_names)
+
+    def _check_domain_segment_has_domains(self):
+        """Make sure a domain segment in RUN comes with DOMAIN."""
+        if 4 in self._rpars.RUN and not self._rpars.DOMAINS:
+            message = ('RUN contains a domain search (4), but no DOMAIN '
+                       'is given. Use RUN = 2 3 for a search of a single '
+                       'structure, or define the domains with DOMAIN')
+            raise ParameterConflictError('RUN', 'DOMAIN', message=message)
 
     def _check_element_name_collisions(self):
         """Make sure ELEMENT_MIX and ELEMENT_RENAME are not in conflict."""

@@ -3,7 +3,7 @@
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-10-25'
 __license__ = 'GPLv3+'
 
@@ -34,6 +34,28 @@ def factory_rpars_with_attrs():
 def fixture_checker():
     """Return a fresh ParametersChecker object."""
     return ParametersChecker()
+
+
+class TestDomainSegment:
+    """Tests for a domain segment (RUN = 4) without DOMAIN."""
+
+    def test_no_domains(self, checker, rpars_with_attrs):
+        """Check that a domain segment needs DOMAIN."""
+        rpars = rpars_with_attrs(RUN=[0, 4])
+        with pytest.raises(ParameterConflictError):
+            checker.check_parameter_conflicts(rpars)
+
+    _valid = {
+        'domains': ([0, 4], {'a': ('a', ''), 'b': ('b', '')}),
+        'no domain segment': ([0, 1, 2, 3], {}),
+        }
+
+    @parametrize('run,domains', _valid.values(), ids=_valid)
+    def test_valid(self, run, domains, checker, rpars_with_attrs):
+        """Check that RUN without a 4, or with DOMAIN, is valid."""
+        rpars = rpars_with_attrs(RUN=run, DOMAINS=domains)
+        with not_raises(Exception):
+            checker.check_parameter_conflicts(rpars)
 
 
 class TestElementConflicts:
