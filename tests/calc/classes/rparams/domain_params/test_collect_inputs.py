@@ -346,6 +346,20 @@ class TestRootInputsOverTensors:
         for other in set(_DOMAIN_INPUT_FILES) - {file}:
             assert self.read(domain, other) == f'tensors {other}'
 
+    def test_root_input_unreadable(self, collect_with_tensors, src_dir,
+                                   mocker, caplog):
+        """Check that failing to copy a root input is an error."""
+        real_copy = shutil.copy2
+        def _copy(src, dest):
+            if Path(src).parent == src_dir:
+                raise OSError
+            return real_copy(src, dest)
+        mocker.patch('shutil.copy2', side_effect=_copy)
+        with pytest.raises(OSError):
+            collect_with_tensors(self._inputs('root', ('POSCAR',)),
+                                 self._inputs('tensors'))
+        assert 'Error copying file POSCAR' in caplog.text
+
     def test_ivbeams_from_tensors(self, domain, collect_with_tensors):
         """Check that IVBEAMS is always taken from the Tensors."""
         collect_with_tensors(self._inputs('root'), self._inputs('tensors'))
@@ -446,6 +460,13 @@ class TestCollectFromZip:
                           for f in _DOMAIN_INPUT_FILES + ('IVBEAMS',)},
             )
         assert (domain.workdir/'POSCAR').read_text() == 'zip POSCAR'
+
+    def test_no_deltas_for_zip_outside_tensors(self, domain, zip_in_tensors):
+        """Check that Deltas are only taken for a zip in a Tensors folder."""
+        zip_in_tensors({'other': {'Tensors_005.zip': ''},
+                        'Deltas': {'Deltas_005.zip': 'deltas'}},
+                       zip_path='other/Tensors_005.zip')
+        assert not (domain.workdir / 'Deltas').exists()
 
     def test_tensors_zip_kept(self, domain, zip_in_tensors):
         """Check that the zip is copied next to the unpacked Tensors."""

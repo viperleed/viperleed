@@ -448,7 +448,7 @@ class TestInitDomainsBeamOrder:
                      side_effect=_make_workdir)
 
         def _run(main_order, domain_order, run=(2,), domain_params='',
-                 flag_refcalc=False):
+                 flag_refcalc=False, tl_version='2.0.0'):
             def _init_one_domain(domain, rpars):
                 slab = mocker.MagicMock(ab_cell=np.identity(2),
                                         ucell=np.identity(3))
@@ -475,7 +475,7 @@ class TestInitDomainsBeamOrder:
                          side_effect=_init_one_domain)
             rpars = Rparams()
             rpars.AVERAGE_BEAMS = False
-            rpars.TL_VERSION = Version('2.0.0')
+            rpars.TL_VERSION = Version(tl_version)
             rpars.RUN = list(run)
             rpars.THEO_ENERGIES = TheoEnergies(50, 152, 3)
             rpars.DOMAINS = {'a': (Path('a'), ''), 'b': (Path('b'), '')}
@@ -571,7 +571,9 @@ class TestInitDomainsBeamOrder:
             assert written.THETA == rpars.THETA == 0
             assert written.PHI == rpars.PHI == 0
 
-    def test_written_parameters_in_fixed_order(self, run_init, mocker):
+    @parametrize(tl_version=('2.0.0', '1.6.0'))
+    def test_written_parameters_in_fixed_order(self, tl_version,
+                                               run_init, mocker):
         """Check that inherited values are written in a fixed order."""
         modify_mock = mocker.patch(f'{_MODULE}.parameters.modify',
                                    wraps=modify)
@@ -579,12 +581,15 @@ class TestInitDomainsBeamOrder:
         rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=(1,),
                          domain_params=('THEO_ENERGIES = 50 302 3\n'
                                         'BEAM_INCIDENCE = THETA 2, PHI 0\n'),
-                         flag_refcalc=True)
+                         flag_refcalc=True, tl_version=tl_version)
         n_domains = len(rpars.domainParams)
         assert n_domains
+        expect = ['THEO_ENERGIES', 'BEAM_INCIDENCE']
+        if tl_version == '1.6.0':  # LMAX is the last one
+            expect.append('LMAX')
         written = [c.args[1] for c in modify_mock.call_args_list
-                   if c.args[1] in ('THEO_ENERGIES', 'BEAM_INCIDENCE')]
-        assert written == ['THEO_ENERGIES', 'BEAM_INCIDENCE'] * n_domains
+                   if c.args[1] in ('THEO_ENERGIES', 'BEAM_INCIDENCE', 'LMAX')]
+        assert written == expect * n_domains
 
 
 # Parameters whose values must agree when given in both the main and
