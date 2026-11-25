@@ -59,6 +59,29 @@ def fixture_src_tensor(tmp_path):
     return src
 
 
+@fixture(name='collect_with_tensors')
+def fixture_collect_with_tensors(domain, src_dir, mocker):
+    """Return a function calling _collect_inputs_from_directory.
+
+    The source folder and the unpacked Tensors in the work folder are
+    real files. Unpacking Tensors itself is mocked.
+    """
+    def _call(src_tree, tensor_files=None, index=1):
+        if tensor_files is None:
+            tensor_files = dict.fromkeys(_DOMAIN_INPUT_FILES + ('IVBEAMS',),
+                                         '')
+        tensor_dir = f'Tensors_{index:03d}'
+        filesystem_from_dict({'Tensors': {tensor_dir: tensor_files}},
+                             domain.workdir)
+        filesystem_from_dict(src_tree, src_dir)
+        mocker.patch(f'{_MODULE}.leedbase.getMaxTensorIndex',
+                     return_value=index)
+        mocker.patch(f'{_MODULE}.iotensors.fetch_unpacked_tensor')
+        # pylint: disable-next=protected-access           # OK in tests
+        domain._collect_inputs_from_directory(src_dir)
+    return _call
+
+
 class TestCollectInputsForDomain:
     """Tests for the collect_input_files method."""
 
@@ -249,36 +272,22 @@ class TestCollectFromDirectory:
 class TestDeltasFromFolder:
     """Tests for copying Deltas along with the latest Tensors."""
 
-    @fixture(name='collect')
-    def fixture_collect(self, domain, src_dir, mocker):
-        """Call _collect_inputs_from_directory with real files."""
-        def _call(src_tree):
-            tensors = {f: '' for f in _DOMAIN_INPUT_FILES + ('IVBEAMS',)}
-            filesystem_from_dict({'Tensors': {'Tensors_003': tensors}},
-                                 domain.workdir)
-            filesystem_from_dict(src_tree, src_dir)
-            mocker.patch(f'{_MODULE}.leedbase.getMaxTensorIndex',
-                         return_value=3)
-            mocker.patch(f'{_MODULE}.iotensors.fetch_unpacked_tensor')
-            # pylint: disable-next=protected-access       # OK in tests
-            domain._collect_inputs_from_directory(src_dir)
-        return _call
-
-    def test_deltas_copied(self, domain, collect):
+    def test_deltas_copied(self, domain, collect_with_tensors):
         """Check that Deltas of the same index land in the work folder."""
-        collect({'Deltas': {'Deltas_003.zip': 'right',
-                            'Deltas_002.zip': 'wrong'}})
+        collect_with_tensors({'Deltas': {'Deltas_003.zip': 'right',
+                                         'Deltas_002.zip': 'wrong'}},
+                             index=3)
         assert filesystem_to_dict(domain.workdir / 'Deltas') == {
             'Deltas_003.zip': 'right'
             }
 
-    def test_no_deltas(self, domain, collect):
+    def test_no_deltas(self, domain, collect_with_tensors):
         """Check that missing Deltas are no error."""
-        collect({})
+        collect_with_tensors({}, index=3)
         assert not (domain.workdir / 'Deltas').exists()
         assert not domain.refcalc_required
 
-    def test_copy_fails(self, domain, collect, mocker, caplog):
+    def test_copy_fails(self, domain, collect_with_tensors, mocker, caplog):
         """Check that failing to copy Deltas only emits a warning."""
         real_copy = shutil.copy2
         def _copy(src, dest):
@@ -286,27 +295,13 @@ class TestDeltasFromFolder:
                 raise OSError
             return real_copy(src, dest)
         mocker.patch('shutil.copy2', side_effect=_copy)
-        collect({'Deltas': {'Deltas_003.zip': ''}})
+        collect_with_tensors({'Deltas': {'Deltas_003.zip': ''}}, index=3)
         assert not domain.refcalc_required
         assert 'will be recalculated' in caplog.text
 
 
 class TestRootInputsOverTensors:
     """Tests for domain folders with both root inputs and Tensors."""
-
-    @fixture(name='collect')
-    def fixture_collect(self, domain, src_dir, mocker):
-        """Call _collect_inputs_from_directory with real files."""
-        def _call(root_files, tensor_files):
-            tensor_tree = {'Tensors': {'Tensors_001': tensor_files}}
-            filesystem_from_dict(tensor_tree, domain.workdir)
-            filesystem_from_dict(root_files, src_dir)
-            mocker.patch(f'{_MODULE}.leedbase.getMaxTensorIndex',
-                         return_value=1)
-            mocker.patch(f'{_MODULE}.iotensors.fetch_unpacked_tensor')
-            # pylint: disable-next=protected-access       # OK in tests
-            domain._collect_inputs_from_directory(src_dir)
-        return _call
 
     @staticmethod
     def _inputs(origin, files=_DOMAIN_INPUT_FILES + ('IVBEAMS',)):
@@ -317,37 +312,39 @@ class TestRootInputsOverTensors:
         """Return the contents of a file in the domain work folder."""
         return (domain.workdir / file).read_text()
 
-    def test_root_poscar_wins(self, domain, collect, caplog):
+    def test_root_poscar_wins(self, domain, collect_with_tensors, caplog):
         """Check that a POSCAR in the domain root replaces the Tensors one."""
         caplog.set_level(logging.INFO)
-        collect(self._inputs('root'), self._inputs('tensors'))
+        collect_with_tensors(self._inputs('root'), self._inputs('tensors'))
         assert not domain.refcalc_required
         assert self.read(domain, 'POSCAR') == 'root POSCAR'
         assert 'POSCAR' in caplog.text
         assert 'rather than from Tensors' in caplog.text
 
-    def test_per_file_fallback(self, domain, collect):
+    def test_per_file_fallback(self, domain, collect_with_tensors):
         """Check that files missing in the root come from the Tensors."""
-        collect(self._inputs('root', ('POSCAR',)), self._inputs('tensors'))
+        collect_with_tensors(self._inputs('root', ('POSCAR',)),
+                             self._inputs('tensors'))
         assert not domain.refcalc_required
         assert self.read(domain, 'POSCAR') == 'root POSCAR'
         for file in set(_DOMAIN_INPUT_FILES) - {'POSCAR'}:
             assert self.read(domain, file) == f'tensors {file}'
 
-    def test_ivbeams_from_tensors(self, domain, collect):
+    def test_ivbeams_from_tensors(self, domain, collect_with_tensors):
         """Check that IVBEAMS is always taken from the Tensors."""
-        collect(self._inputs('root'), self._inputs('tensors'))
+        collect_with_tensors(self._inputs('root'), self._inputs('tensors'))
         assert self.read(domain, 'IVBEAMS') == 'tensors IVBEAMS'
 
-    def test_no_root_inputs(self, domain, collect):
+    def test_no_root_inputs(self, domain, collect_with_tensors):
         """Check that Tensors inputs are used if the root has none."""
-        collect({}, self._inputs('tensors'))
+        collect_with_tensors({}, self._inputs('tensors'))
         assert not domain.refcalc_required
         assert self.read(domain, 'POSCAR') == 'tensors POSCAR'
 
-    def test_tensors_incomplete(self, domain, collect):
+    def test_tensors_incomplete(self, domain, collect_with_tensors):
         """Check that incomplete Tensors still require a refcalc."""
-        collect(self._inputs('root'), self._inputs('tensors', ('POSCAR',)))
+        collect_with_tensors(self._inputs('root'),
+                             self._inputs('tensors', ('POSCAR',)))
         assert domain.refcalc_required
         assert self.read(domain, 'POSCAR') == 'root POSCAR'
 
@@ -395,20 +392,21 @@ class TestCollectFromZip:
 
     @fixture(name='zip_in_tensors')
     def fixture_zip_in_tensors(self, tmp_path, domain, mocker):
-        """Return a function that unpacks Tensors/Tensors_005.zip."""
-        def _call(src_tree):
+        """Return a function that unpacks a Tensors zip below tmp_path."""
+        def _call(src_tree, zip_path='Tensors/Tensors_005.zip',
+                  tensor_files=None):
+            if tensor_files is None:
+                tensor_files = dict.fromkeys(
+                    _DOMAIN_INPUT_FILES + ('IVBEAMS',), ''
+                    )
             filesystem_from_dict(src_tree, tmp_path)
-            tensor_tree = {'Tensors': {'Tensors_001': {
-                f: '' for f in _DOMAIN_INPUT_FILES + ('IVBEAMS',)
-                }}}
-            filesystem_from_dict(tensor_tree, domain.workdir)
+            filesystem_from_dict({'Tensors': {'Tensors_001': tensor_files}},
+                                 domain.workdir)
             mocker.patch(f'{_MODULE}.leedbase.getMaxTensorIndex',
                          return_value=0)
             mocker.patch(f'{_MODULE}.iotensors.unpack_tensor_file')
             # pylint: disable-next=protected-access       # OK in tests
-            domain._collect_inputs_from_tensor_file(
-                tmp_path / 'Tensors/Tensors_005.zip'
-                )
+            domain._collect_inputs_from_tensor_file(tmp_path / zip_path)
         return _call
 
     def test_deltas_next_to_tensors(self, domain, zip_in_tensors):
@@ -424,17 +422,13 @@ class TestCollectFromZip:
         zip_in_tensors({'Tensors': {'Tensors_005.zip': ''}})
         assert not (domain.workdir / 'Deltas').exists()
 
-    def test_tensors_copy_kept(self, domain, src_tensor, mocker):
+    def test_tensors_copy_kept(self, domain, zip_in_tensors):
         """Check that inputs come from the zip, not from its neighbors."""
-        tensor_tree = {'Tensors': {'Tensors_002': {
-            f: f'zip {f}' for f in _DOMAIN_INPUT_FILES + ('IVBEAMS',)
-            }}}
-        filesystem_from_dict(tensor_tree, domain.workdir)
-        filesystem_from_dict({'POSCAR': 'root POSCAR'}, src_tensor.parent)
-        mocker.patch(f'{_MODULE}.leedbase.getMaxTensorIndex', return_value=1)
-        mocker.patch(f'{_MODULE}.iotensors.unpack_tensor_file')
-        # pylint: disable-next=protected-access           # OK in tests
-        domain._collect_inputs_from_tensor_file(src_tensor)
+        zip_in_tensors(
+            {'POSCAR': 'root POSCAR', 'Tensors': {'Tensors_005.zip': ''}},
+            tensor_files={f: f'zip {f}'
+                          for f in _DOMAIN_INPUT_FILES + ('IVBEAMS',)},
+            )
         assert (domain.workdir/'POSCAR').read_text() == 'zip POSCAR'
 
     def test_tensors_zip_kept(self, domain, zip_in_tensors):
