@@ -871,6 +871,7 @@ def refcalc_domains(rp):
     for dp in rr:
         logger.info(f'Starting reference calculation for {dp}')
         run_refcalc_for_one_domain(dp)
+        dp.refcalc_required = False
     logger.info('Domain reference calculations finished.')
 
     if len(rr) < len(rp.domainParams):
