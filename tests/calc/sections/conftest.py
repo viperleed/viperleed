@@ -47,6 +47,7 @@ from viperleed.calc.lib.version import Version
 from viperleed.calc.run import run_calc
 
 from ...helpers import TEST_DATA
+from ...helpers import fail_if_tl_version_missing
 
 
 ALWAYS_REQUIRED_FILES = ('PARAMETERS', 'EXPBEAMS.csv', 'POSCAR')
@@ -107,35 +108,6 @@ def fixture_factory_make_section_tempdir(tmp_path_factory):
         tmp_dir_name = f'{surface}_{section}' + '_'.join(other_specifiers)
         return tmp_path_factory.mktemp(basename=tmp_dir_name, numbered=True)
     return _make
-
-
-def fail_if_tl_version_missing(source, version):
-    """Fail the current test/fixture if `source` has no TensErLEED `version`.
-
-    The tests that call this are in the 'tensorleed' tier, where a
-    missing TensErLEED version is an error rather than a reason to skip.
-
-    Parameters
-    ----------
-    source : path-like
-        Folder with TensErLEED sources (e.g., $VIPERLEED_TENSORLEED).
-    version : Version or str
-        The TensErLEED version that is needed.
-
-    Raises
-    ------
-    Failed
-        If `version` is not among the TensErLEED sources in `source`.
-    Exception
-        Any error from looking up the TensErLEED sources in `source`
-        (e.g., an entry without a version).
-    """
-    version = Version(str(version))
-    available = [s.version
-                 for s in tenserleed.get_tenserleed_sources(source)]
-    if version not in available:
-        pytest.fail(f'TensErLEED v{version} is not available in {source}. '
-                    'Set VIPERLEED_TENSORLEED to a folder that contains it.')
 
 
 class BaseCalcFilesSetup:

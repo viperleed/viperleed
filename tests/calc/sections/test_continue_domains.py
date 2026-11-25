@@ -27,7 +27,7 @@ from viperleed.calc.files import tenserleed
 from viperleed.calc.lib.context import execute_in_dir
 
 from ...helpers import TEST_DATA
-from .conftest import fail_if_tl_version_missing
+from ...helpers import fail_if_tl_version_missing
 
 _DOMAINS_DATA = TEST_DATA / 'domains' / 'telluride_stacking' / 'deltas'
 _DOMAIN_NAMES = ('STA', 'FAU')
@@ -37,8 +37,10 @@ _DISPLACED_DOMAIN = 'STA'
 # small fraction of the cell, only in the POSCAR next to the Tensors,
 # not in the one inside them.
 _POSCAR_Z_ORIGINAL = '0.8317490832337385'
-_POSCAR_Z_DISPLACED = '0.8337490832337385'
 _DISPLACEMENT_FRACTION = 0.002
+_POSCAR_Z_DISPLACED = (
+    f'{float(_POSCAR_Z_ORIGINAL) + _DISPLACEMENT_FRACTION:.16f}'
+    )
 _POSCAR_SCALE = 3.834130
 _POSCAR_C = 6.1237500000000002
 _DISPLACEMENT_ANGSTROM = _DISPLACEMENT_FRACTION * _POSCAR_SCALE * _POSCAR_C
@@ -59,11 +61,12 @@ class _ContinuationRuns:
         self.tensorleed_path = tensorleed_path
         self.exit_codes = []
         self.deltas = []  # Content of the Deltas zip of the displaced domain
+        self.delta_dates = []  # Same: {member: date_time}
         self.logs = []
         self.delta_inputs = []  # Same, delta-input of the displaced domain
 
         shutil.copytree(_DOMAINS_DATA, home, dirs_exist_ok=True)
-        poscar = self.domain_path(_DISPLACED_DOMAIN) / 'POSCAR'
+        poscar = home / _DISPLACED_DOMAIN / 'POSCAR'
         text = poscar.read_text()
         assert _POSCAR_Z_ORIGINAL in text
         poscar.write_text(text.replace(_POSCAR_Z_ORIGINAL,
@@ -71,10 +74,6 @@ class _ContinuationRuns:
         self.displaced_poscar = poscar.read_text()
         with (home / 'PARAMETERS').open('a', encoding='utf-8') as params:
             params.write(f'\nTL_VERSION = {tenserleed.CURRENT_TL_VERSION}\n')
-
-    def domain_path(self, domain):
-        """Return the path to the source folder of a `domain`."""
-        return self.home / domain
 
     def run(self):
         """Execute viperleed.calc in the home folder."""
@@ -89,9 +88,12 @@ class _ContinuationRuns:
 
     def _collect_displaced_domain_results(self):
         """Store delta names and delta-input of the displaced domain."""
-        root = self.domain_path(_DISPLACED_DOMAIN)
+        root = self.home / _DISPLACED_DOMAIN
         with ZipFile(root / 'Deltas' / 'Deltas_001.zip', 'r') as archive:
             self.deltas.append(set(archive.namelist()))
+            self.delta_dates.append(
+                {i.filename: i.date_time for i in archive.infolist()}
+                )
         self.delta_inputs.append((root / 'SUPP' / 'delta-input').read_text())
 
     def add_new_displacement(self):
@@ -145,7 +147,7 @@ class TestContinuationInputs:
 
     def test_displaced_poscar_kept_in_root(self, continuation):
         """Check the run POSCAR is the root input, plus '_ori'."""
-        root = continuation.domain_path(_DISPLACED_DOMAIN)
+        root = continuation.home / _DISPLACED_DOMAIN
         assert (root / 'POSCAR').read_text() == continuation.displaced_poscar
         assert (root / 'POSCAR_ori').read_text() == (
             continuation.displaced_poscar
@@ -154,7 +156,7 @@ class TestContinuationInputs:
     @parametrize(domain=_DOMAIN_NAMES)
     def test_domain_root_files(self, domain, continuation):
         """Check that the domain root has single-domain-run files."""
-        root = continuation.domain_path(domain)
+        root = continuation.home / domain
         ori_files = {f.name for f in root.glob('*_ori')}
         assert ori_files == _ORI_FILES
         for ori in ori_files:
@@ -184,6 +186,12 @@ class TestContinuationDeltas:
         first, second = continuation.deltas
         assert first < second
         assert second - first == {_NEW_DELTA}
+
+    def test_deltas_of_first_run_not_rewritten(self, continuation):
+        """Check that members of the first run keep their timestamps."""
+        first, second = continuation.delta_dates
+        assert first
+        assert {n: second[n] for n in first} == first
 
 
 _ZIP_DOMAIN_SOURCE = f'./{_DISPLACED_DOMAIN}/Tensors/Tensors_001.zip'
