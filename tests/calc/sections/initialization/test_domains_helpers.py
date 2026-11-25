@@ -448,7 +448,7 @@ class TestInitDomainsBeamOrder:
                      side_effect=_make_workdir)
 
         def _run(main_order, domain_order, run=(2,), domain_params='',
-                 flag_refcalc=False, tl_version='2.0.0'):
+                 flag_refcalc=False, tl_version='2.0.0', home=None):
             def _init_one_domain(domain, rpars):
                 slab = mocker.MagicMock(ab_cell=np.identity(2),
                                         ucell=np.identity(3))
@@ -474,6 +474,7 @@ class TestInitDomainsBeamOrder:
             mocker.patch(f'{_MODULE}._run_initialization_for_domain',
                          side_effect=_init_one_domain)
             rpars = Rparams()
+            rpars.paths.home = home
             rpars.AVERAGE_BEAMS = False
             rpars.TL_VERSION = Version(tl_version)
             rpars.RUN = list(run)
@@ -490,6 +491,22 @@ class TestInitDomainsBeamOrder:
     def make_beams(self, order):
         """Return Beams for the given indices in self.beams."""
         return [Beam(self.beams[i]) for i in order]
+
+    @parametrize(has_home=(True, False))
+    def test_results_folder(self, has_home, run_init, tmp_path):
+        """Check that domains get the results folder of their work folder.
+
+        The results folder has the name of the work folder, also when
+        it is an automatic Domain_<name> one (e.g., for a zip source,
+        a folder deeper in home, or duplicate source paths).
+        """
+        home = tmp_path / 'home' if has_home else None
+        run_init((0, 1), (0, 1), home=home)
+        # pylint: disable-next=no-member  # A mock
+        calls = _init_module.DomainParameters.collect_input_files.mock_calls
+        results = [c.args[1] for c in calls]
+        assert results == ([home / 'a', home / 'b'] if has_home
+                           else [None, None])
 
     def test_ivbeams_sorted_before_consistency_check(self, run_init, mocker):
         """Check that a different beam order forces no refcalc."""

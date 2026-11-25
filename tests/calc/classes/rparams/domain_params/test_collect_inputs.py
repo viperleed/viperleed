@@ -16,6 +16,7 @@ import logging
 from pathlib import Path
 import shutil
 from zipfile import BadZipFile
+from zipfile import ZipFile
 
 import pytest
 from pytest_cases import fixture
@@ -64,9 +65,10 @@ def fixture_collect_with_tensors(domain, src_dir, mocker):
     """Return a function calling _collect_inputs_from_directory.
 
     The source folder and the unpacked Tensors in the work folder are
-    real files. Unpacking Tensors itself is mocked.
+    real files. Unpacking Tensors itself is mocked. With `results_dir`,
+    the public collect_input_files is called.
     """
-    def _call(src_tree, tensor_files=None, index=1):
+    def _call(src_tree, tensor_files=None, index=1, results_dir=None):
         if tensor_files is None:
             tensor_files = dict.fromkeys(_DOMAIN_INPUT_FILES + ('IVBEAMS',),
                                          '')
@@ -77,6 +79,9 @@ def fixture_collect_with_tensors(domain, src_dir, mocker):
         mocker.patch(f'{_MODULE}.leedbase.getMaxTensorIndex',
                      return_value=index)
         mocker.patch(f'{_MODULE}.iotensors.fetch_unpacked_tensor')
+        if results_dir is not None:
+            domain.collect_input_files(src_dir, results_dir)
+            return
         # pylint: disable-next=protected-access           # OK in tests
         domain._collect_inputs_from_directory(src_dir)
     return _call
@@ -307,6 +312,63 @@ class TestDeltasFromFolder:
         assert 'will be recalculated' in caplog.text
 
 
+class TestResultsInOtherFolder:
+    """Tests for a folder source whose results go to another folder."""
+
+    @fixture(name='results')
+    def fixture_results(self, tmp_path):
+        """Return a results folder that is not the source folder."""
+        results = tmp_path / 'Domain_fake_domain'
+        results.mkdir()
+        return results
+
+    def test_tensors_zip_kept(self, domain, collect_with_tensors, results):
+        """Check that the source Tensors zip goes to the work folder."""
+        collect_with_tensors({'Tensors': {'Tensors_003.zip': 'zip'},
+                              'Deltas': {'Deltas_003.zip': 'deltas'}},
+                             index=3, results_dir=results)
+        assert domain.keep_tensors
+        work = domain.workdir
+        assert (work / 'Tensors/Tensors_003.zip').read_text() == 'zip'
+        assert (work / 'Deltas/Deltas_003.zip').read_text() == 'deltas'
+
+    def test_unpacked_tensors_archived(self, domain, collect_with_tensors,
+                                       results):
+        """Check that Tensors given only as a folder are archived."""
+        collect_with_tensors({}, index=3, results_dir=results)
+        assert domain.keep_tensors
+        expect = set(_DOMAIN_INPUT_FILES + ('IVBEAMS',))
+        with ZipFile(domain.workdir / 'Tensors/Tensors_003.zip') as archive:
+            assert set(archive.namelist()) == expect
+
+    def test_results_in_source(self, domain, collect_with_tensors, src_dir):
+        """Check that no Tensors are kept if results go to the source."""
+        collect_with_tensors({'Tensors': {'Tensors_003.zip': 'zip'}},
+                             index=3, results_dir=src_dir)
+        assert not domain.keep_tensors
+        assert not (domain.workdir / 'Tensors/Tensors_003.zip').exists()
+
+    @parametrize(existing=('Tensors/Tensors_003.zip', 'Deltas/Deltas_003.zip'))
+    def test_existing_results_warn(self, existing, collect_with_tensors,
+                                   results, caplog):
+        """Check a warning about Tensors or Deltas that are replaced."""
+        filesystem_from_dict({existing.split('/')[0]: {
+            existing.split('/')[1]: 'old'
+            }}, results)
+        collect_with_tensors({'Tensors': {'Tensors_003.zip': 'zip'}},
+                             index=3, results_dir=results)
+        assert f'{results / existing} already exists' in caplog.text
+
+    def test_no_existing_results(self, collect_with_tensors, results,
+                                 caplog):
+        """Check no warning when the results folder has no Tensors."""
+        filesystem_from_dict({'Tensors': {'Tensors_002.zip': 'old'}},
+                             results)
+        collect_with_tensors({'Tensors': {'Tensors_003.zip': 'zip'}},
+                             index=3, results_dir=results)
+        assert 'already exists' not in caplog.text
+
+
 class TestRootInputsOverTensors:
     """Tests for domain folders with both root inputs and Tensors."""
 
@@ -452,7 +514,7 @@ class TestCollectFromZip:
     def fixture_zip_in_tensors(self, tmp_path, domain, mocker):
         """Return a function unpacking a Tensors zip in tmp_path."""
         def _call(src_tree, zip_path='Tensors/Tensors_005.zip',
-                  tensor_files=None):
+                  tensor_files=None, results_dir=None):
             if tensor_files is None:
                 tensor_files = dict.fromkeys(
                     _DOMAIN_INPUT_FILES + ('IVBEAMS',), ''
@@ -463,6 +525,9 @@ class TestCollectFromZip:
             mocker.patch(f'{_MODULE}.leedbase.getMaxTensorIndex',
                          return_value=0)
             mocker.patch(f'{_MODULE}.iotensors.unpack_tensor_file')
+            if results_dir is not None:
+                domain.collect_input_files(tmp_path / zip_path, results_dir)
+                return
             # pylint: disable-next=protected-access       # OK in tests
             domain._collect_inputs_from_tensor_file(tmp_path / zip_path)
         return _call
@@ -508,6 +573,27 @@ class TestCollectFromZip:
         zip_in_tensors({'Tensors': {'Tensors_005.zip': 'zip'}})
         assert (domain.workdir/'Tensors/Tensors_001.zip').read_text() == 'zip'
         assert domain.keep_tensors
+
+    @parametrize(existing=('Tensors/Tensors_001.zip', 'Deltas/Deltas_001.zip'))
+    def test_existing_results_warn(self, existing, zip_in_tensors, tmp_path,
+                                   caplog):
+        """Check a warning when the results folder has index 1."""
+        results = tmp_path / 'Domain_fake_domain'
+        filesystem_from_dict({existing.split('/')[0]: {
+            existing.split('/')[1]: 'old'
+            }}, results)
+        zip_in_tensors({'Tensors': {'Tensors_005.zip': ''},
+                        'Deltas': {'Deltas_005.zip': 'deltas'}},
+                       results_dir=results)
+        assert f'{results / existing} already exists' in caplog.text
+
+    def test_results_are_source(self, zip_in_tensors, tmp_path, caplog):
+        """Check no warning when the source zip is in the results."""
+        zip_in_tensors({'Tensors': {'Tensors_001.zip': ''},
+                        'Deltas': {'Deltas_001.zip': 'deltas'}},
+                       zip_path='Tensors/Tensors_001.zip',
+                       results_dir=tmp_path)
+        assert 'already exists' not in caplog.text
 
     def test_folder_source_keeps_no_tensors(self, domain, src_dir, mocker):
         """Check that a folder source does not flag Tensors to keep."""

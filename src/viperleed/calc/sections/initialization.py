@@ -418,7 +418,10 @@ def init_domains(rp):
                                        rp.paths.home,
                                        must_use_auto_name)
         domain = DomainParameters(workdir, name)
-        domain.collect_input_files(path)
+        # Results are copied back to a folder of the same name in home
+        results_dir = (rp.paths.home / workdir.name if rp.paths.home
+                       else None)
+        domain.collect_input_files(path, results_dir)
         mod_path = Path(domain.workdir.name)
         mod_value = parameters.modify(rp, 'DOMAIN', f'./{mod_path}',
                                       original=user_given)

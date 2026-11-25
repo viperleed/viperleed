@@ -194,26 +194,37 @@ class TestContinuationDeltas:
         assert {n: second[n] for n in first} == first
 
 
+# Domain sources whose results go to a Domain_<name> folder
 _ZIP_DOMAIN_SOURCE = f'./{_DISPLACED_DOMAIN}/Tensors/Tensors_001.zip'
+_NESTED_DOMAIN_SOURCE = f'./sub/{_DISPLACED_DOMAIN}'
 
 
 @fixture(scope='session', name='zip_chain')
-def fixture_zip_chain(make_section_tempdir, tensorleed_path):
+@parametrize(source=(_ZIP_DOMAIN_SOURCE, _NESTED_DOMAIN_SOURCE),
+             ids=('zip', 'nested_folder'))
+def fixture_zip_chain(source, make_section_tempdir, tensorleed_path):
     """Return the home folder after RUN = 2, then RUN = 1, then RUN = 2.
 
-    The displaced domain is given as a Tensors archive in the first
-    run. The structure of the domain is then changed in its results
-    folder, which is where later runs continue from.
+    The displaced domain is given as a Tensors archive, or as a folder
+    that is not a direct subfolder of home, in the first run. Either
+    way, its results go to a Domain_<name> folder. The structure of
+    the domain is then changed in its results folder, which is where
+    later runs continue from.
     """
     fail_if_tl_version_missing(tensorleed_path, tenserleed.CURRENT_TL_VERSION)
-    home = make_section_tempdir('telluride_stacking', 'zip_chain')
+    is_zip = source == _ZIP_DOMAIN_SOURCE
+    home = make_section_tempdir('telluride_stacking',
+                                'zip_chain' if is_zip else 'nested_chain')
     shutil.copytree(_DOMAINS_DATA, home, dirs_exist_ok=True)
+    if not is_zip:
+        (home / 'sub').mkdir()
+        (home / _DISPLACED_DOMAIN).rename(home / source)
     params = home / 'PARAMETERS'
     text = params.read_text().replace(f'DOMAIN {_DISPLACED_DOMAIN} = ./'
                                       f'{_DISPLACED_DOMAIN}\n',
                                       f'DOMAIN {_DISPLACED_DOMAIN} = '
-                                      f'{_ZIP_DOMAIN_SOURCE}\n')
-    assert _ZIP_DOMAIN_SOURCE in text
+                                      f'{source}\n')
+    assert source in text
     version = tenserleed.CURRENT_TL_VERSION
     params.write_text(f'{text}\nTL_VERSION = {version}\n')
 
@@ -238,7 +249,11 @@ def fixture_zip_chain(make_section_tempdir, tensorleed_path):
 
 
 class TestZipPathDomain:
-    """Tensors go with the Deltas of a domain given as a zip."""
+    """Tensors go with the Deltas of a domain whose results move.
+
+    The domain is given as a zip, or as a folder that is not a direct
+    subfolder of home.
+    """
 
     def test_tensors_in_results_after_first_run(self, zip_chain):
         """Check that the Tensors zip was copied to the results."""
