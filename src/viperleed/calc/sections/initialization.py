@@ -579,13 +579,13 @@ def init_domains(rp):
     sections_that_run_refcalc = {1, 4}
     sections_that_need_refcalc = {2, 3, 5}
 
-    if 1 in rp.RUN:
-        # Users explicitly requested a refcalc for all domains, which
-        # section_loop runs when the segment is reached. Also those
-        # that do not need one must run it like the others, e.g.,
-        # with the energy range of the main BEAMLIST.
-        requested = [d for d in rp.domainParams if not d.refcalc_required]
-        _inherit_from_main(requested, rp, inconsistent_params_by_domain)
+    # Also domains that are consistent with the main PARAMETERS
+    # (e.g., their Tensors cover a wider energy range) must run with
+    # the main values: deltas and search are compared with the main
+    # BEAMLIST, and any later reference calculation (an explicit 1,
+    # or a 4 after a search) uses the main values too.
+    consistent = [d for d in rp.domainParams if not d.refcalc_required]
+    _inherit_from_main(consistent, rp, inconsistent_params_by_domain)
 
     # Check if a refcalc was explicitly requested,
     # or one is required but it is missing

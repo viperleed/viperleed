@@ -425,6 +425,9 @@ class TestInitDomainsBeamOrder:
     def fixture_run_init(self, mocker, tmp_path, monkeypatch):
         """Return a function running init_domains with given IVBEAMS."""
         monkeypatch.chdir(tmp_path)
+        # Main IVBEAMS are 'loaded' below. The file is inherited by
+        # domains with the values of the main PARAMETERS.
+        Path('IVBEAMS').write_text('', encoding='utf-8')
         mocker.patch(f'{_MODULE}.parameters.modify')
         mocker.patch(
             f'{_MODULE}.calc_and_write_beamlist',
@@ -539,14 +542,12 @@ class TestInitDomainsBeamOrder:
 
     def test_different_beam_set_needs_refcalc(self, run_init):
         """Check that domain IVBEAMS with other beams need a refcalc."""
-        Path('IVBEAMS').write_text('', encoding='utf-8')
         rpars = run_init((0, 3, 1, 2), (2, 1, 3))
         assert rpars.domainParams
         assert all(d.refcalc_required for d in rpars.domainParams)
 
     def test_requested_refcalc_inherits_energies(self, run_init):
         """Check that requested refcalcs use the main energy range."""
-        Path('IVBEAMS').write_text('', encoding='utf-8')
         rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=(1,))
         assert rpars.domainParams
         for domain in rpars.domainParams:
@@ -556,20 +557,30 @@ class TestInitDomainsBeamOrder:
     @parametrize(run=((4,), (4, 1, 4)))
     def test_domain_segment_kept(self, run_init, run):
         """Check that a domain segment is not expanded at set-up."""
-        Path('IVBEAMS').write_text('', encoding='utf-8')
         rpars = run_init((0, 3, 1, 2), (2, 1, 3), run=run)
         assert rpars.domainParams
         assert all(d.refcalc_required for d in rpars.domainParams)
         assert rpars.RUN == list(run)
 
-    @parametrize(run=((2, 1), (4, 1), (2, 3, 4, 1)))
-    def test_later_refcalc_inherits_energies(self, run_init, run):
-        """Check that an explicit refcalc anywhere inherits energies."""
-        Path('IVBEAMS').write_text('', encoding='utf-8')
-        rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=run)
+    @parametrize(run=((2,), (2, 3), (4,), (4, 4),
+                      (2, 1), (4, 1), (2, 3, 4, 1)))
+    def test_consistent_domains_take_main_energies(self, run_init,
+                                                   mocker, run):
+        """Check that domains with wider energies inherit main ones.
+
+        This happens whatever RUN holds: the domain energies must
+        match the main BEAMLIST for deltas and search, as well as for
+        reference calculations at a later segment.
+        """
+        mocker.patch(f'{_MODULE}.parameters.modify', wraps=modify)
+        rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=run,
+                         domain_params='THEO_ENERGIES = 50 302 3\n')
         assert rpars.domainParams
         for domain in rpars.domainParams:
             assert domain.rpars.THEO_ENERGIES == rpars.THEO_ENERGIES
+            written = parameters.read(domain.workdir/'PARAMETERS')
+            parameters.interpret(written)
+            assert written.THEO_ENERGIES == rpars.THEO_ENERGIES
 
     _writes = {
         'energies': ('THEO_ENERGIES = 50 302 3\n',  # Wider than main
@@ -591,7 +602,6 @@ class TestInitDomainsBeamOrder:
         would mark it as inconsistent, and it would be written anyway.
         """
         mocker.patch(f'{_MODULE}.parameters.modify', wraps=modify)
-        Path('IVBEAMS').write_text('', encoding='utf-8')
         rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=(1,),
                          domain_params=domain_params,
                          flag_refcalc=flag_refcalc)
@@ -609,7 +619,6 @@ class TestInitDomainsBeamOrder:
         """Check that inherited values are written in a fixed order."""
         modify_mock = mocker.patch(f'{_MODULE}.parameters.modify',
                                    wraps=modify)
-        Path('IVBEAMS').write_text('', encoding='utf-8')
         rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=(1,),
                          domain_params=('THEO_ENERGIES = 50 302 3\n'
                                         'BEAM_INCIDENCE = THETA 2, PHI 0\n'),
