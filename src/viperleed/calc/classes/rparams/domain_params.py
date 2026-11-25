@@ -159,9 +159,7 @@ class DomainParameters:
                             f'{DEFAULT_TENSORS} directory. A new '
                             'reference calculation is required.')
             raise
-        self._copy_deltas(src / DEFAULT_DELTAS
-                          / f'{DEFAULT_DELTAS}_{tensor_index:03d}.zip',
-                          tensor_index)
+        self._copy_deltas(src / DEFAULT_DELTAS, tensor_index, tensor_index)
 
     def _collect_inputs_from_tensor_file(self, src_zip):
         """Fetch input files from a user-given tensor archive."""
@@ -189,26 +187,28 @@ class DomainParameters:
         # Deltas may sit next to the Tensors folder (same index)
         *_, index = src_zip.stem.split('_', maxsplit=1)
         if src_zip.parent.name == DEFAULT_TENSORS and index.isdigit():
-            self._copy_deltas(src_zip.parent.parent / DEFAULT_DELTAS
-                              / f'{DEFAULT_DELTAS}_{int(index):03d}.zip',
-                              tensor_index + 1)
+            self._copy_deltas(src_zip.parent.parent / DEFAULT_DELTAS,
+                              int(index), tensor_index + 1)
 
-    def _copy_deltas(self, delta_zip, tensor_index):
-        """Copy `delta_zip` to Deltas in self.workdir, if it exists.
+    def _copy_deltas(self, src_deltas_dir, src_index, work_index):
+        """Copy a Deltas archive to Deltas in self.workdir, if it exists.
 
         Parameters
         ----------
-        delta_zip : Path
-            The Deltas archive to be copied.
-        tensor_index : int
-            The index of the Tensors in self.workdir that `delta_zip`
+        src_deltas_dir : Path
+            The folder with the Deltas archive to be copied.
+        src_index : int
+            The index of the Deltas archive to be copied.
+        work_index : int
+            The index of the Tensors in self.workdir that the archive
             belongs to. Used to name the copy.
         """
+        delta_zip = src_deltas_dir / f'{DEFAULT_DELTAS}_{src_index:03d}.zip'
         if not delta_zip.is_file():
             _LOGGER.debug(f'No {DEFAULT_DELTAS} found at {delta_zip}')
             return
         target = (self.workdir / DEFAULT_DELTAS
-                  / f'{DEFAULT_DELTAS}_{tensor_index:03d}.zip')
+                  / f'{DEFAULT_DELTAS}_{work_index:03d}.zip')
         try:
             target.parent.mkdir(exist_ok=True)
             shutil.copy2(delta_zip, target)
