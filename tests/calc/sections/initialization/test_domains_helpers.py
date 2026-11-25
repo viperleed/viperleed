@@ -447,7 +447,8 @@ class TestInitDomainsBeamOrder:
         mocker.patch(f'{_MODULE}._make_domain_workdir',
                      side_effect=_make_workdir)
 
-        def _run(main_order, domain_order, run=(2,), domain_params=''):
+        def _run(main_order, domain_order, run=(2,), domain_params='',
+                 flag_refcalc=False):
             def _init_one_domain(domain, rpars):
                 slab = mocker.MagicMock(ab_cell=np.identity(2),
                                         ucell=np.identity(3))
@@ -463,6 +464,7 @@ class TestInitDomainsBeamOrder:
                     domain.rpars = Rparams()
                     domain.rpars.THEO_ENERGIES = mocker.MagicMock()
                     domain.rpars.THEO_ENERGIES.contains.return_value = True
+                domain.refcalc_required = flag_refcalc
                 domain.rpars.AVERAGE_BEAMS = False
                 domain.rpars.LMAX.max = 8
                 domain.rpars.fileLoaded['IVBEAMS'] = True
@@ -547,6 +549,27 @@ class TestInitDomainsBeamOrder:
             written = parameters.read(domain.workdir/'PARAMETERS')
             parameters.interpret(written)
             assert written.THEO_ENERGIES == rpars.THEO_ENERGIES
+
+    def test_requested_refcalc_writes_beam_incidence(self, run_init, mocker):
+        """Check that domain PARAMETERS files get the main angles.
+
+        The domains are flagged before the consistency check (as for
+        missing Tensors). Otherwise, the mismatch would mark
+        BEAM_INCIDENCE as inconsistent, and it would be written anyway.
+        """
+        mocker.patch(f'{_MODULE}.parameters.modify', wraps=modify)
+        Path('IVBEAMS').write_text('', encoding='utf-8')
+        rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=(1,),
+                         domain_params=('THEO_ENERGIES = 50 152 3\n'
+                                        'BEAM_INCIDENCE = THETA 2, PHI 0\n'),
+                         flag_refcalc=True)
+        assert rpars.domainParams
+        for domain in rpars.domainParams:
+            assert domain.refcalc_required
+            written = parameters.read(domain.workdir/'PARAMETERS')
+            parameters.interpret(written)
+            assert written.THETA == rpars.THETA == 0
+            assert written.PHI == rpars.PHI == 0
 
 
 # Parameters whose values must agree when given in both the main and
