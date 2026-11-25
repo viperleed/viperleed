@@ -245,6 +245,67 @@ class TestCollectFromDirectory:
         assert f'Input file {missing} is missing' in caplog.text
 
 
+class TestRootInputsOverTensors:
+    """Tests for domain folders with both root inputs and Tensors."""
+
+    @fixture(name='collect')
+    def fixture_collect(self, domain, src_dir, mocker):
+        """Call _collect_inputs_from_directory with real files."""
+        def _call(root_files, tensor_files):
+            tensor_tree = {'Tensors': {'Tensors_001': tensor_files}}
+            filesystem_from_dict(tensor_tree, domain.workdir)
+            filesystem_from_dict(root_files, src_dir)
+            mocker.patch(f'{_MODULE}.leedbase.getMaxTensorIndex',
+                         return_value=1)
+            mocker.patch(f'{_MODULE}.iotensors.fetch_unpacked_tensor')
+            # pylint: disable-next=protected-access       # OK in tests
+            domain._collect_inputs_from_directory(src_dir)
+        return _call
+
+    @staticmethod
+    def _inputs(origin, files=_DOMAIN_INPUT_FILES + ('IVBEAMS',)):
+        """Return a dict of input files with distinguishable contents."""
+        return {f: f'{origin} {f}' for f in files}
+
+    def read(self, domain, file):
+        """Return the contents of a file in the domain work folder."""
+        return (domain.workdir / file).read_text()
+
+    def test_root_poscar_wins(self, domain, collect, caplog):
+        """Check that a POSCAR in the domain root replaces the Tensors one."""
+        caplog.set_level(logging.INFO)
+        collect(self._inputs('root'), self._inputs('tensors'))
+        assert not domain.refcalc_required
+        assert self.read(domain, 'POSCAR') == 'root POSCAR'
+        assert 'POSCAR' in caplog.text
+        assert 'rather than from Tensors' in caplog.text
+
+    def test_per_file_fallback(self, domain, collect):
+        """Check that files missing in the root come from the Tensors."""
+        collect(self._inputs('root', ('POSCAR',)), self._inputs('tensors'))
+        assert not domain.refcalc_required
+        assert self.read(domain, 'POSCAR') == 'root POSCAR'
+        for file in set(_DOMAIN_INPUT_FILES) - {'POSCAR'}:
+            assert self.read(domain, file) == f'tensors {file}'
+
+    def test_ivbeams_from_tensors(self, domain, collect):
+        """Check that IVBEAMS is always taken from the Tensors."""
+        collect(self._inputs('root'), self._inputs('tensors'))
+        assert self.read(domain, 'IVBEAMS') == 'tensors IVBEAMS'
+
+    def test_no_root_inputs(self, domain, collect):
+        """Check that Tensors inputs are used if the root has none."""
+        collect({}, self._inputs('tensors'))
+        assert not domain.refcalc_required
+        assert self.read(domain, 'POSCAR') == 'tensors POSCAR'
+
+    def test_tensors_incomplete(self, domain, collect):
+        """Check that incomplete Tensors still require a refcalc."""
+        collect(self._inputs('root'), self._inputs('tensors', ('POSCAR',)))
+        assert domain.refcalc_required
+        assert self.read(domain, 'POSCAR') == 'root POSCAR'
+
+
 class TestCollectFromZip:
     """Tests for the _collect_inputs_from_tensor_file method."""
 
@@ -284,6 +345,19 @@ class TestCollectFromZip:
         for mock in mocks.values():
             mock.assert_called()
         assert mocks['copy'].call_count == len(tensor_input_files)
+
+    def test_tensors_copy_kept(self, domain, src_tensor, mocker):
+        """Check that inputs come from the zip, not from its neighbors."""
+        tensor_tree = {'Tensors': {'Tensors_002': {
+            f: f'zip {f}' for f in _DOMAIN_INPUT_FILES + ('IVBEAMS',)
+            }}}
+        filesystem_from_dict(tensor_tree, domain.workdir)
+        filesystem_from_dict({'POSCAR': 'root POSCAR'}, src_tensor.parent)
+        mocker.patch(f'{_MODULE}.leedbase.getMaxTensorIndex', return_value=1)
+        mocker.patch(f'{_MODULE}.iotensors.unpack_tensor_file')
+        # pylint: disable-next=protected-access           # OK in tests
+        domain._collect_inputs_from_tensor_file(src_tensor)
+        assert (domain.workdir/'POSCAR').read_text() == 'zip POSCAR'
 
     def test_inputs_missing(self, collect):
         """Check complaints when no tensors exist."""

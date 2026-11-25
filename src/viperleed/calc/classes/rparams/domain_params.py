@@ -77,6 +77,7 @@ class DomainParameters:
         except (OSError, BadZipFile):
             pass
         else:
+            self._overlay_inputs_from_directory(src)
             return
 
         # No usable tensors in src; fetch inputs from src directly
@@ -99,6 +100,28 @@ class DomainParameters:
                 _LOGGER.error(f'Error copying required file {file} for '
                               f'{self} from origin folder {src}')
                 raise
+
+    def _overlay_inputs_from_directory(self, src):
+        """Prefer input files in the root of `src` over those in Tensors.
+
+        The inputs unpacked from the most recent Tensors are replaced
+        by those found directly in `src`, when present. Files that
+        are missing in `src` keep their copy from the Tensors. IVBEAMS
+        is never replaced: the copy in the Tensors describes the beams
+        for which they were calculated, which is what is compared with
+        the other domains.
+        """
+        from_root = [f for f in _DOMAIN_INPUT_FILES if (src / f).is_file()]
+        for file in from_root:
+            try:
+                shutil.copy2(src / file, self.workdir)
+            except OSError:
+                _LOGGER.error(f'Error copying file {file} for {self} '
+                              f'from origin folder {src}')
+                raise
+        if from_root:
+            _LOGGER.info(f'Using input files from {src} for {self} rather '
+                         f'than from {DEFAULT_TENSORS}: {", ".join(from_root)}')
 
     def _collect_inputs_from_most_recent_tensor(self, src):
         """Fetch the most recent tensor at `src` and copy its input files."""

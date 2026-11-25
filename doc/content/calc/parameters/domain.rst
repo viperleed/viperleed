@@ -40,6 +40,10 @@ instead, the program will first check for existing Tensors files in that
 directory, and check them as described above. If no Tensors files are found,
 or if the Tensors files are incompatible, the target path will be searched
 for the required input files, and a new reference calculation will be executed.
+If the directory contains both Tensors and input files (e.g., a POSCAR) in
+its root, the input files in the root take precedence over their copies in the
+most recent Tensors. Files that are missing from the root are taken from the
+Tensors. The IVBEAMS file is always taken from the Tensors.
 
 The target directories or Tensor archives
 must contain the following input files:
