@@ -536,40 +536,37 @@ class TestInitDomainsBeamOrder:
             assert domain.refcalc_required
             assert domain.rpars.THEO_ENERGIES == rpars.THEO_ENERGIES
 
-    def test_requested_refcalc_writes_energies(self, run_init, mocker):
-        """Check that domain PARAMETERS files get the main energies."""
-        mocker.patch(f'{_MODULE}.parameters.modify', wraps=modify)
-        Path('IVBEAMS').write_text('', encoding='utf-8')
-        # Wider than the main range, so no refcalc is needed
-        rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=(1,),
-                         domain_params='THEO_ENERGIES = 50 302 3\n')
-        assert rpars.domainParams
-        for domain in rpars.domainParams:
-            assert domain.refcalc_required
-            written = parameters.read(domain.workdir/'PARAMETERS')
-            parameters.interpret(written)
-            assert written.THEO_ENERGIES == rpars.THEO_ENERGIES
+    _writes = {
+        'energies': ('THEO_ENERGIES = 50 302 3\n',  # Wider than main
+                     False, ('THEO_ENERGIES',)),
+        'beam_incidence': ('THEO_ENERGIES = 50 152 3\n'
+                           'BEAM_INCIDENCE = THETA 2, PHI 0\n',
+                           True, ('THETA', 'PHI')),
+        }
 
-    def test_requested_refcalc_writes_beam_incidence(self, run_init, mocker):
-        """Check that domain PARAMETERS files get the main angles.
+    @parametrize('domain_params,flag_refcalc,attrs', _writes.values(),
+                 ids=_writes)
+    def test_requested_refcalc_writes_main_values(self, run_init, mocker,
+                                                  domain_params,
+                                                  flag_refcalc, attrs):
+        """Check that domain PARAMETERS files get the main values.
 
         The domains are flagged before the consistency check (as for
-        missing Tensors). Otherwise, the mismatch would mark
-        BEAM_INCIDENCE as inconsistent, and it would be written anyway.
+        missing Tensors) for BEAM_INCIDENCE. Otherwise, the mismatch
+        would mark it as inconsistent, and it would be written anyway.
         """
         mocker.patch(f'{_MODULE}.parameters.modify', wraps=modify)
         Path('IVBEAMS').write_text('', encoding='utf-8')
         rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=(1,),
-                         domain_params=('THEO_ENERGIES = 50 152 3\n'
-                                        'BEAM_INCIDENCE = THETA 2, PHI 0\n'),
-                         flag_refcalc=True)
+                         domain_params=domain_params,
+                         flag_refcalc=flag_refcalc)
         assert rpars.domainParams
         for domain in rpars.domainParams:
             assert domain.refcalc_required
             written = parameters.read(domain.workdir/'PARAMETERS')
             parameters.interpret(written)
-            assert written.THETA == rpars.THETA == 0
-            assert written.PHI == rpars.PHI == 0
+            for attr in attrs:
+                assert getattr(written, attr) == getattr(rpars, attr)
 
     @parametrize(tl_version=('2.0.0', '1.6.0'))
     def test_written_parameters_in_fixed_order(self, tl_version,
@@ -588,7 +585,7 @@ class TestInitDomainsBeamOrder:
         if tl_version == '1.6.0':  # LMAX is the last one
             expect.append('LMAX')
         written = [c.args[1] for c in modify_mock.call_args_list
-                   if c.args[1] in ('THEO_ENERGIES', 'BEAM_INCIDENCE', 'LMAX')]
+                   if c.args[1] in {'THEO_ENERGIES', 'BEAM_INCIDENCE', 'LMAX'}]
         assert written == expect * n_domains
 
 
