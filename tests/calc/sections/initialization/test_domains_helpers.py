@@ -553,6 +553,15 @@ class TestInitDomainsBeamOrder:
             assert domain.refcalc_required
             assert domain.rpars.THEO_ENERGIES == rpars.THEO_ENERGIES
 
+    @parametrize(run=((4,), (4, 1, 4)))
+    def test_domain_segment_kept(self, run_init, run):
+        """Check that a domain segment is not expanded at set-up."""
+        Path('IVBEAMS').write_text('', encoding='utf-8')
+        rpars = run_init((0, 3, 1, 2), (2, 1, 3), run=run)
+        assert rpars.domainParams
+        assert all(d.refcalc_required for d in rpars.domainParams)
+        assert rpars.RUN == list(run)
+
     @parametrize(run=((2, 1), (4, 1), (2, 3, 4, 1)))
     def test_later_refcalc_inherits_energies(self, run_init, run):
         """Check that an explicit refcalc anywhere inherits energies."""

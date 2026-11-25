@@ -271,7 +271,9 @@ def section_loop(rp, sl):
     while rp.RUN:
         try:
             sec = rp.RUN.pop(0)
-            if sec == 1:
+            if sec == 4:
+                sec = _resolve_domain_segment(rp)
+            elif sec == 1:
                 _mark_all_domains_for_refcalc(rp)
             if rp.runHistory and (sectionorder.index(sec)
                                   < sectionorder.index(rp.runHistory[-1])):
@@ -414,6 +416,38 @@ def section_loop(rp, sl):
                f'Total ranges of all displacements:\n{disp_ranges_str}')
     cleanup(rp)
     return 0, state_recorder
+
+
+def _resolve_domain_segment(rpars):
+    """Return the section to run for a domain segment (RUN = 4).
+
+    A domain segment runs reference calculations for the domains
+    that need one at this moment, if any, then delta amplitudes and
+    a search. The sections following the first one are inserted at
+    the beginning of `rpars.RUN`.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The run parameters. Its RUN is modified in place.
+
+    Returns
+    -------
+    section : int
+        The section to run now: 1 if any domain requires a reference
+        calculation, 2 otherwise.
+    """
+    flagged = [d.name for d in rpars.domainParams if d.refcalc_required]
+    if flagged:
+        logger.info('Domain segment: running reference calculations '
+                    f'for domains {", ".join(flagged)}, then delta '
+                    'amplitudes and search.')
+        rpars.RUN[:0] = [2, 3]
+        return 1
+    logger.info('Domain segment: no domain requires a reference '
+                'calculation. Running delta amplitudes and search.')
+    rpars.RUN.insert(0, 3)
+    return 2
 
 
 def _mark_all_domains_for_refcalc(rpars):

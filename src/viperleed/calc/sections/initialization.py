@@ -605,13 +605,7 @@ def init_domains(rp):
                 )
             rp.setHaltingLevel(3)
             return
-
-    while 4 in rp.RUN:
-        if rr:
-            rp.RUN.insert(rp.RUN.index(4), 1)
-        rp.RUN.insert(rp.RUN.index(4), 2)
-        rp.RUN.insert(rp.RUN.index(4), 3)
-        rp.RUN.remove(4)
+    # A domain segment (4) is resolved in section_loop when reached
 
 
 def make_compile_logs_dir(rpars):

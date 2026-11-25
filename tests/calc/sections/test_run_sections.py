@@ -371,3 +371,51 @@ class TestDomainRefcalcFlags:
         exit_code, _ = section_loop(rpars, mocker.MagicMock())
         assert exit_code == 0
         assert refcalcs == expect
+
+    _segment = {  # name: (RUN, flagged, history, refcalcs)
+        'one flagged': ([0, 4], 'A', [0, 1, 2, 3], [['A']]),
+        'none flagged': ([0, 4], '', [0, 2, 3], []),
+        'explicit around': ([0, 1, 4, 1], '',
+                            [0, 1, 2, 3, 1], [['A', 'B'], ['A', 'B']]),
+        'twice': ([0, 4, 4], '', [0, 2, 3, 1, 2, 3], [['A', 'B']]),
+        'twice, one flagged': ([0, 4, 4], 'B', [0, 1, 2, 3, 1, 2, 3],
+                               [['B'], ['A', 'B']]),
+        }
+
+    @parametrize('run,flagged,history,expect', _segment.values(),
+                 ids=_segment)
+    def test_domain_segment(self, run, flagged, history, expect,
+                            rpars, refcalcs, mocker):
+        """Check refcalcs of a domain segment for flagged domains only."""
+        rpars.RUN = run[:]
+        for domain in rpars.domainParams:
+            domain.refcalc_required = domain.name in flagged
+        exit_code, _ = section_loop(rpars, mocker.MagicMock())
+        assert exit_code == 0
+        assert rpars.runHistory == history
+        assert refcalcs == expect
+
+    def test_domain_segment_follow_ups(self, rpars, refcalcs, mocker):
+        """Check the R factors inserted when a domain segment refcalcs."""
+        rpars.fileLoaded['EXPBEAMS'] = True
+        rpars.RUN = [0, 4, 4]
+        exit_code, _ = section_loop(rpars, mocker.MagicMock())
+        assert exit_code == 0
+        assert rpars.runHistory == [0, 2, 3, 31, 12, 1, 11, 2, 3, 31, 12]
+        assert refcalcs == [['A', 'B']]
+
+    _log = {
+        'flagged': ('B', 'reference calculations for domains B, then'),
+        'none': ('', 'no domain requires a reference calculation'),
+        }
+
+    @parametrize('flagged,message', _log.values(), ids=_log)
+    def test_domain_segment_logs(self, flagged, message,
+                                 rpars, refcalcs, caplog, mocker):
+        """Check the info message telling which domains get a refcalc."""
+        rpars.RUN = [0, 4]
+        for domain in rpars.domainParams:
+            domain.refcalc_required = domain.name in flagged
+        caplog.set_level('INFO')
+        section_loop(rpars, mocker.MagicMock())
+        assert message in caplog.text
