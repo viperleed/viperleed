@@ -83,6 +83,9 @@ class DomainParameters:
 
     def _collect_inputs_from_directory(self, src):
         """Fetch input files from a user-given source directory."""
+        if (src / 'IVBEAMS').is_file():
+            _LOGGER.info(f'Ignoring IVBEAMS in {src} for {self}: the '
+                         'beams of the main calculation are used.')
         # Try first to pull the inputs from the most recent tensor file
         try:
             self._collect_inputs_from_most_recent_tensor(src)

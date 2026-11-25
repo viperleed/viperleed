@@ -379,6 +379,34 @@ class TestRootInputsOverTensors:
         assert self.read(domain, 'POSCAR') == 'root POSCAR'
 
 
+class TestRootIvbeamsIgnored:
+    """Tests for the message about an IVBEAMS in the domain root."""
+
+    expect_log = 'Ignoring IVBEAMS'
+
+    @parametrize(with_tensors=(True, False))
+    @parametrize(has_ivbeams=(True, False))
+    def test_info_message(self, has_ivbeams, with_tensors, domain, src_dir,
+                          collect_with_tensors, caplog, mocker):
+        """Check the info about an IVBEAMS in the root of the source."""
+        caplog.set_level(logging.INFO)
+        root = dict.fromkeys(_DOMAIN_INPUT_FILES, '')
+        if has_ivbeams:
+            root['IVBEAMS'] = ''
+        if with_tensors:
+            collect_with_tensors(root)
+        else:
+            filesystem_from_dict(root, src_dir)
+            mocker.patch(f'{_MODULE}.leedbase.getMaxTensorIndex',
+                         return_value=0)
+            # pylint: disable-next=protected-access       # OK in tests
+            domain._collect_inputs_from_directory(src_dir)
+        assert domain.refcalc_required is not with_tensors
+        assert (self.expect_log in caplog.text) is has_ivbeams
+        if has_ivbeams:
+            assert str(src_dir) in caplog.text
+
+
 class TestCollectFromZip:
     """Tests for the _collect_inputs_from_tensor_file method."""
 
