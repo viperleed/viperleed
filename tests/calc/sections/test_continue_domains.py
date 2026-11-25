@@ -267,3 +267,76 @@ class TestZipPathDomain:
         for folder, name in (('Tensors', 'Tensors'), ('Deltas', 'Deltas')):
             found = {f.name for f in (results / folder).glob('*.zip')}
             assert found == {f'{name}_001.zip', f'{name}_002.zip'}
+
+
+_MARKER = 'marker'
+
+
+@fixture(scope='session', name='other_tensors_chain')
+def fixture_other_tensors_chain(make_section_tempdir, tensorleed_path):
+    """Return home after switching a domain to other Tensors and back.
+
+    The displaced domain is given as a folder that is not a direct
+    subfolder of home (RUN = 2), so its Tensors_001 and Deltas_001 go
+    to its Domain_<name> folder. Then it is given as another Tensors
+    archive (RUN = 0), with the same index as the one there, and
+    finally as its Domain_<name> folder again (RUN = 2). The other
+    archive is a copy of the first one with an extra member, so the
+    two can be told apart.
+    """
+    fail_if_tl_version_missing(tensorleed_path, tenserleed.CURRENT_TL_VERSION)
+    home = make_section_tempdir('telluride_stacking', 'other_tensors')
+    shutil.copytree(_DOMAINS_DATA, home, dirs_exist_ok=True)
+    (home / 'sub').mkdir()
+    (home / _DISPLACED_DOMAIN).rename(home / _NESTED_DOMAIN_SOURCE)
+    params = home / 'PARAMETERS'
+    version = tenserleed.CURRENT_TL_VERSION
+    params.write_text(f'{params.read_text()}\nTL_VERSION = {version}\n')
+
+    def _run(run, source):
+        text = re.sub(r'RUN = \S+', f'RUN = {run}', params.read_text())
+        text = re.sub(rf'DOMAIN {_DISPLACED_DOMAIN} = \S+',
+                      f'DOMAIN {_DISPLACED_DOMAIN} = {source}', text)
+        params.write_text(text)
+        with execute_in_dir(home):
+            code = ViPErLEEDCalcCLI()(
+                ['--tensorleed', str(tensorleed_path), '-y']
+                )
+        assert code == 0
+
+    _run(2, _NESTED_DOMAIN_SOURCE)
+    results = home / f'Domain_{_DISPLACED_DOMAIN}'
+    other = home / 'other' / 'Tensors' / 'Tensors_001.zip'
+    other.parent.mkdir(parents=True)
+    shutil.copy2(results / 'Tensors' / 'Tensors_001.zip', other)
+    with ZipFile(other, 'a') as archive:
+        archive.writestr(_MARKER, _MARKER)
+    _run(0, './other/Tensors/Tensors_001.zip')
+    _run(2, f'./{results.name}')
+    return results
+
+
+def _members(archive):
+    """Return the names of the members of a zip `archive`."""
+    with ZipFile(archive, 'r') as zip_file:
+        return set(zip_file.namelist())
+
+
+class TestOtherTensorsKept:
+    """Tensors handed back never replace those in Domain_<name>."""
+
+    def test_first_tensors_unchanged(self, other_tensors_chain):
+        """Check that Tensors_001 is still the one of the first run."""
+        results = other_tensors_chain
+        assert _MARKER not in _members(results / 'Tensors/Tensors_001.zip')
+
+    def test_other_tensors_next_index(self, other_tensors_chain):
+        """Check that the other Tensors are kept as Tensors_002."""
+        results = other_tensors_chain
+        assert _MARKER in _members(results / 'Tensors/Tensors_002.zip')
+
+    def test_new_deltas_computed(self, other_tensors_chain):
+        """Check that the last run computes Deltas for Tensors_002."""
+        results = other_tensors_chain
+        found = {f.name for f in (results / 'Deltas').glob('*.zip')}
+        assert found == {'Deltas_001.zip', 'Deltas_002.zip'}

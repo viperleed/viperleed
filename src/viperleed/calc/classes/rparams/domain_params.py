@@ -81,10 +81,10 @@ class DomainParameters:
         results_dir : Path, optional
             The folder to which the results of this domain are handed
             back. When it differs from a source folder `src`, the
-            Tensors used are handed back too, next to their Deltas.
-            A warning is emitted if Tensors or Deltas in `results_dir`
-            may be overwritten. Default is None, i.e., the results
-            go back to a source folder.
+            Tensors used are handed back too, next to their Deltas,
+            with the next free index in `results_dir`, so that no
+            Tensors there are overwritten. Default is None, i.e.,
+            the results go back to a source folder.
 
             .. versionadded:: 0.15.0
         """
@@ -163,6 +163,8 @@ class DomainParameters:
         tensor_index = leedbase.getMaxTensorIndex(src)
         if not tensor_index:
             raise FileNotFoundError(f'No {DEFAULT_TENSORS} at {src}')
+        keep = self._results_dir not in (None, src.resolve())
+        work_index = self._next_tensor_index() if keep else tensor_index
         # Unpack the most recent tensor at self.workdir
         try:
             iotensors.fetch_unpacked_tensor(tensor_index, base_dir=src,
@@ -170,11 +172,13 @@ class DomainParameters:
         except (OSError, BadZipFile) as exc:
             _LOGGER.warning(f'Error fetching {DEFAULT_TENSORS}: {exc}')
             raise
+        tensor_dir = self.workdir / DEFAULT_TENSORS
+        if work_index != tensor_index:
+            (tensor_dir / f'{DEFAULT_TENSORS}_{tensor_index:03d}').rename(
+                tensor_dir / f'{DEFAULT_TENSORS}_{work_index:03d}'
+                )
+        tensor_dir /= f'{DEFAULT_TENSORS}_{work_index:03d}'
         # Finally, pull the input files there into the domain root
-        tensor_dir = (
-            self.workdir
-            / f'{DEFAULT_TENSORS}/{DEFAULT_TENSORS}_{tensor_index:03d}'
-            )
         try:
             self._collect_inputs_from_tensor_folder(tensor_dir)
         except FileNotFoundError as exc:
@@ -183,21 +187,18 @@ class DomainParameters:
                             f'{DEFAULT_TENSORS} directory. A new '
                             'reference calculation is required.')
             raise
-        src_deltas_dir = src / DEFAULT_DELTAS
-        if self._results_dir not in (None, src.resolve()):
+        if keep:
             src_zip = (src / DEFAULT_TENSORS
                        / _archive_name(DEFAULT_TENSORS, tensor_index))
-            src_deltas = src_deltas_dir / _archive_name(DEFAULT_DELTAS,
-                                                        tensor_index)
-            self._keep_tensors(tensor_dir, tensor_index, src_zip, src_deltas)
-        self._copy_deltas(src_deltas_dir, tensor_index, tensor_index)
+            self._keep_tensors(tensor_dir, src_zip)
+        self._copy_deltas(src / DEFAULT_DELTAS, tensor_index, work_index)
 
     def _collect_inputs_from_tensor_file(self, src_zip):
         """Fetch input files from a user-given tensor archive."""
-        tensor_index = leedbase.getMaxTensorIndex(self.workdir)
+        work_index = self._next_tensor_index()
         tensor_dir = (
             self.workdir
-            / f'{DEFAULT_TENSORS}/{DEFAULT_TENSORS}_{tensor_index + 1:03d}'
+            / f'{DEFAULT_TENSORS}/{DEFAULT_TENSORS}_{work_index:03d}'
             )
         try:
             iotensors.unpack_tensor_file(src_zip, tensor_dir)
@@ -218,57 +219,42 @@ class DomainParameters:
         src_index = (int(match.group(1))
                      if src_zip.parent.name == DEFAULT_TENSORS and match
                      else None)
-        src_deltas = (src_deltas_dir / _archive_name(DEFAULT_DELTAS, src_index)
-                      if src_index is not None else None)
         # Keep the archive too, so that Tensors and Deltas stay together
-        self._keep_tensors(tensor_dir, tensor_index + 1, src_zip, src_deltas)
+        self._keep_tensors(tensor_dir, src_zip)
         if src_index is not None:
-            self._copy_deltas(src_deltas_dir, src_index, tensor_index + 1)
+            self._copy_deltas(src_deltas_dir, src_index, work_index)
 
-    def _keep_tensors(self, tensor_dir, work_index, src_zip, src_deltas):
+    def _keep_tensors(self, tensor_dir, src_zip):
         """Hand back the Tensors in `tensor_dir` with the results.
 
         Parameters
         ----------
         tensor_dir : Path
             The unpacked Tensors folder in self.workdir.
-        work_index : int
-            The index of `tensor_dir`.
         src_zip : Path
             The source Tensors archive. If it does not exist,
             an archive is made from `tensor_dir`.
-        src_deltas : Path or None
-            The source Deltas archive that belongs to `src_zip`.
         """
-        sources = {f.resolve() for f in (src_zip, src_deltas) if f}
-        self._warn_if_results_exist(work_index, sources)
         if src_zip.is_file():
             shutil.copy2(src_zip, tensor_dir.with_suffix('.zip'))
         else:  # Only the unpacked folder exists
             shutil.make_archive(str(tensor_dir), 'zip', root_dir=tensor_dir)
         self.keep_tensors = True
+        if self._results_dir is not None:
+            kept = self._results_dir / DEFAULT_TENSORS / tensor_dir.name
+            _LOGGER.info(f'{DEFAULT_TENSORS} of {self} will be kept as '
+                         f'{kept}.zip')
 
-    def _warn_if_results_exist(self, index, sources):
-        """Warn if Tensors or Deltas `index` exist in the results folder.
+    def _next_tensor_index(self):
+        """Return the next free Tensors index for self.workdir.
 
-        Parameters
-        ----------
-        index : int
-            The index of the Tensors and Deltas in self.workdir,
-            which they keep in the results folder.
-        sources : set of Path
-            Resolved paths of the archives that are copied to the
-            work folder. They are not reported.
+        As for a reference calculation, this is one above the highest
+        index already present. The results folder is also considered,
+        so that the Tensors handed back there never replace older
+        ones, which may have Deltas next to them.
         """
-        if self._results_dir is None:
-            return
-        for folder in (DEFAULT_TENSORS, DEFAULT_DELTAS):
-            existing = self._results_dir / folder / _archive_name(folder,
-                                                                  index)
-            if existing.is_file() and existing.resolve() not in sources:
-                _LOGGER.warning(f'{existing} already exists. It may be '
-                                f'overwritten with the results for {self}. '
-                                'Move it elsewhere to keep it.')
+        folders = (self.workdir, self._results_dir)
+        return max(leedbase.getMaxTensorIndex(f) for f in folders if f) + 1
 
     def _copy_deltas(self, src_deltas_dir, src_index, work_index):
         """Copy a Deltas archive to self.workdir/Deltas, if it exists.

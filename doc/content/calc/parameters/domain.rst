@@ -52,10 +52,10 @@ When the right-hand side is a Tensors.zip file, or a directory that is not a
 direct subfolder of the one in which |calc| was started, the results of the
 domain are stored in a ``Domain_<name>`` directory (as also happens when two
 domains share the same path). The Tensors.zip file used is then copied to
-its Tensors folder, next to the Deltas. Later calculations can then continue
-from that directory. If ``Domain_<name>`` already contains Tensors or Deltas
-files with the same number, they may be overwritten, and a warning is
-emitted.
+its Tensors folder, next to the Deltas, with the next free number there
+(e.g., as Tensors_003.zip if ``Domain_<name>`` already contains
+Tensors_002.zip), so that no earlier Tensors and Deltas are overwritten.
+Later calculations can then continue from that directory.
 
 The target directories or Tensor archives
 must contain the following input files:
@@ -95,5 +95,5 @@ will be generated automatically.
     their copies in the most recent Tensors of that directory. Earlier,
     the input files in the Tensors were used. The Deltas file of the
     Tensors used is taken as well, and the Tensors used are copied to
-    the Tensors folder of ``Domain_<name>`` when the results of the domain
-    are stored there.
+    the Tensors folder of ``Domain_<name>``, with the next free number,
+    when the results of the domain are stored there.
