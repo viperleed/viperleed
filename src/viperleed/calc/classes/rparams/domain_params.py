@@ -18,6 +18,7 @@ from pathlib import Path
 import shutil
 from zipfile import BadZipFile
 
+from viperleed.calc.constants import DEFAULT_DELTAS
 from viperleed.calc.constants import DEFAULT_TENSORS
 from viperleed.calc.constants import SKIP_IN_DOMAIN_MAIN
 from viperleed.calc.files import iotensors
@@ -148,6 +149,9 @@ class DomainParameters:
                             f'{DEFAULT_TENSORS} directory. A new '
                             'reference calculation is required.')
             raise
+        self._copy_deltas(src / DEFAULT_DELTAS
+                          / f'{DEFAULT_DELTAS}_{tensor_index:03d}.zip',
+                          tensor_index)
 
     def _collect_inputs_from_tensor_file(self, src_zip):
         """Fetch input files from a user-given tensor archive."""
@@ -169,6 +173,35 @@ class DomainParameters:
             _LOGGER.error(f'Required file {file} for {self} not found '
                           f'in {DEFAULT_TENSORS} directory {tensor_dir}')
             raise
+        # Deltas may sit next to the Tensors folder (same index)
+        *_, index = src_zip.stem.split('_', maxsplit=1)
+        if src_zip.parent.name == DEFAULT_TENSORS and index.isdigit():
+            self._copy_deltas(src_zip.parent.parent / DEFAULT_DELTAS
+                              / f'{DEFAULT_DELTAS}_{int(index):03d}.zip',
+                              tensor_index + 1)
+
+    def _copy_deltas(self, delta_zip, tensor_index):
+        """Copy `delta_zip` to Deltas in self.workdir, if it exists.
+
+        Parameters
+        ----------
+        delta_zip : Path
+            The Deltas archive to be copied.
+        tensor_index : int
+            The index of the Tensors in self.workdir that `delta_zip`
+            belongs to. Used to name the copy.
+        """
+        if not delta_zip.is_file():
+            _LOGGER.debug(f'No {DEFAULT_DELTAS} found at {delta_zip}')
+            return
+        target = (self.workdir / DEFAULT_DELTAS
+                  / f'{DEFAULT_DELTAS}_{tensor_index:03d}.zip')
+        try:
+            target.parent.mkdir(exist_ok=True)
+            shutil.copy2(delta_zip, target)
+        except OSError as exc:
+            _LOGGER.warning(f'Failed to copy {delta_zip} for {self}: {exc}. '
+                            f'{DEFAULT_DELTAS} will be recalculated.')
 
     def _collect_inputs_from_tensor_folder(self, tensor_dir):
         """Fetch input files from an unpacked `tensor_dir`."""

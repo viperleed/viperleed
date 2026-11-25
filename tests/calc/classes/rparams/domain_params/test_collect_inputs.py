@@ -14,6 +14,7 @@ __license__ = 'GPLv3+'
 import errno
 import logging
 from pathlib import Path
+import shutil
 from zipfile import BadZipFile
 
 import pytest
@@ -245,6 +246,51 @@ class TestCollectFromDirectory:
         assert f'Input file {missing} is missing' in caplog.text
 
 
+class TestDeltasFromFolder:
+    """Tests for copying Deltas along with the latest Tensors."""
+
+    @fixture(name='collect')
+    def fixture_collect(self, domain, src_dir, mocker):
+        """Call _collect_inputs_from_directory with real files."""
+        def _call(src_tree):
+            tensors = {f: '' for f in _DOMAIN_INPUT_FILES + ('IVBEAMS',)}
+            filesystem_from_dict({'Tensors': {'Tensors_003': tensors}},
+                                 domain.workdir)
+            filesystem_from_dict(src_tree, src_dir)
+            mocker.patch(f'{_MODULE}.leedbase.getMaxTensorIndex',
+                         return_value=3)
+            mocker.patch(f'{_MODULE}.iotensors.fetch_unpacked_tensor')
+            # pylint: disable-next=protected-access       # OK in tests
+            domain._collect_inputs_from_directory(src_dir)
+        return _call
+
+    def test_deltas_copied(self, domain, collect):
+        """Check that Deltas of the same index land in the work folder."""
+        collect({'Deltas': {'Deltas_003.zip': 'right',
+                            'Deltas_002.zip': 'wrong'}})
+        assert filesystem_to_dict(domain.workdir / 'Deltas') == {
+            'Deltas_003.zip': 'right'
+            }
+
+    def test_no_deltas(self, domain, collect):
+        """Check that missing Deltas are no error."""
+        collect({})
+        assert not (domain.workdir / 'Deltas').exists()
+        assert not domain.refcalc_required
+
+    def test_copy_fails(self, domain, collect, mocker, caplog):
+        """Check that failing to copy Deltas only emits a warning."""
+        real_copy = shutil.copy2
+        def _copy(src, dest):
+            if Path(src).suffix == '.zip':
+                raise OSError
+            return real_copy(src, dest)
+        mocker.patch('shutil.copy2', side_effect=_copy)
+        collect({'Deltas': {'Deltas_003.zip': ''}})
+        assert not domain.refcalc_required
+        assert 'will be recalculated' in caplog.text
+
+
 class TestRootInputsOverTensors:
     """Tests for domain folders with both root inputs and Tensors."""
 
@@ -345,6 +391,37 @@ class TestCollectFromZip:
         for mock in mocks.values():
             mock.assert_called()
         assert mocks['copy'].call_count == len(tensor_input_files)
+
+    @fixture(name='zip_in_tensors')
+    def fixture_zip_in_tensors(self, tmp_path, domain, mocker):
+        """Return a function that unpacks Tensors/Tensors_005.zip."""
+        def _call(src_tree):
+            filesystem_from_dict(src_tree, tmp_path)
+            tensor_tree = {'Tensors': {'Tensors_001': {
+                f: '' for f in _DOMAIN_INPUT_FILES + ('IVBEAMS',)
+                }}}
+            filesystem_from_dict(tensor_tree, domain.workdir)
+            mocker.patch(f'{_MODULE}.leedbase.getMaxTensorIndex',
+                         return_value=0)
+            mocker.patch(f'{_MODULE}.iotensors.unpack_tensor_file')
+            # pylint: disable-next=protected-access       # OK in tests
+            domain._collect_inputs_from_tensor_file(
+                tmp_path / 'Tensors/Tensors_005.zip'
+                )
+        return _call
+
+    def test_deltas_next_to_tensors(self, domain, zip_in_tensors):
+        """Check that Deltas next to the zip are renamed to the new index."""
+        zip_in_tensors({'Tensors': {'Tensors_005.zip': ''},
+                        'Deltas': {'Deltas_005.zip': 'deltas'}})
+        assert filesystem_to_dict(domain.workdir / 'Deltas') == {
+            'Deltas_001.zip': 'deltas'
+            }
+
+    def test_no_deltas_next_to_tensors(self, domain, zip_in_tensors):
+        """Check that missing Deltas next to the zip are no error."""
+        zip_in_tensors({'Tensors': {'Tensors_005.zip': ''}})
+        assert not (domain.workdir / 'Deltas').exists()
 
     def test_tensors_copy_kept(self, domain, src_tensor, mocker):
         """Check that inputs come from the zip, not from its neighbors."""
