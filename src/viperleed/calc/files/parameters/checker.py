@@ -16,6 +16,7 @@ import operator
 
 from viperleed.calc.lib.base import available_cpu_count   # For N_CORES
 from viperleed.calc.lib.string_utils import parent_name
+from viperleed.calc.sections.calc_section import CalcSection as Section
 
 from .errors import ParameterConflictError
 
@@ -54,7 +55,8 @@ class ParametersChecker:
 
     def _check_domain_segment_has_domains(self):
         """Make sure a domain segment in RUN comes with DOMAIN."""
-        if 4 in self._rpars.RUN and not self._rpars.DOMAINS:
+        has_domain_segment = Section.DOMAINS.value in self._rpars.RUN
+        if has_domain_segment and not self._rpars.DOMAINS:
             message = ('RUN contains a domain search (4), but no DOMAIN '
                        'is given. Use RUN = 2 3 for a search of a single '
                        'structure, or define the domains with DOMAIN')

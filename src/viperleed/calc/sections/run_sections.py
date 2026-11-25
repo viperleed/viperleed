@@ -39,6 +39,7 @@ from viperleed.calc.sections import refcalc
 from viperleed.calc.sections import rfactor
 from viperleed.calc.sections import search
 from viperleed.calc.sections import superpos
+from viperleed.calc.sections.calc_section import CalcSection as Section
 from viperleed.calc.sections.cleanup import cleanup, move_oldruns
 
 
@@ -237,8 +238,7 @@ def run_section(index, sl, rp):
         # ensure that a possible reference calculation segment after
         # this search will actually execute. This may happen because
         # of explicit user input or because of MAX_TL_DISPLACEMENT.
-        for domain in rp.domainParams:
-            domain.refcalc_required = True
+        _mark_all_domains_for_refcalc(rp)
 
 
 def section_loop(rp, sl):
@@ -272,9 +272,9 @@ def section_loop(rp, sl):
     while rp.RUN:
         try:
             sec = rp.RUN.pop(0)
-            if sec == 4:
+            if sec == Section.DOMAINS.value:
                 sec = _resolve_domain_segment(rp)
-            elif sec == 1 and not refcalc_inserted:
+            elif sec == Section.REFCALC.value and not refcalc_inserted:
                 # A refcalc in the user's RUN is for all domains. The
                 # one inserted is for those flagged, as a 4 would be.
                 _mark_all_domains_for_refcalc(rp)
@@ -458,8 +458,9 @@ def _resolve_domain_segment(rpars):
 def _mark_all_domains_for_refcalc(rpars):
     """Flag all domains (if any) of `rpars` as needing a refcalc.
 
-    An explicit reference-calculation segment in RUN runs for all
-    domains, as it does in a single-domain calculation.
+    This happens after a search, and before an explicit reference
+    calculation segment in RUN: it runs for all domains, as it does
+    in a single-domain calculation.
     """
     for domain in rpars.domainParams:
         domain.refcalc_required = True

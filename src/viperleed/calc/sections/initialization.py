@@ -587,8 +587,9 @@ def init_domains(rp):
     consistent = [d for d in rp.domainParams if not d.refcalc_required]
     _inherit_from_main(consistent, rp, inconsistent_params_by_domain)
 
-    # Check if a refcalc was explicitly requested,
-    # or one is required but it is missing
+    # Check if a refcalc was explicitly requested, or one is required
+    # but it is missing. A domain segment (4) is resolved later, when
+    # section_loop reaches it.
     for section in rp.RUN:
         if section == 1:
             for domain in rp.domainParams:
@@ -605,7 +606,6 @@ def init_domains(rp):
                 )
             rp.setHaltingLevel(3)
             return
-    # A domain segment (4) is resolved in section_loop when reached
 
 
 def make_compile_logs_dir(rpars):
