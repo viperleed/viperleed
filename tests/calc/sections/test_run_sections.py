@@ -404,6 +404,27 @@ class TestDomainRefcalcFlags:
         assert rpars.runHistory == [0, 2, 3, 31, 12, 1, 11, 2, 3, 31, 12]
         assert refcalcs == [['A', 'B']]
 
+    def test_inserted_refcalc_flagged_only(self, rpars, refcalcs, mocker):
+        """Check that a refcalc for MAX_TL_DISPLACEMENT is not for all.
+
+        Only the domains flagged by the search (all of them, at the
+        moment) need a reference calculation before the next block.
+        """
+        def _exceeds_with_one_flagged(rpars, _slab):
+            rpars.domainParams[1].refcalc_required = False
+            return True
+
+        mocker.patch(f'{_MODULE}._check_exceeds_tl_limit',
+                     side_effect=_exceeds_with_one_flagged)
+        rpars.fileLoaded['EXPBEAMS'] = True
+        rpars.disp_blocks = [('lines', 'block 1'), ('lines', 'block 2')]
+        rpars.MAX_TL_DISPLACEMENT.action = MaxTLAction.REFCALC
+        rpars.RUN = [0, 2, 3]
+        exit_code, _ = section_loop(rpars, mocker.MagicMock())
+        assert exit_code == 0
+        assert rpars.runHistory == [0, 2, 3, 31, 12, 1, 11, 2, 3, 31, 12]
+        assert refcalcs == [['A']]
+
     _log = {
         'flagged': ('B', 'reference calculations for domains B, then'),
         'none': ('', 'no domain requires a reference calculation'),

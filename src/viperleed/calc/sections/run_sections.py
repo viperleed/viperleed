@@ -268,13 +268,17 @@ def section_loop(rp, sl):
     sectionorder = [0, 1, 6, 11, 2, 3, 31, 12, 4, 5]
     search_loop_R = {}   # dict of R for each loop
     initHalt = False
+    refcalc_inserted = False  # For MAX_TL_DISPLACEMENT
     while rp.RUN:
         try:
             sec = rp.RUN.pop(0)
             if sec == 4:
                 sec = _resolve_domain_segment(rp)
-            elif sec == 1:
+            elif sec == 1 and not refcalc_inserted:
+                # A refcalc in the user's RUN is for all domains. The
+                # one inserted is for those flagged, as a 4 would be.
                 _mark_all_domains_for_refcalc(rp)
+            refcalc_inserted = False
             if rp.runHistory and (sectionorder.index(sec)
                                   < sectionorder.index(rp.runHistory[-1])):
                 logger.info("\nExecution repeats. Moving old output to "
@@ -370,6 +374,7 @@ def section_loop(rp, sl):
                             )
                         search_loop_R.clear()  # Ignore previous Rs
                         rp.RUN = [1, 2, 3] + rp.RUN
+                        refcalc_inserted = True
                     else:
                         if rp.RUN[:2] != [2, 3]:
                             rp.RUN = [2, 3] + rp.RUN
