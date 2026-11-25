@@ -1200,6 +1200,8 @@ class TestRun(_TestInterpretBase):
         'single': ('1', [0, 1]),
         'multiple': ('1 2 3', [0, 1, 2, 3]),
         'range': ('1-3', [0, 1, 2, 3]),
+        'domains': ('4', [0, 4]),
+        'domains after refcalc': ('1 4', [0, 1, 4]),
         }
     invalid = {'section': ('invalid', err.ParameterValueError),
                'empty': ('', err.ParameterHasNoValueError),
@@ -1215,6 +1217,16 @@ class TestRun(_TestInterpretBase):
     def test_interpret_invalid(self, val, exc, interpreter):
         """Ensure invalid RUN raises exceptions."""
         self.check_raises(interpreter, val, exc)
+
+    _domain_log = {'domains': ('4', True), 'domains, range': ('1-4', True),
+                   'no domains': ('1-3', False)}
+
+    @parametrize('val,logged', _domain_log.values(), ids=_domain_log)
+    def test_domain_segment_logged(self, val, logged, interpreter, caplog):
+        """Check the info message when RUN has a domain segment (#145)."""
+        caplog.set_level(logging.INFO)
+        self.interpret(interpreter, val)
+        assert ('Found domain search.' in caplog.text) == logged
 
 
 class TestSearchBeams(_TestInterpretBase):
