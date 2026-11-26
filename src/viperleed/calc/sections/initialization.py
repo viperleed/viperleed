@@ -31,6 +31,7 @@ from viperleed.calc.classes.slab import VacuumError
 from viperleed.calc.classes.slab import WrongVacuumPositionError
 from viperleed.calc.constants import DEFAULT_DOMAIN_FOLDER_PREFIX
 from viperleed.calc.constants import DEFAULT_SUPP
+from viperleed.calc.constants import DEFAULT_TENSORS
 from viperleed.calc.files import beams as iobeams
 from viperleed.calc.files import parameters
 from viperleed.calc.files import experiment_symmetry
@@ -713,24 +714,41 @@ def _check_domain_consistent(domain, main_rpars):
         - IVBEAMS file: present and identical
     Note that identical IVBEAMS does not guarantee an identical
     BEAMLIST, which may still cause issues down the line.
+
+    .. versionchanged:: 0.15.0
+        THEO_ENERGIES, BEAM_INCIDENCE and LMAX are those of the
+        PARAMETERS in the Tensors of `domain` (domain.tensors_dir),
+        i.e., those the Tensors were calculated with, rather than
+        those in domain.rpars. If that file cannot be read, a new
+        reference calculation is required.
     """
     inconsistent_params = []
     if domain.refcalc_required:  # No/incomplete tensors or supercell
         return inconsistent_params
     cmessage = f'Reference calculation required for {domain}: '
+    tensors_rpars = _read_tensors_parameters(domain)
+    if tensors_rpars is None:
+        domain.refcalc_required = True
+        return inconsistent_params
     # check energies
-    if not domain.rpars.THEO_ENERGIES.contains(main_rpars.THEO_ENERGIES):
+    if not tensors_rpars.THEO_ENERGIES.contains(main_rpars.THEO_ENERGIES):
         logger.info(f'{cmessage}Energy range is mismatched.')
         domain.refcalc_required = True
         inconsistent_params.append('THEO_ENERGIES')
     # check LMAX - should be obsolete since TensErLEED version 1.6
+    # The LMAX of the Tensors is derived from their PHASESHIFTS when
+    # not given: use the value derived for the domain in that case
+    tensors_lmax = (tensors_rpars.LMAX.max
+                    # pylint: disable-next=magic-value-comparison
+                    if 'LMAX' in tensors_rpars.readParams
+                    else domain.rpars.LMAX.max)
     if (main_rpars.TL_VERSION <= Version('1.6.0')
-            and main_rpars.LMAX.max != domain.rpars.LMAX.max):
+            and main_rpars.LMAX.max != tensors_lmax):
         logger.info(f'{cmessage}LMAX is mismatched.')
         domain.refcalc_required = True
         inconsistent_params.append('LMAX')
     # check beam incidence
-    beam_incidence_domain = (domain.rpars.THETA, domain.rpars.PHI)
+    beam_incidence_domain = (tensors_rpars.THETA, tensors_rpars.PHI)
     beam_incidence_main = (main_rpars.THETA, main_rpars.PHI)
     if beam_incidence_domain != beam_incidence_main:
         logger.info(f'{cmessage}BEAM_INCIDENCE is mismatched.')
@@ -752,6 +770,62 @@ def _check_domain_consistent(domain, main_rpars):
         logger.info(f'{cmessage}IVBEAMS file mismatched with supercell.')
         domain.refcalc_required = True
     return inconsistent_params
+
+
+def _read_tensors_parameters(domain):
+    """Return the PARAMETERS that the Tensors of `domain` were made with.
+
+    Only the parameters compared in _check_domain_consistent are
+    interpreted: THEO_ENERGIES, BEAM_INCIDENCE and LMAX.
+
+    Parameters
+    ----------
+    domain : DomainParameters
+        The domain whose Tensors' PARAMETERS should be read from
+        domain.tensors_dir.
+
+    Returns
+    -------
+    tensors_rpars : Rparams or None
+        The PARAMETERS read from the Tensors. None if there is no
+        such file or it cannot be read, in which case a warning
+        is logged.
+    """
+    tensors_dir = domain.tensors_dir
+    if tensors_dir is None:
+        logger.warning(f'Found no {DEFAULT_TENSORS} folder for {domain}. '
+                       'A new reference calculation is required.')
+        return None
+    params_file = tensors_dir / 'PARAMETERS'
+    try:
+        return _read_parameters_checked_for_domain(params_file)
+    except (OSError, parameters.errors.ParameterError) as exc:
+        logger.warning(f'Could not read {params_file} for {domain} '
+                       f'({type(exc).__name__}: {exc}). A new reference '
+                       'calculation is required.')
+    return None
+
+
+def _read_parameters_checked_for_domain(params_file):
+    """Return an Rparams with the domain-consistency values in `params_file`.
+
+    Only THEO_ENERGIES, BEAM_INCIDENCE and LMAX are interpreted.
+    Other parameters are ignored, so that they need no slab.
+
+    Raises
+    ------
+    OSError
+        If `params_file` cannot be read.
+    ParameterError
+        If one of the parameters is not recognized, or one of the
+        parameters interpreted has an invalid value.
+    """
+    rpars = parameters.read(params_file)
+    checked = {'THEO_ENERGIES', 'BEAM_INCIDENCE', 'LMAX'}
+    for param in set(rpars.readParams) - checked:
+        del rpars.readParams[param]
+    parameters.interpret(rpars, silent=True)
+    return rpars
 
 
 def _check_run_wide_params_consistent(domain, main_rpars):
@@ -988,11 +1062,10 @@ def _read_inputs_for_domain(domain, main_rpars):
     Exception
         If reading VIBROCC or an existing IVBEAMS fails.
     """
-    # NB: if we are running from stored Tensors, then
-    # this PARAMETERS will be a copy of the one stored
-    # in the Tensors, not the one the user may have given
-    # in the current Domain directory (it is overwritten
-    # when fetching files in init_domains).
+    # NB: this PARAMETERS is the one in the domain source folder,
+    # if there is one, else the copy stored in the Tensors (see
+    # DomainParameters.collect_input_files). The consistency check
+    # reads the copy in the Tensors (domain.tensors_dir) instead.
     domain.rpars = rpars = parameters.read()
 
     # Inherit some values from the main PARAMETERS:

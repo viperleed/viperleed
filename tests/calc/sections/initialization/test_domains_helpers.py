@@ -37,30 +37,48 @@ _MODULE = 'viperleed.calc.sections.initialization'
 class TestCheckDomainConsistent:
     """Tests for the _check_domain_consistent domain helper function."""
 
+    main_params = 'THEO_ENERGIES = 50 152 3\n'
+
     @fixture(name='rpars')
     def fixture_mock_rpars(self, mocker):
         """Create a mock Rparams-like object."""
         return mocker.MagicMock(
             LMAX=mocker.MagicMock(max=5),
-            THEO_ENERGIES=mocker.MagicMock(),
-            THETA=1.0,
-            PHI=2.0,
+            THEO_ENERGIES=TheoEnergies(50, 152, 3),
+            THETA=0.0,
+            PHI=0.0,
             TL_VERSION=Version('1.6.0'),
             ivbeams=[],
             fileLoaded={'IVBEAMS': True}
             )
 
     @fixture(name='domain')
-    def fixture_mock_domain(self, mocker, rpars):
-        """Create a mock DomainParameters-like object."""
-        return mocker.MagicMock(
+    def fixture_mock_domain(self, mocker, rpars, tmp_path):
+        """Create a mock DomainParameters-like object.
+
+        Its rpars (read from the domain root) agree with the main
+        ones, and so does the PARAMETERS file in its Tensors folder.
+        Tests change the latter with write_tensors_params.
+        """
+        tensors_dir = tmp_path / 'Tensors' / 'Tensors_001'
+        tensors_dir.mkdir(parents=True)
+        domain = mocker.MagicMock(
             rpars=deepcopy(rpars),
             refcalc_required=False,
+            tensors_dir=tensors_dir,
             )
+        domain.__str__.return_value = 'domain fake'
+        self.write_tensors_params(domain, self.main_params)
+        return domain
+
+    @staticmethod
+    def write_tensors_params(domain, contents):
+        """Write a PARAMETERS file with `contents` in the domain Tensors."""
+        (domain.tensors_dir / 'PARAMETERS').write_text(contents,
+                                                       encoding='utf-8')
 
     def test_all_consistent(self, domain, rpars, mocker, caplog):
         """Check expected behavior if everything is consistent."""
-        domain.rpars.THEO_ENERGIES.contains.return_value = True
         dom_beam, main_beam = mocker.MagicMock(), mocker.MagicMock()
         dom_beam.isEqual.return_value = True
         domain.rpars.ivbeams = [dom_beam]
@@ -73,9 +91,9 @@ class TestCheckDomainConsistent:
 
     def test_inconsistent_beam_incidence(self, domain, rpars, caplog):
         """Check expected behavior when BEAM_INCIDENCE is mismatched."""
-        domain.rpars.THEO_ENERGIES.contains.return_value = True
         rpars.TL_VERSION = Version('2.0.0')
-        domain.rpars.THETA = 99
+        self.write_tensors_params(domain, self.main_params
+                                  + 'BEAM_INCIDENCE = THETA 2, PHI 0\n')
         with caplog.at_level('INFO'):
             result = _check_domain_consistent(domain, rpars)
         assert result == ['BEAM_INCIDENCE']
@@ -85,9 +103,8 @@ class TestCheckDomainConsistent:
 
     def test_inconsistent_lmax(self, domain, rpars, caplog):
         """Check expected behavior with mismatched LMAX for early versions."""
-        domain.rpars.THEO_ENERGIES.contains.return_value = True
         rpars.TL_VERSION = Version('1.6.0')
-        domain.rpars.LMAX.max = 7
+        self.write_tensors_params(domain, self.main_params + 'LMAX = 7\n')
         with caplog.at_level('INFO'):
             result = _check_domain_consistent(domain, rpars)
         assert result == ['LMAX']
@@ -95,9 +112,27 @@ class TestCheckDomainConsistent:
         expect_log = 'LMAX is mismatched'
         assert expect_log in caplog.text
 
+    def test_lmax_not_in_tensors(self, domain, rpars, caplog):
+        """Check that the domain LMAX is used if Tensors do not give one."""
+        rpars.TL_VERSION = Version('1.6.0')
+        domain.rpars.LMAX.max = 7
+        with caplog.at_level('INFO'):
+            result = _check_domain_consistent(domain, rpars)
+        assert result == ['LMAX']
+        assert domain.refcalc_required
+
+    @parametrize(tl_version=('1.6.0', '2.0.0'))
+    def test_lmax_newer_tensorleed(self, tl_version, domain, rpars):
+        """Check that a different LMAX is fine only for newer TensErLEED."""
+        rpars.TL_VERSION = Version(tl_version)
+        self.write_tensors_params(domain, self.main_params + 'LMAX = 7\n')
+        result = _check_domain_consistent(domain, rpars)
+        assert domain.refcalc_required == (tl_version == '1.6.0')
+        assert result == (['LMAX'] if domain.refcalc_required else [])
+
     def test_inconsistent_theo_energies(self, domain, rpars, caplog):
         """Check expected behavior when THEO_ENERGIES is mismatched."""
-        domain.rpars.THEO_ENERGIES.contains.return_value = False
+        self.write_tensors_params(domain, 'THEO_ENERGIES = 50 101 3\n')
         with caplog.at_level('INFO'):
             result = _check_domain_consistent(domain, rpars)
         assert result == ['THEO_ENERGIES']
@@ -105,9 +140,60 @@ class TestCheckDomainConsistent:
         expect_log = 'Energy range is mismatched'
         assert expect_log in caplog.text
 
+    def test_wider_tensors_energies(self, domain, rpars):
+        """Check that Tensors with a wider energy range need no refcalc."""
+        self.write_tensors_params(domain, 'THEO_ENERGIES = 50 302 3\n')
+        result = _check_domain_consistent(domain, rpars)
+        assert not result
+        assert not domain.refcalc_required
+
+    def test_tensors_win_over_root(self, domain, rpars):
+        """Check that Tensors matching main values need no refcalc.
+
+        The domain-root PARAMETERS (i.e., domain.rpars) differ from
+        the main ones in all checked values, but the Tensors were
+        made with the main values.
+        """
+        domain.rpars.THEO_ENERGIES = TheoEnergies(50, 101, 3)
+        domain.rpars.THETA = 2.0
+        domain.rpars.LMAX.max = 7
+        self.write_tensors_params(domain, self.main_params + 'LMAX = 5\n')
+        result = _check_domain_consistent(domain, rpars)
+        assert not result
+        assert not domain.refcalc_required
+
+    _unreadable = {
+        'missing': None,
+        'unknown param': 'NOT_A_PARAMETER = 3\n',
+        'bad value': 'THEO_ENERGIES = fifty\n',
+        }
+
+    @parametrize(contents=_unreadable.values(), ids=_unreadable)
+    def test_tensors_params_unreadable(self, contents, domain, rpars, caplog):
+        """Check that a refcalc is needed if Tensors' PARAMETERS is bad."""
+        params_file = domain.tensors_dir / 'PARAMETERS'
+        if contents is None:
+            params_file.unlink()
+        else:
+            self.write_tensors_params(domain, contents)
+        with caplog.at_level('WARNING'):
+            result = _check_domain_consistent(domain, rpars)
+        assert not result
+        assert domain.refcalc_required
+        expect_log = f'Could not read {params_file} for domain fake'
+        assert expect_log in caplog.text
+
+    def test_no_tensors_dir(self, domain, rpars, caplog):
+        """Check that a refcalc is needed if no Tensors are known."""
+        domain.tensors_dir = None
+        with caplog.at_level('WARNING'):
+            result = _check_domain_consistent(domain, rpars)
+        assert not result
+        assert domain.refcalc_required
+        assert 'Found no Tensors folder for domain fake' in caplog.text
+
     def test_mismatched_ivbeams_content(self, domain, rpars, mocker, caplog):
         """Check expected behavior when IVBEAMS beams are different."""
-        domain.rpars.THEO_ENERGIES.contains.return_value = True
         dom_beam, main_beam = mocker.MagicMock(), mocker.MagicMock()
         dom_beam.isEqual.return_value = False
         domain.rpars.ivbeams = [dom_beam]
@@ -121,7 +207,6 @@ class TestCheckDomainConsistent:
 
     def test_mismatched_ivbeams_length(self, domain, rpars, caplog):
         """Check expected behavior for mismatched number of IVBEAMS."""
-        domain.rpars.THEO_ENERGIES.contains.return_value = True
         domain.rpars.ivbeams = [1]
         rpars.ivbeams = [1, 2]
         with caplog.at_level('INFO'):
@@ -133,7 +218,6 @@ class TestCheckDomainConsistent:
 
     def test_missing_ivbeams_file(self, domain, rpars, caplog):
         """Check expected behavior when no IVBEAMS was read."""
-        domain.rpars.THEO_ENERGIES.contains.return_value = True
         domain.rpars.fileLoaded['IVBEAMS'] = False
         with caplog.at_level('INFO'):
             result = _check_domain_consistent(domain, rpars)
@@ -451,8 +535,19 @@ class TestInitDomainsBeamOrder:
                      side_effect=_make_workdir)
 
         def _run(main_order, domain_order, run=(2,), domain_params='',
-                 flag_refcalc=False, tl_version='2.0.0', home=None):
+                 flag_refcalc=False, tl_version='2.0.0', home=None,
+                 tensors_params=None):
+            if tensors_params is None:  # Tensors made like the root
+                tensors_params = domain_params or 'THEO_ENERGIES = 50 152 3\n'
+
             def _init_one_domain(domain, rpars):
+                # What collect_input_files would unpack
+                domain.tensors_dir = Path('Tensors/Tensors_001').resolve()
+                domain.tensors_dir.mkdir(parents=True)
+                (domain.tensors_dir / 'PARAMETERS').write_text(
+                    tensors_params,
+                    encoding='utf-8',
+                    )
                 slab = mocker.MagicMock(ab_cell=np.identity(2),
                                         ucell=np.identity(3))
                 slab.bulkslab.ab_cell = np.identity(2)
