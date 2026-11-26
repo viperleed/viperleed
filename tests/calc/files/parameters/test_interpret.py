@@ -531,18 +531,41 @@ class TestDomainStep(_TestInterpretBase):
     """Tests for interpreting DOMAIN_STEP."""
 
     param = 'DOMAIN_STEP'
-    valid = {'value': ('10', 10), }
+    valid = {
+        'percent': ('10', 10),
+        'fraction': ('0.05', 5),
+        'fraction exponent': ('5e-2', 5),
+        'fraction half': ('0.5', 50),
+        'fraction one percent': ('0.01', 1),
+        'fraction no leading zero': ('.25', 25),
+        }
     invalid = {
         'value': ('200', err.ParameterRangeError),
         'out of range low': ('-5', err.ParameterRangeError),
-        'non integer': ('5.5', err.ParameterIntConversionError),
+        'percent zero': ('0', err.ParameterRangeError),
+        'fraction zero': ('0.0', err.ParameterRangeError),
+        'fraction negative': ('-0.1', err.ParameterRangeError),
+        'fraction above one': ('1.5', err.ParameterRangeError),
+        'percent with decimal point': ('5.5', err.ParameterRangeError),
+        'percent exponent': ('1e1', err.ParameterRangeError),
+        'overflow': ('1e400', err.ParameterRangeError),
+        'infinity': ('inf', err.ParameterRangeError),
+        'negative infinity': ('-inf', err.ParameterRangeError),
+        'infinity long': ('Infinity', err.ParameterRangeError),
+        'nan': ('nan', err.ParameterRangeError),
+        'nan upper case': ('NaN', err.ParameterRangeError),
+        'not a number': ('abc', err.ParameterFloatConversionError),
+        'word with e': ('one', err.ParameterFloatConversionError),
+        'not a fraction': ('0.1.', err.ParameterFloatConversionError),
         'too many': ('12 13', err.ParameterNumberOfInputsError),
         }
 
     @parametrize('val,expect', valid.values(), ids=valid)
-    def test_interpret_valid(self, val, expect, interpreter):
+    def test_interpret_valid(self, val, expect, interpreter, caplog):
         """Check correct interpretation of valid DOMAIN_STEP."""
+        caplog.set_level(logging.WARNING)
         self.check_assigned(interpreter, val, expect)
+        assert not caplog.text
 
     @parametrize('val,exc', invalid.values(), ids=invalid)
     def test_interpret_invalid(self, val, exc, interpreter):
@@ -550,17 +573,39 @@ class TestDomainStep(_TestInterpretBase):
         self.check_raises(interpreter, val, exc)
 
     rounded = {
-        'nearest up': ('38', 50),
-        'nearest down': ('12', 10),
-        'tie to finer': ('3', 2),
+        'nearest up': ('38', 50, 'step 38 % does'),
+        'nearest down': ('12', 10, 'step 12 % does'),
+        'tie to finer': ('3', 2, 'step 3 % does'),
+        'fraction tie to finer': ('0.03', 2, 'step 0.03 (3 %) does'),
+        'fraction below one percent': ('0.001', 1, 'step 0.001 (0.1 %) does'),
+        'fraction tiny': ('5e-5', 1, 'step 5e-5 (0.005 %) does'),
+        'fraction very tiny': ('1e-9', 1, 'step 1e-9 (1e-07 %) does'),
+        'fraction nearest': ('0.3', 25, 'step 0.3 (30 %) does'),
         }
 
-    @parametrize('val,expect', rounded.values(), ids=rounded)
-    def test_interpret_rounded(self, val, expect, interpreter, caplog):
-        """Check that a non-divisor of 100 is rounded with a warning."""
+    @parametrize('val,expect,logged', rounded.values(), ids=rounded)
+    def test_interpret_rounded(self, val, expect, logged,
+                               interpreter, caplog):
+        """Check rounding of a non-divisor of 100 %, with a warning."""
         caplog.set_level(logging.WARNING)
         self.check_assigned(interpreter, val, expect)
-        assert f'given value {val}. Using {expect} instead' in caplog.text
+        assert logged in caplog.text
+        assert f'Using {expect} % instead' in caplog.text
+
+    def test_integer_one_warns(self, interpreter, caplog):
+        """Check that a plain 1 is 1 %, with a warning about 1.0."""
+        caplog.set_level(logging.WARNING)
+        self.check_assigned(interpreter, '1', 1)
+        assert 'step of 1 %' in caplog.text
+        assert 'Write 1.0 for a step of 100 %' in caplog.text
+
+    @parametrize(val=('1.0', '1.', '1e0'))
+    def test_fraction_one_warns(self, val, interpreter, caplog):
+        """Check that a fraction of 1 is 100 %, with a warning."""
+        caplog.set_level(logging.WARNING)
+        self.check_assigned(interpreter, val, 100)
+        assert f'fraction {val} is a step of 100 %' in caplog.text
+        assert 'Write 0.01 for a step of 1 %' in caplog.text
 
 
 class _TestSlabNotEmpty(_TestInterpretBase):

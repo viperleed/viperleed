@@ -717,23 +717,106 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
         self.rpars.DOMAINS[name] = (full_path, assignment)
 
     def interpret_domain_step(self, assignment):
-        """Assign parameter DOMAIN_STEP."""
+        """Assign parameter DOMAIN_STEP.
+
+        The literal form of the value decides how it is read: an
+        integer literal (e.g., ``5``) is a step in percent, any other
+        value (e.g., ``0.05``, ``5e-2``) is a fraction in (0, 1]. A
+        step that does not divide 100 % is rounded to the nearest one
+        that does, with a warning; a step below 1 % becomes 1 %.
+
+        .. versionchanged:: 0.15.0
+            Accept a fraction. Round a non-divisor of 100 with a
+            warning rather than raising ParameterValueError.
+
+        Parameters
+        ----------
+        assignment : Assignment
+            The assignment of DOMAIN_STEP, read from PARAMETERS.
+
+        Raises
+        ------
+        ParameterFloatConversionError
+            If a value that is not an integer literal cannot be
+            converted to float (e.g., ``abc`` or ``one``).
+        ParameterRangeError
+            If a percent value is outside [1, 100], or a fraction is
+            outside (0, 1] or not a finite number (e.g., ``inf`` or
+            ``nan``).
+        """
         param = 'DOMAIN_STEP'
         self._ensure_simple_assignment(assignment)
-        domain_step = self.interpret_numerical_parameter(
-            assignment,
-            bounds=NumericBounds(type_=int, range_=(1, _HUNDRED_PERCENT)),
-            return_only=True
-            )
-
-        used_step = _nearest_domain_step(domain_step)
-        if used_step != domain_step:
-            _LOGGER.warning(
-                f'PARAMETERS file: {param}: 100 is not divisible by the '
-                f'given value {domain_step}. Using {used_step} instead.'
+        value_str = assignment.value
+        if re.fullmatch(r'[+-]?\d+', value_str):
+            requested = self.interpret_numerical_parameter(
+                assignment,
+                bounds=NumericBounds(type_=int, range_=(1, _HUNDRED_PERCENT)),
+                return_only=True,
                 )
-        domain_step = used_step
+            given = f'{value_str} %'
+            if requested == 1:
+                _LOGGER.warning(
+                    f'PARAMETERS file: {param}: The integer value '
+                    f'{value_str} is a step of 1 %. Write 1.0 for a '
+                    'step of 100 %, or 0.01 to silence this warning.'
+                    )
+        else:
+            fraction = self._interpret_domain_step_fraction(assignment)
+            requested = fraction * _HUNDRED_PERCENT
+            given = f'{value_str} ({requested:.4g} %)'
+            if fraction == 1:
+                _LOGGER.warning(
+                    f'PARAMETERS file: {param}: The fraction {value_str} '
+                    'is a step of 100 %, i.e., each domain either covers '
+                    'the whole surface or is absent. Write 0.01 for a '
+                    'step of 1 %.'
+                    )
+
+        domain_step = _nearest_domain_step(requested)
+        if not np.isclose(domain_step, requested):
+            _LOGGER.warning(
+                f'PARAMETERS file: {param}: The given step {given} does '
+                f'not divide 100 %. Using {domain_step} % instead.'
+                )
         self.rpars.DOMAIN_STEP = domain_step
+
+    def _interpret_domain_step_fraction(self, assignment):
+        """Return the fraction in (0, 1] given for DOMAIN_STEP.
+
+        Parameters
+        ----------
+        assignment : Assignment
+            The assignment of DOMAIN_STEP, read from PARAMETERS.
+
+        Returns
+        -------
+        fraction : float
+            The value of `assignment`.
+
+        Raises
+        ------
+        ParameterFloatConversionError
+            If the value cannot be converted to float.
+        ParameterRangeError
+            If the value is not in (0, 1], including ``inf`` and
+            ``nan``.
+        """
+        fraction = self.interpret_numerical_parameter(
+            assignment,
+            bounds=NumericBounds(type_=float),
+            return_only=True,
+            )
+        # Check the range here rather than via NumericBounds: an open
+        # lower limit there rejects anything below 1e-4, while any
+        # positive fraction is fine (it is rounded up to 1 %). The
+        # chained comparison is also False for nan.
+        if not 0 < fraction <= 1:
+            self.rpars.setHaltingLevel(1)
+            raise ParameterRangeError(
+                assignment.parameter,
+                message=f'Value {fraction} is not in range ]0, 1]',
+                )
+        return fraction
 
     def interpret_element_mix(self, assignment):
         """Assign parameter ELEMENT_MIX."""
