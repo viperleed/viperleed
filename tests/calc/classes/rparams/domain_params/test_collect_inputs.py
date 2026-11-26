@@ -471,7 +471,7 @@ class TestTensorsDirRecorded:
     """Tests for the Tensors folder that a domain records."""
 
     def test_from_folder(self, domain, collect_with_tensors):
-        """Check that Tensors unpacked from a source folder are recorded."""
+        """Check that Tensors unpacked from a folder are recorded."""
         collect_with_tensors({}, index=3)
         assert domain.tensors_dir == domain.workdir / 'Tensors/Tensors_003'
 
@@ -484,7 +484,7 @@ class TestTensorsDirRecorded:
 
     def test_keep_tensors_fails(self, domain, collect_with_tensors, mocker,
                                 tmp_path):
-        """Check that Tensors that could not be kept are not recorded."""
+        """Check that Tensors that cannot be kept are not recorded."""
         mocker.patch(f'{_MODULE}.shutil.make_archive', side_effect=OSError)
         root = dict.fromkeys(_DOMAIN_INPUT_FILES, '')
         collect_with_tensors(root, index=3, results_dir=tmp_path/'results')
@@ -492,8 +492,8 @@ class TestTensorsDirRecorded:
         assert domain.tensors_dir is None
 
     def test_keep_zip_fails(self, domain, src_tensor, mocker):
-        """Check that a Tensors zip that cannot be kept is not recorded."""
-        tensor_files = dict.fromkeys(_DOMAIN_INPUT_FILES + ('IVBEAMS',), '')
+        """Check that a Tensors zip that cannot be kept is ignored."""
+        tensor_files = dict.fromkeys((*_DOMAIN_INPUT_FILES, 'IVBEAMS'), '')
         filesystem_from_dict({'Tensors': {'Tensors_002': tensor_files}},
                              domain.workdir)
         mocker.patch(f'{_MODULE}.leedbase.getMaxTensorIndex', return_value=1)

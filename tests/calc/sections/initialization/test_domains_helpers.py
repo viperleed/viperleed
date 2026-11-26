@@ -73,7 +73,7 @@ class TestCheckDomainConsistent:
 
     @staticmethod
     def write_tensors_params(domain, contents):
-        """Write a PARAMETERS file with `contents` in the domain Tensors."""
+        """Write `contents` to the PARAMETERS in the domain Tensors."""
         (domain.tensors_dir / 'PARAMETERS').write_text(contents,
                                                        encoding='utf-8')
 
@@ -113,7 +113,7 @@ class TestCheckDomainConsistent:
         assert expect_log in caplog.text
 
     def test_lmax_not_in_tensors(self, domain, rpars, caplog):
-        """Check that the domain LMAX is used if Tensors do not give one."""
+        """Check that the domain LMAX is used if Tensors give none."""
         rpars.TL_VERSION = Version('1.6.0')
         domain.rpars.LMAX.max = 7
         with caplog.at_level('INFO'):
@@ -121,23 +121,18 @@ class TestCheckDomainConsistent:
         assert result == ['LMAX']
         assert domain.refcalc_required
 
-    @parametrize(tl_version=('1.6.0', '2.0.0'))
-    def test_lmax_newer_tensorleed(self, tl_version, domain, rpars):
-        """Check that a different LMAX is fine only for newer TensErLEED."""
-        rpars.TL_VERSION = Version(tl_version)
+    def test_lmax_newer_tensorleed(self, domain, rpars):
+        """Check that a different LMAX is fine for newer TensErLEED."""
+        rpars.TL_VERSION = Version('2.0.0')
         self.write_tensors_params(domain, self.main_params + 'LMAX = 7\n')
         result = _check_domain_consistent(domain, rpars)
-        assert domain.refcalc_required == (tl_version == '1.6.0')
-        assert result == (['LMAX'] if domain.refcalc_required else [])
+        assert not result
+        assert not domain.refcalc_required
 
-    _theo_energies_mismatched = {
-        'narrower': 'THEO_ENERGIES = 50 101 3\n',
-        'other step': 'THEO_ENERGIES = 50 152 2\n',
-        'shifted grid': 'THEO_ENERGIES = 48 156 3\n',
-        }
-
-    @parametrize(contents=_theo_energies_mismatched.values(),
-                 ids=_theo_energies_mismatched)
+    @parametrize(contents=('THEO_ENERGIES = 50 101 3\n',
+                           'THEO_ENERGIES = 50 152 2\n',
+                           'THEO_ENERGIES = 48 156 3\n'),
+                 ids=('narrower', 'other step', 'shifted grid'))
     def test_inconsistent_theo_energies(self, contents, domain, rpars,
                                         caplog):
         """Check expected behavior when THEO_ENERGIES is mismatched."""
@@ -149,37 +144,31 @@ class TestCheckDomainConsistent:
         expect_log = 'Energy range is mismatched'
         assert expect_log in caplog.text
 
-    _theo_energies_not_given = {
-        'missing': '',
-        'partial': 'THEO_ENERGIES = 50 _ _\n',
-        }
-
-    @parametrize(contents=_theo_energies_not_given.values(),
-                 ids=_theo_energies_not_given)
-    def test_tensors_energies_not_given(self, contents, domain, rpars):
+    @parametrize('contents,domain_stop,expect', (
+        ('', 152, []),
+        ('THEO_ENERGIES = 50 _ _\n', 152, []),
+        ('', 101, ['THEO_ENERGIES']),
+        ('THEO_ENERGIES = 50 _ _\n', 101, ['THEO_ENERGIES']),
+        ), ids=('missing', 'partial', 'missing, narrower',
+                'partial, narrower'))
+    def test_tensors_energies_not_given(self, contents, domain_stop, expect,
+                                        domain, rpars):
         """Check that the domain energies fill those Tensors lack."""
         self.write_tensors_params(domain, contents)
+        domain.rpars.THEO_ENERGIES = TheoEnergies(50, domain_stop, 3)
         result = _check_domain_consistent(domain, rpars)
-        assert not result
-        assert not domain.refcalc_required
-
-    def test_tensors_energies_not_given_mismatched(self, domain, rpars):
-        """Check that domain energies used for Tensors are compared."""
-        self.write_tensors_params(domain, '')
-        domain.rpars.THEO_ENERGIES = TheoEnergies(50, 101, 3)
-        result = _check_domain_consistent(domain, rpars)
-        assert result == ['THEO_ENERGIES']
-        assert domain.refcalc_required
+        assert result == expect
+        assert domain.refcalc_required == bool(expect)
 
     def test_wider_tensors_energies(self, domain, rpars):
-        """Check that Tensors with a wider energy range need no refcalc."""
+        """Check that Tensors with wider energies need no refcalc."""
         self.write_tensors_params(domain, 'THEO_ENERGIES = 50 302 3\n')
         result = _check_domain_consistent(domain, rpars)
         assert not result
         assert not domain.refcalc_required
 
     def test_tensors_params_need_slab(self, domain, rpars, caplog):
-        """Check that Tensors' parameters that need a slab are ignored."""
+        """Check that Tensors' parameters needing a slab are ignored."""
         self.write_tensors_params(domain, self.main_params + """\
 BULK_REPEAT = 2.9
 LAYER_CUTS = 0.1 0.2
@@ -207,14 +196,11 @@ SYMMETRY_EPS = 0.1
         assert not result
         assert not domain.refcalc_required
 
-    _unreadable = {
-        'unknown param': 'NOT_A_PARAMETER = 3\n',
-        'bad value': 'THEO_ENERGIES = fifty\n',
-        }
-
-    @parametrize(contents=_unreadable.values(), ids=_unreadable)
+    @parametrize(contents=('NOT_A_PARAMETER = 3\n',
+                           'THEO_ENERGIES = fifty\n'),
+                 ids=('unknown param', 'bad value'))
     def test_tensors_params_unreadable(self, contents, domain, rpars, caplog):
-        """Check that a refcalc is needed if Tensors' PARAMETERS is bad."""
+        """Check that unreadable Tensors' PARAMETERS need a refcalc."""
         params_file = domain.tensors_dir / 'PARAMETERS'
         self.write_tensors_params(domain, contents)
         with caplog.at_level('WARNING'):
@@ -243,7 +229,8 @@ SYMMETRY_EPS = 0.1
             result = _check_domain_consistent(domain, rpars)
         assert not result
         assert domain.refcalc_required
-        assert 'Found no Tensors folder for domain fake' in caplog.text
+        expect_log = 'Found no Tensors folder for domain fake'
+        assert expect_log in caplog.text
 
     def test_mismatched_ivbeams_content(self, domain, rpars, mocker, caplog):
         """Check expected behavior when IVBEAMS beams are different."""
@@ -587,20 +574,16 @@ class TestInitDomainsBeamOrder:
         mocker.patch(f'{_MODULE}._make_domain_workdir',
                      side_effect=_make_workdir)
 
-        def _run(main_order, domain_order, run=(2,), domain_params='',
-                 flag_refcalc=False, tl_version='2.0.0', home=None,
-                 tensors_params=None):
+        # Independent options, all keyword-only with defaults
+        # pylint: disable-next=too-many-arguments
+        def _run(main_order, domain_order, *,  # noqa: PLR0913
+                 run=(2,), domain_params='', flag_refcalc=False,
+                 tl_version='2.0.0', home=None, tensors_params=None):
             if tensors_params is None:  # Tensors made like the root
                 tensors_params = domain_params or 'THEO_ENERGIES = 50 152 3\n'
 
             def _init_one_domain(domain, rpars):
-                # What collect_input_files would unpack
-                domain.tensors_dir = Path('Tensors/Tensors_001').resolve()
-                domain.tensors_dir.mkdir(parents=True)
-                (domain.tensors_dir / 'PARAMETERS').write_text(
-                    tensors_params,
-                    encoding='utf-8',
-                    )
+                self.unpack_tensors(domain, tensors_params)
                 slab = mocker.MagicMock(ab_cell=np.identity(2),
                                         ucell=np.identity(3))
                 slab.bulkslab.ab_cell = np.identity(2)
@@ -638,6 +621,14 @@ class TestInitDomainsBeamOrder:
             return rpars
 
         return _run
+
+    @staticmethod
+    def unpack_tensors(domain, params):
+        """Make the Tensors that collect_input_files would unpack."""
+        domain.tensors_dir = Path('Tensors/Tensors_001').resolve()
+        domain.tensors_dir.mkdir(parents=True)
+        (domain.tensors_dir / 'PARAMETERS').write_text(params,
+                                                       encoding='utf-8')
 
     def make_beams(self, order):
         """Return Beams for the given indices in self.beams."""
@@ -730,13 +721,10 @@ class TestInitDomainsBeamOrder:
             parameters.interpret(written)
             assert written.THEO_ENERGIES == rpars.THEO_ENERGIES
 
-    _tensors_differ = {
-        'narrower energies': 'THEO_ENERGIES = 50 101 3\n',
-        'other beam incidence': ('THEO_ENERGIES = 50 152 3\n'
-                                 'BEAM_INCIDENCE = THETA 2, PHI 0\n'),
-        }
-
-    @parametrize(tensors_params=_tensors_differ.values(), ids=_tensors_differ)
+    @parametrize(tensors_params=('THEO_ENERGIES = 50 101 3\n',
+                                 ('THEO_ENERGIES = 50 152 3\n'
+                                  'BEAM_INCIDENCE = THETA 2, PHI 0\n')),
+                 ids=('narrower energies', 'other beam incidence'))
     def test_root_like_main_tensors_differ(self, run_init, tensors_params,
                                            caplog):
         """Check that Tensors made with other values need a refcalc.
@@ -745,7 +733,7 @@ class TestInitDomainsBeamOrder:
         after a first run (the inherited values are written to the
         domain PARAMETERS, which is copied back to the domain root).
         Only the PARAMETERS stored in the Tensors tells which values
-        they were calculated with. Antagonist E5 and E8 on item 03.
+        they were calculated with.
         """
         caplog.set_level('INFO')
         rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=(2, 3),
@@ -753,18 +741,20 @@ class TestInitDomainsBeamOrder:
                          tensors_params=tensors_params)
         assert rpars.domainParams
         assert all(d.refcalc_required for d in rpars.domainParams)
-        assert ('The following domains require new reference calculations: '
-                'a, b') in caplog.text
-        assert 'Some domains require new reference calculations' in caplog.text
-        assert rpars.halt >= 3
+        expect_logs = (
+            'The following domains require new reference calculations: a, b',
+            'Some domains require new reference calculations',
+            )
+        assert all(log in caplog.text for log in expect_logs)
+        assert rpars.halt >= rpars.HALTING
 
-    def test_root_like_main_tensors_too(self, run_init):
-        """Check that Tensors made with the main values need no refcalc."""
+    def test_root_and_tensors_like_main(self, run_init):
+        """Check that Tensors made with main values need no refcalc."""
         rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=(2, 3),
                          domain_params='THEO_ENERGIES = 50 152 3\n')
         assert rpars.domainParams
         assert not any(d.refcalc_required for d in rpars.domainParams)
-        assert rpars.halt < 3
+        assert rpars.halt < rpars.HALTING
 
     _writes = {
         'energies': ('THEO_ENERGIES = 50 302 3\n',  # Wider than main

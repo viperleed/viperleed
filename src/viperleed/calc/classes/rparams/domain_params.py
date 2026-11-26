@@ -34,6 +34,8 @@ _DOMAIN_INPUT_FILES = (
     )
 
 
+# Plain record of the state of one domain
+# pylint: disable-next=too-many-instance-attributes
 class DomainParameters:
     """Information about one structural domain.
 

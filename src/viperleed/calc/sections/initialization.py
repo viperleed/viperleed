@@ -50,6 +50,12 @@ from viperleed.calc.sections.cleanup import preserve_original_inputs
 
 logger = logging.getLogger(__name__)
 
+# The PARAMETERS of the Tensors of a domain that are compared with
+# the main ones. LMAX only matters for TensErLEED <= 1.6.0.
+_LMAX = 'LMAX'
+_TENSORS_CHECKED_PARAMS = frozenset({'THEO_ENERGIES', 'BEAM_INCIDENCE',
+                                     _LMAX})
+
 
 def initialization(sl, rp, subdomain=False):
     """Runs the initialization."""
@@ -740,8 +746,7 @@ def _check_domain_consistent(domain, main_rpars):
     # The LMAX of the Tensors is derived from their PHASESHIFTS when
     # not given: use the value derived for the domain in that case
     tensors_lmax = (tensors_rpars.LMAX.max
-                    # pylint: disable-next=magic-value-comparison
-                    if 'LMAX' in tensors_rpars.readParams
+                    if _LMAX in tensors_rpars.readParams
                     else domain.rpars.LMAX.max)
     if (main_rpars.TL_VERSION <= Version('1.6.0')
             and main_rpars.LMAX.max != tensors_lmax):
@@ -774,10 +779,10 @@ def _check_domain_consistent(domain, main_rpars):
 
 
 def _read_tensors_parameters(domain):
-    """Return the PARAMETERS that the Tensors of `domain` were made with.
+    """Return the PARAMETERS that the Tensors of `domain` used.
 
-    Only the parameters compared in _check_domain_consistent are
-    interpreted: THEO_ENERGIES, BEAM_INCIDENCE and LMAX.
+    Only the parameters compared in _check_domain_consistent
+    (_TENSORS_CHECKED_PARAMS) are interpreted.
 
     Parameters
     ----------
@@ -812,10 +817,10 @@ def _read_tensors_parameters(domain):
 
 
 def _read_parameters_checked_for_domain(params_file, domain_rpars):
-    """Return an Rparams with the domain-consistency values in `params_file`.
+    """Return an Rparams with the checked parameters in `params_file`.
 
-    Only THEO_ENERGIES, BEAM_INCIDENCE and LMAX are interpreted.
-    Other parameters are ignored, so that they need no slab.
+    Only _TENSORS_CHECKED_PARAMS are interpreted. Other parameters
+    are ignored, so that they need no slab.
     THEO_ENERGIES values that `params_file` does not give are
     taken from `domain_rpars`, i.e., those derived for the domain.
 
@@ -831,8 +836,7 @@ def _read_parameters_checked_for_domain(params_file, domain_rpars):
         inconsistent.
     """
     rpars = parameters.read(params_file)
-    checked = {'THEO_ENERGIES', 'BEAM_INCIDENCE', 'LMAX'}
-    for param in set(rpars.readParams) - checked:
+    for param in set(rpars.readParams) - _TENSORS_CHECKED_PARAMS:
         del rpars.readParams[param]
     parameters.interpret(rpars, silent=True)
     # Tensors made without THEO_ENERGIES in PARAMETERS (e.g., with
