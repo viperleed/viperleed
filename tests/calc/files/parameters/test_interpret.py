@@ -536,7 +536,6 @@ class TestDomainStep(_TestInterpretBase):
         'value': ('200', err.ParameterRangeError),
         'out of range low': ('-5', err.ParameterRangeError),
         'non integer': ('5.5', err.ParameterIntConversionError),
-        'does not divide 100': ('38', err.ParameterValueError),
         'too many': ('12 13', err.ParameterNumberOfInputsError),
         }
 
@@ -549,6 +548,19 @@ class TestDomainStep(_TestInterpretBase):
     def test_interpret_invalid(self, val, exc, interpreter):
         """Ensure invalid DOMAIN_STEP raises exceptions."""
         self.check_raises(interpreter, val, exc)
+
+    rounded = {
+        'nearest up': ('38', 50),
+        'nearest down': ('12', 10),
+        'tie to finer': ('3', 2),
+        }
+
+    @parametrize('val,expect', rounded.values(), ids=rounded)
+    def test_interpret_rounded(self, val, expect, interpreter, caplog):
+        """Check that a non-divisor of 100 is rounded with a warning."""
+        caplog.set_level(logging.WARNING)
+        self.check_assigned(interpreter, val, expect)
+        assert f'given value {val}. Using {expect} instead' in caplog.text
 
 
 class _TestSlabNotEmpty(_TestInterpretBase):

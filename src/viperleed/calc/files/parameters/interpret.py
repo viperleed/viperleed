@@ -129,6 +129,34 @@ _SIMPLE_NUMERICAL_PARAMS = {
 _OPTIMIZE_OPTIONS = {'theta', 'phi', 'v0i', 'a', 'b', 'c', 'ab', 'abc',}
 
 
+# DOMAIN_STEP is a step of the area fraction, in percent. The valid
+# steps are the divisors of 100 %.
+_HUNDRED_PERCENT = 100
+_DOMAIN_STEPS = tuple(step for step in range(1, _HUNDRED_PERCENT + 1)
+                      if not _HUNDRED_PERCENT % step)
+
+
+def _nearest_domain_step(percent):
+    """Return the valid DOMAIN_STEP closest to `percent`.
+
+    Parameters
+    ----------
+    percent : int or float
+        The requested domain step, in percent. Should be positive.
+
+    Returns
+    -------
+    nearest_step : int
+        The divisor of 100 % closest to `percent`. Ties go to the
+        smaller (i.e., finer) step. Values below 1 give 1.
+    """
+    # Round off floating-point noise from a fraction-to-percent
+    # conversion (e.g., 0.03 * 100 = 3.0000000000000004), so that
+    # true ties are recognized as such.
+    return min(_DOMAIN_STEPS,
+               key=lambda step: (round(abs(step - percent), 9), step))
+
+
 def interpret(rpars, slab=None, silent=False):
     """Interpret rpars.readParams to actual values.
 
@@ -694,20 +722,17 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
         self._ensure_simple_assignment(assignment)
         domain_step = self.interpret_numerical_parameter(
             assignment,
-            bounds=NumericBounds(type_=int, range_=(1, 100)),
+            bounds=NumericBounds(type_=int, range_=(1, _HUNDRED_PERCENT)),
             return_only=True
             )
 
-        # pylint: disable=compare-to-zero
-        # Seems clearer this way than having "if 100 % domain_step"
-        if 100 % domain_step != 0:
-            j = domain_step - 1
-            while 100 % j != 0:
-                j -= 1
-            message = (f'100 is not divisible by given value {domain_step}. '
-                       f'Consider using {j} instead')
-            self.rpars.setHaltingLevel(1)
-            raise ParameterValueError(param, message=message)
+        used_step = _nearest_domain_step(domain_step)
+        if used_step != domain_step:
+            _LOGGER.warning(
+                f'PARAMETERS file: {param}: 100 is not divisible by the '
+                f'given value {domain_step}. Using {used_step} instead.'
+                )
+        domain_step = used_step
         self.rpars.DOMAIN_STEP = domain_step
 
     def interpret_element_mix(self, assignment):
