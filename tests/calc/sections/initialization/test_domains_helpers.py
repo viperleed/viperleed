@@ -130,9 +130,18 @@ class TestCheckDomainConsistent:
         assert domain.refcalc_required == (tl_version == '1.6.0')
         assert result == (['LMAX'] if domain.refcalc_required else [])
 
-    def test_inconsistent_theo_energies(self, domain, rpars, caplog):
+    _theo_energies_mismatched = {
+        'narrower': 'THEO_ENERGIES = 50 101 3\n',
+        'other step': 'THEO_ENERGIES = 50 152 2\n',
+        'shifted grid': 'THEO_ENERGIES = 48 156 3\n',
+        }
+
+    @parametrize(contents=_theo_energies_mismatched.values(),
+                 ids=_theo_energies_mismatched)
+    def test_inconsistent_theo_energies(self, contents, domain, rpars,
+                                        caplog):
         """Check expected behavior when THEO_ENERGIES is mismatched."""
-        self.write_tensors_params(domain, 'THEO_ENERGIES = 50 101 3\n')
+        self.write_tensors_params(domain, contents)
         with caplog.at_level('INFO'):
             result = _check_domain_consistent(domain, rpars)
         assert result == ['THEO_ENERGIES']
@@ -168,6 +177,20 @@ class TestCheckDomainConsistent:
         result = _check_domain_consistent(domain, rpars)
         assert not result
         assert not domain.refcalc_required
+
+    def test_tensors_params_need_slab(self, domain, rpars, caplog):
+        """Check that Tensors' parameters that need a slab are ignored."""
+        self.write_tensors_params(domain, self.main_params + """\
+BULK_REPEAT = 2.9
+LAYER_CUTS = 0.1 0.2
+SITE_DEF Te = top Te 1
+SYMMETRY_EPS = 0.1
+""")
+        with caplog.at_level('WARNING'):
+            result = _check_domain_consistent(domain, rpars)
+        assert not result
+        assert not domain.refcalc_required
+        assert not caplog.records
 
     def test_tensors_win_over_root(self, domain, rpars):
         """Check that Tensors matching main values need no refcalc.
