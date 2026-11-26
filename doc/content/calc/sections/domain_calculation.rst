@@ -69,7 +69,8 @@ the target path is a directory in which previous ViPErLEED calculations
 have been executed, |calc| will check whether there is a :file:`Tensors`
 folder, and fetch the highest-number :file:`Tensors_<index>.zip` file.
 For more information, see the :ref:`DOMAIN` page. Use the :ref:`DOMAIN_STEP`
-parameter to define the step width for domain-area variations.
+parameter to define the step width for domain-area variations, as a
+fraction of the surface area (e.g., ``DOMAIN_STEP = 0.05`` for steps of 5 %).
 
 .. _list_domains_inputs:
 .. code-block:: console
