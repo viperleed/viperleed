@@ -677,6 +677,42 @@ class TestInitDomainsBeamOrder:
             parameters.interpret(written)
             assert written.THEO_ENERGIES == rpars.THEO_ENERGIES
 
+    _tensors_differ = {
+        'narrower energies': 'THEO_ENERGIES = 50 101 3\n',
+        'other beam incidence': ('THEO_ENERGIES = 50 152 3\n'
+                                 'BEAM_INCIDENCE = THETA 2, PHI 0\n'),
+        }
+
+    @parametrize(tensors_params=_tensors_differ.values(), ids=_tensors_differ)
+    def test_root_like_main_tensors_differ(self, run_init, tensors_params,
+                                           caplog):
+        """Check that Tensors made with other values need a refcalc.
+
+        The domain-root PARAMETERS already holds the main values, as
+        after a first run (the inherited values are written to the
+        domain PARAMETERS, which is copied back to the domain root).
+        Only the PARAMETERS stored in the Tensors tells which values
+        they were calculated with. Antagonist E5 and E8 on item 03.
+        """
+        caplog.set_level('INFO')
+        rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=(2, 3),
+                         domain_params='THEO_ENERGIES = 50 152 3\n',
+                         tensors_params=tensors_params)
+        assert rpars.domainParams
+        assert all(d.refcalc_required for d in rpars.domainParams)
+        assert ('The following domains require new reference calculations: '
+                'a, b') in caplog.text
+        assert 'Some domains require new reference calculations' in caplog.text
+        assert rpars.halt >= 3
+
+    def test_root_like_main_tensors_too(self, run_init):
+        """Check that Tensors made with the main values need no refcalc."""
+        rpars = run_init((0, 3, 1, 2), (0, 3, 1, 2), run=(2, 3),
+                         domain_params='THEO_ENERGIES = 50 152 3\n')
+        assert rpars.domainParams
+        assert not any(d.refcalc_required for d in rpars.domainParams)
+        assert rpars.halt < 3
+
     _writes = {
         'energies': ('THEO_ENERGIES = 50 302 3\n',  # Wider than main
                      False, ('THEO_ENERGIES',)),
