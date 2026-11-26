@@ -45,6 +45,12 @@ class DomainParameters:
         calculation is run for it. Set when the domain inputs come
         from a Tensors archive, or from a folder other than the one
         that receives the results.
+    tensors_dir : Path or None
+        The unpacked Tensors folder in the work folder whose input
+        files this domain uses, or None if it has no usable Tensors.
+        Set by collect_input_files.
+
+        .. versionadded:: 0.15.0
     """
 
     def __init__(self, workdir, name):
@@ -65,6 +71,7 @@ class DomainParameters:
         self.rpars = None
         self.refcalc_required = False
         self.keep_tensors = False
+        self.tensors_dir = None
         self._results_dir = None
 
     def __str__(self):
@@ -187,6 +194,7 @@ class DomainParameters:
                             f'{DEFAULT_TENSORS} directory. A new '
                             'reference calculation is required.')
             raise
+        self.tensors_dir = tensor_dir
         if keep:
             src_zip = (src / DEFAULT_TENSORS
                        / _archive_name(DEFAULT_TENSORS, tensor_index))
@@ -213,6 +221,7 @@ class DomainParameters:
             _LOGGER.error(f'Required file {file} for {self} not found '
                           f'in {DEFAULT_TENSORS} directory {tensor_dir}')
             raise
+        self.tensors_dir = tensor_dir
         # Deltas may sit next to the Tensors folder (same index)
         match = re.fullmatch(rf'{DEFAULT_TENSORS}_(\d+)', src_zip.stem)
         src_deltas_dir = src_zip.parent.parent / DEFAULT_DELTAS

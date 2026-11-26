@@ -467,6 +467,36 @@ class TestRootInputsOverTensors:
         assert self.read(domain, 'POSCAR') == 'root POSCAR'
 
 
+class TestTensorsDirRecorded:
+    """Tests for the Tensors folder that a domain records."""
+
+    def test_from_folder(self, domain, collect_with_tensors):
+        """Check that Tensors unpacked from a source folder are recorded."""
+        collect_with_tensors({}, index=3)
+        assert domain.tensors_dir == domain.workdir / 'Tensors/Tensors_003'
+
+    def test_from_folder_other_results(self, domain, collect_with_tensors,
+                                       tmp_path):
+        """Check that the renamed Tensors folder is the one recorded."""
+        collect_with_tensors({}, index=3, results_dir=tmp_path/'results')
+        assert domain.tensors_dir == domain.workdir / 'Tensors/Tensors_001'
+        assert domain.tensors_dir.is_dir()
+
+    def test_no_tensors(self, domain, src_dir):
+        """Check that no Tensors folder is recorded without Tensors."""
+        filesystem_from_dict(dict.fromkeys(_DOMAIN_INPUT_FILES, ''), src_dir)
+        domain.collect_input_files(src_dir)
+        assert domain.refcalc_required
+        assert domain.tensors_dir is None
+
+    def test_tensors_incomplete(self, domain, collect_with_tensors):
+        """Check that incomplete Tensors are not recorded."""
+        root = dict.fromkeys(_DOMAIN_INPUT_FILES, '')
+        collect_with_tensors(root, {'POSCAR': ''})
+        assert domain.refcalc_required
+        assert domain.tensors_dir is None
+
+
 class TestRootIvbeamsIgnored:
     """Tests for the message about an IVBEAMS in the domain root."""
 
@@ -557,6 +587,11 @@ class TestCollectFromZip:
             # pylint: disable-next=protected-access       # OK in tests
             domain._collect_inputs_from_tensor_file(tmp_path / zip_path)
         return _call
+
+    def test_tensors_dir_recorded(self, domain, zip_in_tensors):
+        """Check that the Tensors unpacked from the zip are recorded."""
+        zip_in_tensors({'Tensors': {'Tensors_005.zip': ''}})
+        assert domain.tensors_dir == domain.workdir / 'Tensors/Tensors_001'
 
     def test_deltas_next_to_tensors(self, domain, zip_in_tensors):
         """Check that Deltas next to the zip get the new index."""
