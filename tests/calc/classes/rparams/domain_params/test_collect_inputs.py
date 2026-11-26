@@ -482,6 +482,27 @@ class TestTensorsDirRecorded:
         assert domain.tensors_dir == domain.workdir / 'Tensors/Tensors_001'
         assert domain.tensors_dir.is_dir()
 
+    def test_keep_tensors_fails(self, domain, collect_with_tensors, mocker,
+                                tmp_path):
+        """Check that Tensors that could not be kept are not recorded."""
+        mocker.patch(f'{_MODULE}.shutil.make_archive', side_effect=OSError)
+        root = dict.fromkeys(_DOMAIN_INPUT_FILES, '')
+        collect_with_tensors(root, index=3, results_dir=tmp_path/'results')
+        assert domain.refcalc_required
+        assert domain.tensors_dir is None
+
+    def test_keep_zip_fails(self, domain, src_tensor, mocker):
+        """Check that a Tensors zip that cannot be kept is not recorded."""
+        tensor_files = dict.fromkeys(_DOMAIN_INPUT_FILES + ('IVBEAMS',), '')
+        filesystem_from_dict({'Tensors': {'Tensors_002': tensor_files}},
+                             domain.workdir)
+        mocker.patch(f'{_MODULE}.leedbase.getMaxTensorIndex', return_value=1)
+        mocker.patch(f'{_MODULE}.iotensors.unpack_tensor_file')
+        mocker.patch.object(domain, '_keep_tensors', side_effect=OSError)
+        with pytest.raises(RuntimeError):
+            domain.collect_input_files(src_tensor)
+        assert domain.tensors_dir is None
+
     def test_no_tensors(self, domain, src_dir):
         """Check that no Tensors folder is recorded without Tensors."""
         filesystem_from_dict(dict.fromkeys(_DOMAIN_INPUT_FILES, ''), src_dir)

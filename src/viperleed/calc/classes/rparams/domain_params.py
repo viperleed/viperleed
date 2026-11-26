@@ -194,12 +194,12 @@ class DomainParameters:
                             f'{DEFAULT_TENSORS} directory. A new '
                             'reference calculation is required.')
             raise
-        self.tensors_dir = tensor_dir
         if keep:
             src_zip = (src / DEFAULT_TENSORS
                        / _archive_name(DEFAULT_TENSORS, tensor_index))
             self._keep_tensors(tensor_dir, src_zip)
         self._copy_deltas(src / DEFAULT_DELTAS, tensor_index, work_index)
+        self.tensors_dir = tensor_dir
 
     def _collect_inputs_from_tensor_file(self, src_zip):
         """Fetch input files from a user-given tensor archive."""
@@ -221,7 +221,6 @@ class DomainParameters:
             _LOGGER.error(f'Required file {file} for {self} not found '
                           f'in {DEFAULT_TENSORS} directory {tensor_dir}')
             raise
-        self.tensors_dir = tensor_dir
         # Deltas may sit next to the Tensors folder (same index)
         match = re.fullmatch(rf'{DEFAULT_TENSORS}_(\d+)', src_zip.stem)
         src_deltas_dir = src_zip.parent.parent / DEFAULT_DELTAS
@@ -232,6 +231,7 @@ class DomainParameters:
         self._keep_tensors(tensor_dir, src_zip)
         if src_index is not None:
             self._copy_deltas(src_deltas_dir, src_index, work_index)
+        self.tensors_dir = tensor_dir
 
     def _keep_tensors(self, tensor_dir, src_zip):
         """Hand back the Tensors in `tensor_dir` with the results.
