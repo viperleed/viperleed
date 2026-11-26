@@ -140,6 +140,28 @@ class TestCheckDomainConsistent:
         expect_log = 'Energy range is mismatched'
         assert expect_log in caplog.text
 
+    _theo_energies_not_given = {
+        'missing': '',
+        'partial': 'THEO_ENERGIES = 50 _ _\n',
+        }
+
+    @parametrize(contents=_theo_energies_not_given.values(),
+                 ids=_theo_energies_not_given)
+    def test_tensors_energies_not_given(self, contents, domain, rpars):
+        """Check that the domain energies fill those Tensors lack."""
+        self.write_tensors_params(domain, contents)
+        result = _check_domain_consistent(domain, rpars)
+        assert not result
+        assert not domain.refcalc_required
+
+    def test_tensors_energies_not_given_mismatched(self, domain, rpars):
+        """Check that domain energies used for Tensors are compared."""
+        self.write_tensors_params(domain, '')
+        domain.rpars.THEO_ENERGIES = TheoEnergies(50, 101, 3)
+        result = _check_domain_consistent(domain, rpars)
+        assert result == ['THEO_ENERGIES']
+        assert domain.refcalc_required
+
     def test_wider_tensors_energies(self, domain, rpars):
         """Check that Tensors with a wider energy range need no refcalc."""
         self.write_tensors_params(domain, 'THEO_ENERGIES = 50 302 3\n')

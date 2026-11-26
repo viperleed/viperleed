@@ -719,8 +719,9 @@ def _check_domain_consistent(domain, main_rpars):
         THEO_ENERGIES, BEAM_INCIDENCE and LMAX are those of the
         PARAMETERS in the Tensors of `domain` (domain.tensors_dir),
         i.e., those the Tensors were calculated with, rather than
-        those in domain.rpars. If that file cannot be read, a new
-        reference calculation is required.
+        those in domain.rpars. Values that this file does not give
+        are taken from domain.rpars. If the file cannot be read, a
+        new reference calculation is required.
     """
     inconsistent_params = []
     if domain.refcalc_required:  # No/incomplete tensors or supercell
@@ -798,19 +799,21 @@ def _read_tensors_parameters(domain):
         return None
     params_file = tensors_dir / 'PARAMETERS'
     try:
-        return _read_parameters_checked_for_domain(params_file)
-    except (OSError, parameters.errors.ParameterError) as exc:
+        return _read_parameters_checked_for_domain(params_file, domain.rpars)
+    except (OSError, ValueError, parameters.errors.ParameterError) as exc:
         logger.warning(f'Could not read {params_file} for {domain} '
                        f'({type(exc).__name__}: {exc}). A new reference '
                        'calculation is required.')
     return None
 
 
-def _read_parameters_checked_for_domain(params_file):
+def _read_parameters_checked_for_domain(params_file, domain_rpars):
     """Return an Rparams with the domain-consistency values in `params_file`.
 
     Only THEO_ENERGIES, BEAM_INCIDENCE and LMAX are interpreted.
     Other parameters are ignored, so that they need no slab.
+    THEO_ENERGIES values that `params_file` does not give are
+    taken from `domain_rpars`, i.e., those derived for the domain.
 
     Raises
     ------
@@ -819,12 +822,18 @@ def _read_parameters_checked_for_domain(params_file):
     ParameterError
         If one of the parameters is not recognized, or one of the
         parameters interpreted has an invalid value.
+    ValueError
+        If the THEO_ENERGIES completed from `domain_rpars` are
+        inconsistent.
     """
     rpars = parameters.read(params_file)
     checked = {'THEO_ENERGIES', 'BEAM_INCIDENCE', 'LMAX'}
     for param in set(rpars.readParams) - checked:
         del rpars.readParams[param]
     parameters.interpret(rpars, silent=True)
+    # Tensors made without THEO_ENERGIES in PARAMETERS (e.g., with
+    # energies from EXPBEAMS) do not store all the values used
+    rpars.THEO_ENERGIES.set_undefined_values(*domain_rpars.THEO_ENERGIES)
     return rpars
 
 
