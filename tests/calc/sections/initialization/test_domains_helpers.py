@@ -208,7 +208,6 @@ SYMMETRY_EPS = 0.1
         assert not domain.refcalc_required
 
     _unreadable = {
-        'missing': None,
         'unknown param': 'NOT_A_PARAMETER = 3\n',
         'bad value': 'THEO_ENERGIES = fifty\n',
         }
@@ -217,15 +216,24 @@ SYMMETRY_EPS = 0.1
     def test_tensors_params_unreadable(self, contents, domain, rpars, caplog):
         """Check that a refcalc is needed if Tensors' PARAMETERS is bad."""
         params_file = domain.tensors_dir / 'PARAMETERS'
-        if contents is None:
-            params_file.unlink()
-        else:
-            self.write_tensors_params(domain, contents)
+        self.write_tensors_params(domain, contents)
         with caplog.at_level('WARNING'):
             result = _check_domain_consistent(domain, rpars)
         assert not result
         assert domain.refcalc_required
         expect_log = f'Could not read {params_file} for domain fake'
+        assert expect_log in caplog.text
+
+    def test_tensors_params_missing(self, domain, rpars, caplog):
+        """Check that a missing Tensors' PARAMETERS logs one warning."""
+        params_file = domain.tensors_dir / 'PARAMETERS'
+        params_file.unlink()
+        with caplog.at_level('WARNING'):
+            result = _check_domain_consistent(domain, rpars)
+        assert not result
+        assert domain.refcalc_required
+        assert [r.levelname for r in caplog.records] == ['WARNING']
+        expect_log = f'Found no {params_file} for domain fake'
         assert expect_log in caplog.text
 
     def test_no_tensors_dir(self, domain, rpars, caplog):

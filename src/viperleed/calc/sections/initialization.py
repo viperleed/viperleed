@@ -798,6 +798,10 @@ def _read_tensors_parameters(domain):
                        'A new reference calculation is required.')
         return None
     params_file = tensors_dir / 'PARAMETERS'
+    if not params_file.is_file():  # parameters.read would log an error
+        logger.warning(f'Found no {params_file} for {domain}. A new '
+                       'reference calculation is required.')
+        return None
     try:
         return _read_parameters_checked_for_domain(params_file, domain.rpars)
     except (OSError, ValueError, parameters.errors.ParameterError) as exc:
