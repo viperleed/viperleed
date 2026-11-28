@@ -186,10 +186,13 @@ class Rparams:
         self.ZIP_COMPRESSION_LEVEL = DEFAULTS['ZIP_COMPRESSION_LEVEL']
 
         # ViPErLEED JAX plugin parameters
-        self.VLJ_ALGO = DEFAULTS['VLJ_ALGO']  # algorithms to be used
-        self.VLJ_BATCH = DEFAULTS['VLJ_BATCH']  # batch size for VLJ
-        self.VLJ_CONFIG = DEFAULTS['VLJ_CONFIG']  # configuration for VLJ
-        self.vlj_algo_settings = DEFAULTS['vlj_algo_settings']  # settings for each algorithm
+        # Copies, as the interpreter edits them in place. VLJ_ALGO:
+        # algorithms to be used; VLJ_BATCH: batch sizes; VLJ_CONFIG:
+        # configuration; vlj_algo_settings: settings of each algorithm
+        self.VLJ_ALGO = copy.deepcopy(DEFAULTS['VLJ_ALGO'])
+        self.VLJ_BATCH = copy.deepcopy(DEFAULTS['VLJ_BATCH'])
+        self.VLJ_CONFIG = copy.deepcopy(DEFAULTS['VLJ_CONFIG'])
+        self.vlj_algo_settings = copy.deepcopy(DEFAULTS['vlj_algo_settings'])
 
         # RUN VARIABLES
         self.timer = ExecutionTimer()
