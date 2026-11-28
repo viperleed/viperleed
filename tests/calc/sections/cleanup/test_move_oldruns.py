@@ -213,15 +213,21 @@ class TestFindNextWorkistoryContents:
         assert set(directories) == collected_dirs
 
     _wildcard_files = {
-        'POSCAR_some_intermediate',   # POSCAR_*_intermediate
-        'VIBROCC_some_intermediate',  # VIBROCC_*_intermediate
-        'some_history.npz',           # *_history.npz
+        'POSCAR_TLOpt_1_CMAES_intermediate',   # POSCAR_TLOpt_*_intermediate
+        'VIBROCC_TLOpt_1_CMAES_intermediate',  # VIBROCC_TLOpt_*_intermediate
+        'TLOpt_1_CMAES_history.npz',           # TLOpt_*_history.npz
         }
 
     def test_prerun_wildcards(self, rpars, tmp_path):
         """Check that prerun collects files matching wildcard entries."""
         plain_files = {'POSCAR_bulk', 'THEOBEAMS.csv'}  # SUPP, OUT
-        not_matching = {'POSCAR_some_other', 'history.npz'}
+        not_matching = {  # Not written by viperleed
+            'POSCAR_TLOpt_1_CMAES',
+            'POSCAR_user_intermediate',
+            'VIBROCC_user_intermediate',
+            'history.npz',
+            'my_history.npz',
+            }
         collected = self._wildcard_files | plain_files
         for name in (*collected, *not_matching):
             (tmp_path / name).touch()
@@ -235,7 +241,8 @@ class TestFindNextWorkistoryContents:
         work_dir = tmp_path / 'work'
         other_dir.mkdir()
         work_dir.mkdir()
-        in_other = {'POSCAR_other_intermediate', 'other_history.npz'}
+        in_other = {'POSCAR_TLOpt_2_SLSQP_intermediate',
+                    'TLOpt_2_SLSQP_history.npz'}
         for name in in_other:
             (other_dir / name).touch()
         for name in self._wildcard_files:

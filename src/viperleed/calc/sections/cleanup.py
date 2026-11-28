@@ -56,7 +56,7 @@ _SUPP_FILES = (
     'POSCAR_bulk',
     'POSCAR_mincell',
     'POSCAR_oricell',
-    'POSCAR_*_intermediate',
+    'POSCAR_TLOpt_*_intermediate',
     'POSCAR_vacuum_corrected',
     'refcalc-FIN',
     'refcalc-PARAM',
@@ -70,8 +70,8 @@ _SUPP_FILES = (
     'superpos-CONTRIN',
     'superpos-PARAM',
     'VIBROCC_generated',
-    'VIBROCC_*_intermediate',
-    '*_history.npz'
+    'VIBROCC_TLOpt_*_intermediate',
+    'TLOpt_*_history.npz'
     )
 
 _SUPP_DIRS = (
