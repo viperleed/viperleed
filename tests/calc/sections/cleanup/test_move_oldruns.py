@@ -230,16 +230,19 @@ class TestFindNextWorkistoryContents:
         assert set(files) == collected
 
     def test_prerun_wildcards_other_dir(self, rpars, tmp_path):
-        """Check that prerun does not collect files outside the cwd."""
+        """Check that prerun collects matching files only from the cwd."""
         other_dir = tmp_path / 'other'
         work_dir = tmp_path / 'work'
         other_dir.mkdir()
         work_dir.mkdir()
-        for name in self._wildcard_files:
+        in_other = {'POSCAR_other_intermediate', 'other_history.npz'}
+        for name in in_other:
             (other_dir / name).touch()
+        for name in self._wildcard_files:
+            (work_dir / name).touch()
         with execute_in_dir(work_dir):
             files, _ = _find_next_workistory_contents(rpars, prerun=True)
-        assert not files
+        assert set(files) == self._wildcard_files
 
 
 class TestFindNextWorkistoryDirName:
