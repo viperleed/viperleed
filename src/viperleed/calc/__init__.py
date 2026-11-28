@@ -53,7 +53,18 @@ import multiprocessing as mp
 
 LOGGER = logging.getLogger(__name__)
 
-if not mp.parent_process():  # Only in the main process
+
+def _in_main_process():
+    """Return whether this is the main (i.e., not a child) process."""
+    # multiprocessing.parent_process() needs Python >= 3.8. Besides,
+    # in a spawned child it is still None while the child unpickles
+    # its target (i.e., while this module is imported), since it is
+    # set only when the child starts running. The name is instead
+    # set to the child's one (e.g., 'Process-1') before that.
+    return mp.current_process().name == 'MainProcess'
+
+
+if _in_main_process():
     try:
         mp.set_start_method("spawn", force=False)                               # TODO: we could add a command-line option that allows the use of force=True
     except RuntimeError:
