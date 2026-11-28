@@ -186,13 +186,13 @@ class Rparams:
         self.ZIP_COMPRESSION_LEVEL = DEFAULTS['ZIP_COMPRESSION_LEVEL']
 
         # ViPErLEED JAX plugin parameters
-        # Copies, as the interpreter edits them in place. VLJ_ALGO:
-        # algorithms to be used; VLJ_BATCH: batch sizes; VLJ_CONFIG:
-        # configuration; vlj_algo_settings: settings of each algorithm
-        self.VLJ_ALGO = copy.deepcopy(DEFAULTS['VLJ_ALGO'])
-        self.VLJ_BATCH = copy.deepcopy(DEFAULTS['VLJ_BATCH'])
-        self.VLJ_CONFIG = copy.deepcopy(DEFAULTS['VLJ_CONFIG'])
-        self.vlj_algo_settings = copy.deepcopy(DEFAULTS['vlj_algo_settings'])
+        # VLJ_ALGO: algorithms to be used; VLJ_BATCH: batch sizes;
+        # VLJ_CONFIG: configuration; vlj_algo_settings: settings of
+        # each algorithm
+        self.VLJ_ALGO = self.get_default('VLJ_ALGO')
+        self.VLJ_BATCH = self.get_default('VLJ_BATCH')
+        self.VLJ_CONFIG = self.get_default('VLJ_CONFIG')
+        self.vlj_algo_settings = self.get_default('vlj_algo_settings')
 
         # RUN VARIABLES
         self.timer = ExecutionTimer()
@@ -317,10 +317,9 @@ class Rparams:
             value = DEFAULTS[param]
         except KeyError as err:
             raise ValueError(f'No default found for parameter {param}') from err
+        value = copy.deepcopy(value)  # Callers may edit it in place
         if isinstance(value, tuple):
             value = list(value)
-        elif isinstance(value, dict):
-            value = copy.deepcopy(value)
 
         # See if param is a special one
         return cls._to_simple_or_special_param(param, value)
