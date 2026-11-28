@@ -18,6 +18,7 @@ import pytest
 from pytest_cases import parametrize, parametrize_with_cases
 
 from viperleed import __version__
+from viperleed.calc.classes.rparams.defaults import DEFAULTS
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.classes.rparams.special.l_max import LMax
 from viperleed.calc.classes.rparams.special.layer_cuts import (
@@ -1605,6 +1606,16 @@ class TestV0Real(_TestInterpretBase):
 class TestVLJParameters(_TestInterpretBase):
     """Tests for interpreting VLJ parameters."""
 
+    @staticmethod
+    def check_merged_over_defaults(settings, user_values, defaults):
+        """Check that settings are the user_values merged over defaults."""
+        # The user values must differ from the defaults, otherwise
+        # dropping one of them would go unnoticed. Defaults must
+        # also remain that the user did not give.
+        assert all(defaults.get(k) != v for k, v in user_values.items())
+        assert set(defaults) - set(user_values)
+        assert settings == {**defaults, **user_values}
+
     def test_interpret_vlj_algo(self, interpreter):
         """Check assignment of valid VLJ_ALGO list."""
         assignment = Assignment('CMAES, BFGS', 'VLJ_ALGO')
@@ -1615,11 +1626,13 @@ class TestVLJParameters(_TestInterpretBase):
         """Check assignment of valid vlj_algo_settings for CMAES."""
         assignment = Assignment('pop 20, max_gens 50, ftol 1e-2', 'VLJ_ALGO', flags_str='CMAES')
         interpreter.interpret_vlj_algo(assignment)
-        assert interpreter.rpars.vlj_algo_settings['CMAES'] == {
-            'pop': 20,
-            'max_gens': 50,
-            'ftol': 1e-2,
-        }
+        user_values = {'pop': 20, 'max_gens': 50, 'ftol': 1e-2}
+        defaults = DEFAULTS['vlj_algo_settings']['CMAES']
+        self.check_merged_over_defaults(
+            interpreter.rpars.vlj_algo_settings['CMAES'],
+            user_values,
+            defaults,
+            )
 
     def test_interpret_vlj_algo_settings_slsqp(self, interpreter):
         """Check assignment of valid vlj_algo_settings for SLSQP."""
@@ -1654,8 +1667,11 @@ class TestVLJParameters(_TestInterpretBase):
             'VLJ_CONFIG'
         )
         interpreter.interpret_vlj_config(assignment)
-        assert interpreter.rpars.VLJ_CONFIG == {
+        user_values = {
             'precondition': False,
             'recalc_ref_t_matrices': True,
             't-leed-l_max': 4,
-        }
+            }
+        self.check_merged_over_defaults(interpreter.rpars.VLJ_CONFIG,
+                                        user_values,
+                                        DEFAULTS['VLJ_CONFIG'])
