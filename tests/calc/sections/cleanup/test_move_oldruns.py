@@ -176,8 +176,13 @@ class TestFindNextWorkistoryContents:
 
     def test_prerun(self, rpars, mocker):
         """Check expected results for a prerun call."""
-        mocker.patch(f'{_MODULE}._OUT_FILES', ('output1.dat',))
-        mocker.patch(f'{_MODULE}._SUPP_FILES', ('supp1.txt',))
+        # Skipped files would be collected as OUT/SUPP if they were
+        # not excluded for another reason
+        mocker.patch(f'{_MODULE}._OUT_FILES', ('output1.dat',
+                                               'io_file.ext',
+                                               'ignore_me.dat'))
+        mocker.patch(f'{_MODULE}._SUPP_FILES', ('supp1.txt',
+                                                'this_file_was_generated'))
         mocker.patch(f'{_MODULE}._IOFILES', ('io_file.ext',))
         rpars.manifest.add('ignore_me.dat')
         rpars.files_to_out.add('this_file_was_generated')
@@ -188,7 +193,7 @@ class TestFindNextWorkistoryContents:
             }
         skipped_files = {
             'another_file.txt',         # Not a known file
-            'io_file.ext'               # IO
+            'io_file.ext',              # IO
             'ignore_me.dat',            # in manifest
             'this_file_was_generated',  # in files_to_out
             }
