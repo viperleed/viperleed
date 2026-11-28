@@ -516,11 +516,6 @@ def _collect_worhistory_contents(rpars, prerun, to_path):
                             'Files in directory may get overwritten.')
 
 
-def _matches_any(file_name, patterns):
-    """Return whether file_name matches any of the (wildcard) patterns."""
-    return any(fnmatchcase(file_name, pattern) for pattern in patterns)
-
-
 def _find_next_workistory_contents(rpars, prerun):
     """Return files/folders for a fresh workhistory directory."""
     all_dirs = (f.name for f in Path().iterdir() if f.is_dir())
@@ -539,8 +534,8 @@ def _find_next_workistory_contents(rpars, prerun):
             and f not in _IOFILES
             and (
                 f.endswith(".log")
-                or _matches_any(f, _OUT_FILES)
-                or _matches_any(f, _SUPP_FILES)
+                or any(fnmatchcase(f, pattern)
+                       for pattern in (*_OUT_FILES, *_SUPP_FILES))
             )
         ]
         directories = [d for d in all_dirs if d in (DEFAULT_SUPP, DEFAULT_OUT)]
