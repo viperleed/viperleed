@@ -92,6 +92,11 @@ class TestCollectDeltaFiles:
         assert not caplog.text
 
 
+def _concrete(file_names):
+    """Return file_names with a valid name in place of each wildcard."""
+    return tuple(f.replace('*', 'some') for f in file_names)
+
+
 class TestCollectSuppOut:
     """Tests for _collect_out_contents and _collect_supp_contents."""
 
@@ -108,7 +113,7 @@ class TestCollectSuppOut:
     @property
     def to_out(self):
         """Files that should be stored in OUT."""
-        to_out = {f: f'{f} contents' for f in _OUT_FILES}
+        to_out = {f: f'{f} contents' for f in _concrete(_OUT_FILES)}
         to_out.update(self.generated)
         to_out.update({f'R_{s}_OUT_R=0.123': f'R factor {s} contents'
                        for s in ('refcalc', 'superpos', 'some-other-section')})
@@ -119,7 +124,7 @@ class TestCollectSuppOut:
         """Files that should be stored in SUPP."""
         generated = self.generated
         to_supp = {f: f'{f} contents'
-                   for f in _SUPP_FILES
+                   for f in _concrete(_SUPP_FILES)
                    if f not in generated}
         to_supp.update({d: {'test': f'test file in {d}'} for d in _SUPP_DIRS})
         to_supp[f'not-a-{LOG_PREFIX}-log.log'] = 'some log contents'
@@ -140,6 +145,9 @@ class TestCollectSuppOut:
     def fixture_work_tree(self, workdir):
         """Create files to be moved to SUPP/OUT at `workdir`."""
         filesystem_from_dict(self.tree, workdir)
+        # Names must be valid on all platforms (e.g., no wildcards)
+        invalid_chars = set('<>:"/\\|?*')
+        assert not any(invalid_chars & set(p.name) for p in workdir.rglob('*'))
         return workdir
 
     @fixture(name='run')
