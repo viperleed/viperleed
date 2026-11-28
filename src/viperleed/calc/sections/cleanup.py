@@ -13,6 +13,7 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2021-06-04'
 __license__ = 'GPLv3+'
 
+from fnmatch import fnmatchcase
 from functools import wraps
 import logging
 from pathlib import Path
@@ -515,6 +516,11 @@ def _collect_worhistory_contents(rpars, prerun, to_path):
                             'Files in directory may get overwritten.')
 
 
+def _matches_any(file_name, patterns):
+    """Return whether file_name matches any of the (wildcard) patterns."""
+    return any(fnmatchcase(file_name, pattern) for pattern in patterns)
+
+
 def _find_next_workistory_contents(rpars, prerun):
     """Return files/folders for a fresh workhistory directory."""
     all_dirs = (f.name for f in Path().iterdir() if f.is_dir())
@@ -525,17 +531,6 @@ def _find_next_workistory_contents(rpars, prerun):
         # may have already been copied to SUPP/OUT: the sole purpose
         # is **removing them** from the root directory (via
         # fs_utils.move in _collect_worhistory_contents).
-
-        # glob for any wildcards
-        supp_files_resolved = set()
-        for pattern in _SUPP_FILES:
-            supp_files_resolved.update(Path().glob(pattern))
-
-        # glob for any wildcards
-        out_files_resolved = set()
-        for pattern in _OUT_FILES:
-            out_files_resolved.update(Path().glob(pattern))
-
         files = [
             f
             for f in all_files
@@ -544,8 +539,8 @@ def _find_next_workistory_contents(rpars, prerun):
             and f not in _IOFILES
             and (
                 f.endswith(".log")
-                or f in out_files_resolved
-                or f in supp_files_resolved
+                or _matches_any(f, _OUT_FILES)
+                or _matches_any(f, _SUPP_FILES)
             )
         ]
         directories = [d for d in all_dirs if d in (DEFAULT_SUPP, DEFAULT_OUT)]

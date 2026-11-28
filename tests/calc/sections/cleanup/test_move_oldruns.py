@@ -212,6 +212,35 @@ class TestFindNextWorkistoryContents:
         assert set(files) == collected_files
         assert set(directories) == collected_dirs
 
+    _wildcard_files = {
+        'POSCAR_some_intermediate',   # POSCAR_*_intermediate
+        'VIBROCC_some_intermediate',  # VIBROCC_*_intermediate
+        'some_history.npz',           # *_history.npz
+        }
+
+    def test_prerun_wildcards(self, rpars, tmp_path):
+        """Check that prerun collects files matching wildcard entries."""
+        plain_files = {'POSCAR_bulk', 'THEOBEAMS.csv'}  # SUPP, OUT
+        not_matching = {'POSCAR_some_other', 'history.npz'}
+        collected = self._wildcard_files | plain_files
+        for name in (*collected, *not_matching):
+            (tmp_path / name).touch()
+        with execute_in_dir(tmp_path):
+            files, _ = _find_next_workistory_contents(rpars, prerun=True)
+        assert set(files) == collected
+
+    def test_prerun_wildcards_other_dir(self, rpars, tmp_path):
+        """Check that prerun does not collect files outside the cwd."""
+        other_dir = tmp_path / 'other'
+        work_dir = tmp_path / 'work'
+        other_dir.mkdir()
+        work_dir.mkdir()
+        for name in self._wildcard_files:
+            (other_dir / name).touch()
+        with execute_in_dir(work_dir):
+            files, _ = _find_next_workistory_contents(rpars, prerun=True)
+        assert not files
+
 
 class TestFindNextWorkistoryDirName:
     """Tests for the _find_next_workistory_dir_name helper."""
