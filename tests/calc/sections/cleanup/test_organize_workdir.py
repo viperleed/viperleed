@@ -146,7 +146,7 @@ class TestCollectSuppOut:
         """Create files to be moved to SUPP/OUT at `workdir`."""
         filesystem_from_dict(self.tree, workdir)
         # Names must be valid on all platforms (e.g., no wildcards)
-        invalid_chars = set('<>:"/\\|?*')
+        invalid_chars = set('<>:"\\|?*')
         assert not any(invalid_chars & set(p.name) for p in workdir.rglob('*'))
         return workdir
 

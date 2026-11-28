@@ -1672,6 +1672,9 @@ class TestVLJParameters(_TestInterpretBase):
             'recalc_ref_t_matrices': True,
             't-leed-l_max': 4,
             }
-        self.check_merged_over_defaults(interpreter.rpars.VLJ_CONFIG,
-                                        user_values,
-                                        DEFAULTS['VLJ_CONFIG'])
+        defaults = DEFAULTS['VLJ_CONFIG']
+        self.check_merged_over_defaults(
+            interpreter.rpars.VLJ_CONFIG,
+            user_values,
+            defaults,
+            )

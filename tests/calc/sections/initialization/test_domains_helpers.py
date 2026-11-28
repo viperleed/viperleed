@@ -203,7 +203,6 @@ class TestInheritFromMain:
         args, _ = domain.rpars.inherit_from.call_args
         assert all(inherited in args for inherited in self.expect_inherited)
 
-        # BEAMLIST and IVBEAMS copied to the domain
         self.check_copied(mocks['copy'], domain)
 
         # LMAX updated for TL_VERSION <= 1.6.0
@@ -235,7 +234,6 @@ class TestInheritFromMain:
         # LMAX should NOT be updated (since TL_VERSION > 1.6.0)
         assert domain.rpars.LMAX.max != main_rpars.LMAX.max
 
-        # BEAMLIST and IVBEAMS copied
         self.check_copied(mocks['copy'], domain)
         # But no parameters modified
         mocks['modify'].assert_not_called()  # All consistent

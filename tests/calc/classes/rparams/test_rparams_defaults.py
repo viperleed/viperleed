@@ -22,9 +22,13 @@ def test_vlj_defaults_not_shared(param):
     value = getattr(Rparams(), param)
     assert value == DEFAULTS[param]
     assert value is not DEFAULTS[param]
-    if param == 'vlj_algo_settings':
-        for algo, settings in value.items():
-            assert settings is not DEFAULTS[param][algo]
+
+
+def test_vlj_algo_settings_not_shared():
+    """Check that Rparams gets its own copy of each algorithm's settings."""
+    defaults = DEFAULTS['vlj_algo_settings']
+    for algo, settings in Rparams().vlj_algo_settings.items():
+        assert settings is not defaults[algo]
 
 
 @parametrize(param=('VLJ_ALGO', 'VLJ_BATCH',
