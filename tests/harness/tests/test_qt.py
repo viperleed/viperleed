@@ -27,6 +27,9 @@ _DISPLAY_MARKS = {  # pylint: disable=R6101
     'show but offscreen': ('offscreen', (qt.SHOW_WINDOWS_OPTION,),
                            'test_offscreen'),
     }
+# A conftest that gives sample tests the fixtures of the GUI tests.
+# Loaded after the qt plugin, which tests.gui.conftest imports.
+_GUI_CONFTEST = "pytest_plugins = ('tests.gui.conftest',)\n"
 _HIDE_PLUGIN = 'hide_pyqt5'
 _HIDE_FILES = {  # A plugin, loaded before qt, that hides PyQt5
     _HIDE_PLUGIN: "import sys\nsys.modules['PyQt5'] = None\n",
@@ -42,6 +45,13 @@ def test_display():
 def test_offscreen():
     pass
 """
+_NO_PYTEST_QT_PLUGIN = 'hide_pytest_qt'
+# Options to run as if pytest-qt were not installed: it is hidden
+# before the qt plugin looks for it, and not loaded automatically
+_NO_PYTEST_QT_ARGS = ('-p', _NO_PYTEST_QT_PLUGIN, '-p', f'no:{qt.PYTEST_QT}')
+_NO_PYTEST_QT_FILES = {
+    _NO_PYTEST_QT_PLUGIN: "import sys\nsys.modules['pytestqt'] = None\n",
+    }
 # QT_QPA_PLATFORM before the run, options, and its value in the tests
 _PLATFORMS = {  # pylint: disable=R6101
     'default': (None, (), 'offscreen'),
@@ -60,6 +70,30 @@ def test_qtbot(qtbot):
 
 def test_unrelated():
     pass
+"""
+# Options of the run, its outcomes, and lines expected in its output
+_WIDGET_RUNS = {  # pylint: disable=R6101
+    'no pytest-qt': (_NO_PYTEST_QT_ARGS,
+                     {'passed': 1, 'skipped': 1},
+                     ['*optional dependency pytest-qt not available*']),
+    'no pytest-qt, require-all': (
+        (*_NO_PYTEST_QT_ARGS, _REQUIRE),
+        {'passed': 1, 'errors': 1},  # Fail in qapp
+        [f'*optional dependency pytest-qt not available*{_REQUIRE}*'],
+        ),
+    'pytest-qt': ((), {'passed': 2}, []),
+    }
+# Uses Qt without widgets, or creates a widget via qapp
+_WIDGETS_FILE = f"""
+def test_no_widget(import_with_qt):
+    qtc = import_with_qt('{qt.BINDING}.QtCore')
+    obj = qtc.QObject()
+    assert obj.parent() is None
+
+def test_widget(import_with_qt, qapp):
+    qtw = import_with_qt('{qt.BINDING}.QtWidgets')
+    assert qtw.QApplication.instance() is qapp
+    qtw.QWidget()
 """
 
 
@@ -156,3 +190,24 @@ def test_pytest_qt_wrong_api(pytester, monkeypatch):
     result.stderr.fnmatch_lines([
         f"*{qt.PYTEST_QT_API_ENV}='pyqt6' is not supported*",
         ])
+
+
+@pytest.mark.slow  # About 1 s per case (pytester, subprocess)
+@pytest.mark.usefixtures('qapp')  # Skip if pytest-qt cannot be used
+@parametrize('args,outcomes,lines', _WIDGET_RUNS.values(), ids=_WIDGET_RUNS)
+def test_qapp_only_for_widgets(args, outcomes, lines, pytester):
+    """Check that only tests creating widgets need pytest-qt.
+
+    Tests that use Qt without creating widgets run without pytest-qt
+    (also with --require-all). Those that create widgets request qapp:
+    they have a QApplication, or are skipped (or fail with
+    --require-all) without pytest-qt, rather than aborting the Python
+    interpreter. The tests run in a subprocess, so that no
+    QApplication exists beforehand.
+    """
+    pytester.makepyfile(conftest=_GUI_CONFTEST,
+                        test_sample=_WIDGETS_FILE,
+                        **_NO_PYTEST_QT_FILES)
+    result = run_pytest(pytester, *args, '-rs', own_process=True)
+    result.assert_outcomes(**outcomes)
+    result.stdout.fnmatch_lines(lines)
