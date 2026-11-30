@@ -77,20 +77,58 @@ def readBEAMLIST(filename="BEAMLIST"):
     return beamlist
 
 
-class _IVBeamsReader(InputFileReader):
-    """Iterate the header and the non-empty lines of an IVBEAMS file.
+_IVBEAMS_SPACERS = str.maketrans('()|', '   ')
 
-    The first line is the header, and is returned even if empty.
-    Lines left empty after removing comments are skipped.
+
+class _IVBeamsReader(InputFileReader):
+    """Iterate the header and the beams of an IVBEAMS file.
+
+    The first line is the header, and is returned even if empty. For
+    all other lines, the (h, k) pair read from the first two columns
+    is returned. Lines left empty after removing comments, and lines
+    with a single element are skipped.
     """
 
     def _read_one_line(self, line):
-        """Return the header, or `line` if not empty."""
+        """Return the header or the (h, k) beam from `line`."""
+        # Ignore brackets and vbars, except as spacers
+        tokens = line.translate(_IVBEAMS_SPACERS).split()
         if self._current_line == 1:  # Header
+            if len(tokens) >= 2 and self._parse_hk(tokens) is not None:
+                logger.warning(
+                    'It looks like the first line in the IVBEAMS file '
+                    'may contain data. Note that the first line should '
+                    'be a header line, so the data will not be read.'
+                    )
             return line
-        if not line:
+        if not tokens:
             raise ShouldSkipLineError
-        return line
+        if len(tokens) == 1:
+            logger.warning(f'Line {self._current_line} of IVBEAMS has '
+                           f'only one element and will be skipped: {line}')
+            raise ShouldSkipLineError
+        beam = self._parse_hk(tokens)
+        if beam is None:
+            logger.error(f'Error reading IVBEAMS line {self._current_line}: '
+                         f'{line}')
+            raise ValueError(f'Invalid beam in IVBEAMS line '
+                             f'{self._current_line}: {line!r}')
+        return beam
+
+    @staticmethod
+    def _parse_hk(tokens):
+        """Return (h, k) from the first two `tokens`, or None."""
+        indices = []
+        for token in tokens[:2]:
+            try:
+                indices.append(float(token))
+            except ValueError:
+                numerator, _, denominator = token.partition('/')
+                try:
+                    indices.append(float(numerator) / float(denominator))
+                except (ValueError, ZeroDivisionError):
+                    return None
+        return tuple(indices)
 
 
 def readIVBEAMS(filename='IVBEAMS'):
@@ -109,52 +147,19 @@ def readIVBEAMS(filename='IVBEAMS'):
     -------
     beams : list of Beam
         One Beam for each distinct (h, k) found in the file.
+
+    Raises
+    ------
+    ValueError
+        If a line after the header does not contain a valid beam.
     """
     hklist = []
     with _IVBeamsReader(filename) as reader:
-        ivbeamlines = list(reader)
-    for linenum, line in enumerate(ivbeamlines, start=1):
-        # ignore brackets and vbars, except as spacers
-        line = line.replace("(", " ")
-        line = line.replace(")", " ")
-        line = line.replace("|", " ")
-        llist = line.split()
-        if len(llist) == 1 and linenum != 1:
-            logger.warning('A line with only one element was found in '
-                           'IVBEAMS and will be skipped: '+line)
-        elif len(llist) >= 2:
-            f = [None, None]
-            for i in range(0, 2):
-                try:
-                    f[i] = float(llist[i])
-                except ValueError:
-                    if '/' in llist[i]:
-                        try:
-                            f[i] = (float(llist[i].split('/')[0])
-                                    / float(llist[i].split('/')[1]))
-                        except ValueError:
-                            if linenum != 1:
-                                logger.error('Error reading IVBEAMS line: '
-                                             + line)
-                                raise
-                    else:
-                        if linenum != 1:
-                            logger.error('Error reading IVBEAMS line: '+line)
-                            raise
-            if linenum != 1:
-                if not (f[0], f[1]) in hklist and None not in f:
-                    hklist.append((f[0], f[1]))
-            else:
-                # check whether there is data in first line by mistake
-                if None not in f:  # data was read
-                    logger.warning(
-                        'It looks like the first line in the '
-                        'IVBEAMS file may contain data. Note that the first '
-                        'line should be a header line, so the data will not '
-                        'be read.')
-    beams = []
-    for hk in hklist:
-        beams.append(Beam(hk))
+        next(reader, None)  # Header
+        for beam in reader:
+            if beam not in hklist:
+                hklist.append(beam)
+    beams = [Beam(beam) for beam in hklist]
     logger.debug("IVBEAMS file was read successfully")
     return beams
 
