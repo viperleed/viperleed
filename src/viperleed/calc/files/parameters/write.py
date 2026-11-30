@@ -116,6 +116,7 @@ class ModifiedParameterValue:
         'V0_IMAG': '.4f',
         }
     _string_params = {   # Those for which str is enough
+        'BEAM_INCIDENCE',
         'LMAX',
         'DOMAIN',
         'N_BULK_LAYERS',
@@ -223,11 +224,6 @@ class ModifiedParameterValue:
         if self.comment:
             line = f'{line.rstrip():<35} ! {self.comment}'
         return line + '\n'
-
-    def _format_beam_incidence_value(self):
-        """Return a formatted version of BEAM_INCIDENCE."""
-        incidence = self._raw_value
-        return f'THETA {incidence.theta:.4f}, PHI {incidence.phi:.4f}'
 
     def _format_bulk_repeat_value(self):
         """Return a formatted version of BULK_REPEAT."""

@@ -158,6 +158,10 @@ class BeamIncidence(SpecialParameter, param='BEAM_INCIDENCE'):
         """Raise AttributeError, as BeamIncidence is immutable."""
         raise AttributeError(f'{type(self).__name__} is immutable')
 
+    def __str__(self):
+        """Return a string for self, as written in PARAMETERS."""
+        return f'THETA {self.theta:.4f}, PHI {self.phi:.4f}'
+
     @staticmethod
     def _to_real(value, name):
         """Return value as a real number. Raise if not possible.
