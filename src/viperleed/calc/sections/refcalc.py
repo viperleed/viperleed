@@ -19,6 +19,7 @@ import subprocess
 import fortranformat as ff
 import numpy as np
 
+from viperleed.calc.classes.rparams.defaults import DEFAULTS
 from viperleed.calc.constants import DEFAULT_TENSORS
 from viperleed.calc.files import beams
 from viperleed.calc.files import iorefcalc
@@ -32,7 +33,7 @@ from viperleed.calc.lib.version import Version
 
 logger = logging.getLogger(__name__)
 _LAST_TL_VERSION_ONE_LMAX = Version('1.6')  # Same LMAX at all energies
-_SMALL_LMAX = 6  # Below this, LMAX from PHASESHIFT_EPS is 'small'
+_SMALL_LMAX = DEFAULTS['LMAX_MIN']  # Smaller LMAX values are 'small'
 _TENSOR_INPUT_FILES = (
     # These are input/output files of the calculation that are stored
     # inside Tensors_XXX.zip files for purposes of reverting to the

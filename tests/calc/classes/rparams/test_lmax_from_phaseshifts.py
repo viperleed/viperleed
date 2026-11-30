@@ -61,16 +61,28 @@ def fixture_rpars(tmp_path):
 def test_automatic_lmax(rpars, l_largest):
     """Check that LMAX is the largest L with a large phase shift."""
     rpars.phaseshifts = _phaseshifts_up_to(l_largest)
-    rpars.updateDerivedParams()
-    assert rpars.LMAX.max == l_largest
+    # pylint: disable-next=protected-access
+    assert rpars._infer_lmax_from_phaseshifts() == l_largest
 
 
 @parametrize(l_largest=(18, 19, 20))
 def test_automatic_lmax_clipped(rpars, l_largest):
     """Check that the automatic LMAX is at most 18."""
     rpars.phaseshifts = _phaseshifts_up_to(l_largest)
+    # pylint: disable-next=protected-access
+    assert rpars._infer_lmax_from_phaseshifts() == 18
+
+
+@parametrize('l_largest,expect', ((3, (3, 6)),     # Below the minimum
+                                  (6, (6, 6)),     # At the minimum
+                                  (10, (6, 10)),
+                                  (19, (6, 18))),  # Above the maximum
+             ids=('L=3', 'L=6', 'L=10', 'L=19'))
+def test_automatic_lmax_derived(rpars, l_largest, expect):
+    """Check LMAX from updateDerivedParams when the user gives none."""
+    rpars.phaseshifts = _phaseshifts_up_to(l_largest)
     rpars.updateDerivedParams()
-    assert rpars.LMAX.max == 18
+    assert (rpars.LMAX.min, rpars.LMAX.max) == expect
 
 
 @parametrize('l_largest,warns', ((8, False), (9, True)),
@@ -113,8 +125,8 @@ def test_automatic_lmax_energy(rpars, theo_max, energy):
     rpars.phaseshifts = _phaseshifts_at_energies(L_LARGEST_AT_ENERGY)
     if theo_max is not None:
         rpars.THEO_ENERGIES = TheoEnergies(20, theo_max, 3)
-    rpars.updateDerivedParams()
-    assert rpars.LMAX.max == L_LARGEST_AT_ENERGY[energy]
+    # pylint: disable-next=protected-access
+    assert rpars._infer_lmax_from_phaseshifts() == L_LARGEST_AT_ENERGY[energy]
 
 
 @parametrize('theo_max,warns', ((75, False), (200, True)),
