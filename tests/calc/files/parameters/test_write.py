@@ -123,9 +123,9 @@ class TestModifiedParameterValue:
     # entry is {param: ({rpars_attribute: value, ...}, fmt_value)}:
     # the attributes are set on a fresh Rparams, and fmt_value is
     # the expected formatted value of param. There are no such
-    # parameters at the moment (BEAM_INCIDENCE used to be one):
-    # the entry below is only a placeholder showing the format, as
-    # an empty parametrization is a collection error.
+    # parameters at the moment: the entry below is only a placeholder
+    # showing the format, as an empty parametrization is a collection
+    # error.
     _fmt_special_values = {
         'SOME_PARAM': ({'SOME_ATTR': 1, 'OTHER_ATTR': 2}, 'A 1, B 2'),
         }
