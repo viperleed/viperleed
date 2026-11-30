@@ -17,21 +17,32 @@ from pytest_cases import fixture
 from pytest_cases import parametrize
 
 from viperleed.calc.classes.rparams.rparams import Rparams
+from viperleed.calc.classes.rparams.special.energy_range import TheoEnergies
 from viperleed.calc.classes.rparams.special.l_max import LMax
 from viperleed.calc.lib.leedbase import HARTREE_TO_EV
 from viperleed.calc.lib.version import Version
 
 N_VALUES = 21  # Up to L = 20, beyond the supported LMAX of 18
 LARGE_PHASESHIFT = 0.5
+# Largest L with a large phase shift at each phase-shift energy (eV)
+L_LARGEST_AT_ENERGY = {50: 9, 100: 12, 150: 15}
 WARNING = 'large phaseshift values being ignored'
 
 
-def _phaseshifts_up_to(l_largest):
+def _phaseshifts_up_to(l_largest, energy=100):
     """Return phase shifts of two blocks, large up to `l_largest`."""
     site_ps = ([LARGE_PHASESHIFT] * (l_largest + 1)
                + [0.0] * (N_VALUES - l_largest - 1))
     small_ps = [0.0] * N_VALUES
-    return [(100 / HARTREE_TO_EV, [small_ps, site_ps])]
+    return [(energy / HARTREE_TO_EV, [small_ps, site_ps])]
+
+
+def _phaseshifts_at_energies(l_largest_at_energy):
+    """Return phase shifts at multiple energies (eV)."""
+    return [
+        _phaseshifts_up_to(l_largest, energy)[0]
+        for energy, l_largest in l_largest_at_energy.items()
+        ]
 
 
 @fixture(name='rpars')
@@ -87,3 +98,32 @@ def test_warn_largest_ignored_value(rpars, caplog):
     expect = (f'highest value: {LARGE_PHASESHIFT} for L=10 '
               'in phase-shift block 2')
     assert expect in caplog.text
+
+
+@parametrize('theo_max,energy',
+             ((75, 100),    # Between two energies: next one above
+              (100, 150),   # On an energy: the one strictly above
+              (20, 50),     # Below all energies: the first one
+              (200, 150),   # Above all energies: the last one
+              (None, 150),  # Not set: the last one
+              ),
+             ids=('between', 'on-energy', 'below-all', 'above-all', 'unset'))
+def test_automatic_lmax_energy(rpars, theo_max, energy):
+    """Check which phase-shift energy is used to find LMAX."""
+    rpars.phaseshifts = _phaseshifts_at_energies(L_LARGEST_AT_ENERGY)
+    if theo_max is not None:
+        rpars.THEO_ENERGIES = TheoEnergies(20, theo_max, 3)
+    rpars.updateDerivedParams()
+    assert rpars.LMAX.max == L_LARGEST_AT_ENERGY[energy]
+
+
+@parametrize('theo_max,warns', ((75, False), (200, True)),
+             ids=('between', 'above-all'))
+def test_warn_large_phaseshift_energy(rpars, theo_max, warns, caplog):
+    """Check that the large-phase-shift check uses the right energy."""
+    # Large phase shifts up to L=12 at 100 eV, L=15 at 150 eV
+    rpars.LMAX = LMax(6, 13)
+    rpars.phaseshifts = _phaseshifts_at_energies(L_LARGEST_AT_ENERGY)
+    rpars.THEO_ENERGIES = TheoEnergies(20, theo_max, 3)
+    rpars.updateDerivedParams()
+    assert (WARNING in caplog.text) is warns
