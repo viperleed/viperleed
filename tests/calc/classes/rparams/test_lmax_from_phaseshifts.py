@@ -16,6 +16,7 @@ __license__ = 'GPLv3+'
 from pytest_cases import fixture
 from pytest_cases import parametrize
 
+from viperleed.calc.classes.rparams.defaults import DEFAULTS
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.classes.rparams.special.energy_range import TheoEnergies
 from viperleed.calc.classes.rparams.special.l_max import LMax
@@ -94,7 +95,7 @@ def test_warn_large_phaseshift_ignored(rpars, l_largest, warns, caplog):
     rpars.updateDerivedParams()
     assert (WARNING in caplog.text) is warns
     if warns:
-        assert 'L=9 in phase-shift block 2' in caplog.text
+        assert 'L=9 at 100.00 eV' in caplog.text
         assert rpars.halt >= 1
 
 
@@ -107,8 +108,7 @@ def test_warn_largest_ignored_value(rpars, caplog):
     second_ps[10] = LARGE_PHASESHIFT
     rpars.phaseshifts = [(100 / HARTREE_TO_EV, [first_ps, second_ps])]
     rpars.updateDerivedParams()
-    expect = (f'highest value: {LARGE_PHASESHIFT} for L=10 '
-              'in phase-shift block 2')
+    expect = f'highest value: {LARGE_PHASESHIFT} for L=10 at 100.00 eV'
     assert expect in caplog.text
 
 
@@ -129,13 +129,39 @@ def test_automatic_lmax_energy(rpars, theo_max, energy):
     assert rpars._infer_lmax_from_phaseshifts() == L_LARGEST_AT_ENERGY[energy]
 
 
-@parametrize('theo_max,warns', ((75, False), (200, True)),
-             ids=('between', 'above-all'))
-def test_warn_large_phaseshift_energy(rpars, theo_max, warns, caplog):
-    """Check that the large-phase-shift check uses the right energy."""
-    # Large phase shifts up to L=12 at 100 eV, L=15 at 150 eV
-    rpars.LMAX = LMax(6, 13)
+@parametrize('lmax,theo_max,energy',
+             ((13, 75, None),       # Up to L=12 at 100 eV: no warning
+              (13, 200, '150.00'),  # Up to L=15 at 150 eV
+              (8, 75, '100.00'),
+              (8, 200, '150.00')),
+             ids=('L13-between', 'L13-above-all',
+                  'L8-between', 'L8-above-all'))
+def test_warn_large_phaseshift_energy(rpars, lmax, theo_max, energy, caplog):
+    """Check that the warning uses and names the right energy."""
+    rpars.LMAX = LMax(6, lmax)
     rpars.phaseshifts = _phaseshifts_at_energies(L_LARGEST_AT_ENERGY)
     rpars.THEO_ENERGIES = TheoEnergies(20, theo_max, 3)
+    rpars.updateDerivedParams()
+    warns = energy is not None
+    assert (WARNING in caplog.text) is warns
+    assert (f'at {energy} eV' in caplog.text) is warns
+
+
+@parametrize('value,warns',
+             ((DEFAULTS['PHASESHIFT_EPS']['r'], False),
+              (DEFAULTS['PHASESHIFT_EPS']['r'] + 0.01, True),
+              (0.05, False)),
+             ids=('at-threshold', 'above-threshold', 'below-threshold'))
+def test_warn_threshold(rpars, value, warns, caplog):
+    """Check that only phase shifts above 'rough' PHASESHIFT_EPS warn.
+
+    A user PHASESHIFT_EPS much finer than the threshold does not
+    change which values warn.
+    """
+    rpars.LMAX = LMax(6, 8)
+    rpars.PHASESHIFT_EPS = 0.001
+    site_ps = [0.0] * N_VALUES
+    site_ps[9] = value
+    rpars.phaseshifts = [(100 / HARTREE_TO_EV, [site_ps])]
     rpars.updateDerivedParams()
     assert (WARNING in caplog.text) is warns

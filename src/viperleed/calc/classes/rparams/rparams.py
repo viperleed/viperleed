@@ -512,25 +512,26 @@ class Rparams:
                                   f'PHASESHIFT_EPS parameter (LMAX={lmax})')
                 self.LMAX.max = lmax
             else:       # sanity check: are large values ignored?
-                # Largest ignored value, its L, and its block
-                highval, l_ignored, ignored_block = 0, None, None
-                site_phaseshifts = self._phaseshifts_at_max_energy()
-                for block, site_ps in enumerate(site_phaseshifts, 1):
+                # Largest ignored value and its L, at the energy used.
+                # 'Large' means above the roughest PHASESHIFT_EPS level,
+                # independent of the (finer) user-chosen PHASESHIFT_EPS
+                large = DEFAULTS['PHASESHIFT_EPS']['r']
+                energy, site_phaseshifts = self._phaseshifts_at_max_energy()
+                highval, l_ignored = 0, None
+                for site_ps in site_phaseshifts:
                     for i, val in enumerate(site_ps):
                         # Index i is the angular momentum L
-                        if i <= self.LMAX.max or abs(val) <= 0.1:
+                        if i <= self.LMAX.max or abs(val) <= large:
                             continue
                         if abs(val) > highval:
-                            highval = abs(val)
-                            l_ignored, ignored_block = i, block
+                            highval, l_ignored = abs(val), i
                 if l_ignored is not None:
                     _LOGGER.warning(
                         'The LMAX value defined in the PARAMETERS '
                         'file leads to large phaseshift values being ignored '
-                        f'(highest value: {highval} for L={l_ignored} in '
-                        f'phase-shift block {ignored_block}). Consider '
-                        'using a higher LMAX, or defining LMAX indirectly via '
-                        'PHASESHIFT_EPS.'
+                        f'(highest value: {highval} for L={l_ignored} at '
+                        f'{energy:.2f} eV). Consider using a higher LMAX, '
+                        'or defining LMAX indirectly via PHASESHIFT_EPS.'
                         )
                     self.setHaltingLevel(1)
             # V0_REAL
@@ -547,7 +548,7 @@ class Rparams:
                 self.V0_REAL = c
 
     def _phaseshifts_at_max_energy(self):
-        """Return the site phase shifts at the highest energy needed.
+        """Return energy and phase shifts at the highest energy needed.
 
         This is the first phase-shift energy above the largest
         THEO_ENERGIES value, or the last one if there is none (or
@@ -555,6 +556,8 @@ class Rparams:
 
         Returns
         -------
+        energy : float
+            The phase-shift energy (eV) that is used.
         site_phaseshifts : list
             One sequence of phase shifts for each site/block. The
             i-th element is the phase shift for angular momentum L=i.
@@ -566,7 +569,8 @@ class Rparams:
                  if energy*leedbase.HARTREE_TO_EV > self.THEO_ENERGIES.max),
                 index
                 )
-        return self.phaseshifts[index][1]
+        energy, site_phaseshifts = self.phaseshifts[index]
+        return energy*leedbase.HARTREE_TO_EV, site_phaseshifts
 
     def _infer_lmax_from_phaseshifts(self):
         """Return the largest L with a phase shift above PHASESHIFT_EPS.
@@ -582,9 +586,10 @@ class Rparams:
             larger than PHASESHIFT_EPS.
         """
         _, max_supported = self.get_limits('LMAX')
+        _, site_phaseshifts = self._phaseshifts_at_max_energy()
         large_ell = [
             ell
-            for site_ps in self._phaseshifts_at_max_energy()
+            for site_ps in site_phaseshifts
             for ell, value in enumerate(site_ps)
             if abs(value) > self.PHASESHIFT_EPS
             ]
