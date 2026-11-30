@@ -35,7 +35,7 @@ class BeamIncidence(SpecialParameter, param='BEAM_INCIDENCE'):
         surface normal. Always between 0 and 90 degrees.
     phi : int or float
         Azimuthal angle of the incident beam, measured from
-        the x axis. Between 0 and 360 degrees (both included).
+        the x axis. At least 0 and less than 360 degrees.
     is_normal : bool
         Whether the beam is (numerically) at normal incidence.
     """
@@ -54,7 +54,7 @@ class BeamIncidence(SpecialParameter, param='BEAM_INCIDENCE'):
             by 180 degrees. Default is 0.
         phi : float, optional
             Azimuthal angle, measured from the x axis. Values
-            outside [0, 360] are brought into this range modulo
+            outside [0, 360) are brought into this range modulo
             360 degrees. Default is 0.
 
         Raises
@@ -70,11 +70,13 @@ class BeamIncidence(SpecialParameter, param='BEAM_INCIDENCE'):
             raise ValueError(f'Invalid theta={theta} for BeamIncidence. '
                              f'Must be between {-MAX_THETA} and '
                              f'{MAX_THETA} degrees')
-        if not 0 <= phi <= FULL_TURN:
-            phi %= FULL_TURN
         if theta < 0:
             theta = abs(theta)
-            phi = (phi + FULL_TURN / 2) % FULL_TURN
+            phi += FULL_TURN / 2
+        if not 0 <= phi < FULL_TURN:
+            phi %= FULL_TURN
+        if phi >= FULL_TURN:  # Rounding of a tiny negative phi
+            phi = 0.0
         object.__setattr__(self, '_theta', theta)
         object.__setattr__(self, '_phi', phi)
 

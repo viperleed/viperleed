@@ -20,7 +20,6 @@ from viperleed.calc.classes.rparams.special.beam_incidence import (
     BeamIncidence,
     )
 from viperleed.calc.classes.rparams.special.beam_incidence import (
-    FULL_TURN,
     MAX_THETA,
     )
 from viperleed.calc.files import iofdopt
@@ -77,19 +76,12 @@ def _replace_incidence_angle(rpars, which, value):
               'phi': incidence.phi,
               which: value}  # Replaces one of the two
     theta = _clip_theta(angles['theta'])
-    return _with_phi_below_full_turn(BeamIncidence(theta, angles['phi']))
+    return BeamIncidence(theta, angles['phi'])
 
 
 def _clip_theta(theta):
     """Return `theta` limited to grazing incidence."""
     return min(max(theta, -MAX_THETA), MAX_THETA)
-
-
-def _with_phi_below_full_turn(incidence):
-    """Return a BeamIncidence like `incidence` with phi in [0, 360)."""
-    if incidence.phi < FULL_TURN:
-        return incidence
-    return BeamIncidence(incidence.theta, incidence.phi % FULL_TURN)
 
 
 def get_fd_r(slab, rpars, workdir):
@@ -114,7 +106,6 @@ def get_fd_r(slab, rpars, workdir):
         R-factor for each individual beam.
     """
     rpars.TENSOR_OUTPUT = [0]
-    rpars.BEAM_INCIDENCE = _with_phi_below_full_turn(rpars.BEAM_INCIDENCE)
     main_work = Path.cwd()
     with execute_in_dir(workdir, mkdir=True):
         make_compile_logs_dir(rpars)
