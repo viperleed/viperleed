@@ -361,7 +361,7 @@ def _check_delta_energies(rpars, domains):
 
     Raises
     ------
-    RuntimeError
+    SearchError
         If the energies in any delta file do not cover the energy
         range of the search.
     """
@@ -389,7 +389,7 @@ def _check_delta_energies(rpars, domains):
             'Rerun the delta-amplitudes calculation, or reduce '
             'THEO_ENERGIES.'
             )
-        raise RuntimeError(message)
+        raise SearchError(message)
 
 
 def _read_sdtl_from(filepos, rpars):
