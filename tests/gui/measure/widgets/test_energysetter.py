@@ -64,7 +64,7 @@ class _FakeControllerSettings:  # pylint: disable=too-few-public-methods
     """Fake controller settings object."""
 
 
-class _FakeSerial:
+class _FakeSerial:  # pylint: disable=too-few-public-methods
     """Fake serial interface."""
 
     def __init__(self):
@@ -306,7 +306,7 @@ def test_get_controller_address_from_detected(mocker, setter):
 
     address = setter._get_controller_address(ctrl_cls, settings)
 
-    assert address == 'COM7'
+    assert address == 'COM7'    # pylint: disable=magic-value-comparison
     ctrl_cls.assert_not_called()  # No probing instance
 
 
