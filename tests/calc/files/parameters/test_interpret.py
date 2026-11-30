@@ -1123,9 +1123,10 @@ class TestRun(_TestInterpretBase):
 
     _from_file = {
         'colon range': ('ref:search', [0, 1, 2, 3]),
-        'hyphen calc': ('ref-calc delta-amplitudes', [0, 1, 2]),
-        'hyphen opt': ('fd-opt', [0, 6]),
-        'hyphen optimization': ('fd-optimization', [0, 6]),
+        'colon number': ('1:search', [0, 1, 2, 3]),
+        'colon side section': ('search:superpos', [0, 3, 31]),
+        'underscore calc': ('ref_calc delta_amplitudes', [0, 1, 2]),
+        'integer hyphen': ('1-3', [0, 1, 2, 3]),
         }
 
     @parametrize('val,expect', _from_file.values(), ids=_from_file)
@@ -1137,13 +1138,27 @@ class TestRun(_TestInterpretBase):
         parameters.interpret(rpars, slab=None, silent=True)
         assert rpars.RUN == expect
 
-    @parametrize(val=('search:superpos', 'super:pos', 'ref-calc:search'))
-    def test_read_from_file_invalid(self, val, tmp_path):
-        """Ensure RUN with a colon inside a name raises when read."""
+    _from_file_invalid = {
+        'colon in name': ('super:pos', 'CalcSection'),
+        'three-part range': ('ref:search:x', 'CalcSection'),
+        'reversed range': ('search:ref', 'CalcSection'),
+        'hyphen range': ('ref-search', "Use 'ref:search'"),
+        'hyphen range init': ('init-ref', "Use 'init:ref'"),
+        'hyphen range err': ('2-err', "Use '2-5'"),
+        'hyphen calc': ('ref-calc', "Use 'ref_calc'"),
+        'hyphen amplitudes': ('delta-amplitudes', "Use 'delta_amplitudes'"),
+        'hyphen opt': ('fd-opt', "Use 'fd_opt'"),
+        'hyphen in range': ('ref-calc:search', "Use 'ref_calc:search'"),
+        }
+
+    @parametrize('val,match', _from_file_invalid.values(),
+                 ids=_from_file_invalid)
+    def test_read_from_file_invalid(self, val, match, tmp_path):
+        """Ensure RUN with an invalid name or range raises when read."""
         fpath = tmp_path / 'PARAMETERS'
         fpath.write_text(f'RUN = {val}\n')
         rpars = parameters.read(fpath)
-        with pytest.raises(err.ParameterValueError):
+        with pytest.raises(err.ParameterValueError, match=match):
             parameters.interpret(rpars, slab=None, silent=True)
 
 

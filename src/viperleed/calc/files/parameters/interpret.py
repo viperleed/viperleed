@@ -1271,7 +1271,8 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
                 segments.extend(Section.sequence_from_string(section_str))
             except ValueError as exc:
                 self.rpars.setHaltingLevel(2)
-                raise ParameterValueError(param, section_str) from exc
+                raise ParameterValueError(param, section_str,
+                                          message=str(exc)) from exc
         if Section.DOMAINS in segments:
             _LOGGER.info('Found domain search.')
         if not segments:

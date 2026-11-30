@@ -20,11 +20,17 @@ also accepted (e.g., ``calc`` or ``calculation``, ``optimize`` or
 ``superposition``), and are interpreted as the section with the longest
 such alias, provided they consist only of letters, digits and
 underscores. Spaces cannot be used inside a name, as they separate items
-in RUN. Hyphens and colons separate ranges. A hyphen can be used inside
-a name only where it replaces the underscore before ``calc``,
-``calculation``, ``amplitudes``, ``opt`` or ``optimization`` (e.g.,
-``delta-amplitudes``, ``ref-calc`` or ``fd-opt``). Any other name with
-a hyphen or a colon is interpreted as a range.
+in RUN. Names never contain hyphens. A colon joins two names, or a
+number and a name, into a range (e.g., ``ref:search``, ``1:search``).
+A hyphen separates a range only between two numbers (e.g., ``1-3``).
+A range with at least one name walks the main chain of sections
+(initialization, reference calculation, delta amplitudes, search and
+superpos, i.e., 0, 1, 2, 3 and 31) between its ends, plus the two ends
+themselves (e.g., ``ref:search`` is ``1 2 3``, ``search:superpos`` is
+``3 31``, ``ref:opt`` is ``1 2 3 6``, and ``2:err`` is ``2 3 5``). A
+range of two numbers instead includes every number between its ends
+that is a section (e.g., ``2-5`` is ``2 3 4 5``, and ``1-6`` is
+``1 2 3 4 5 6``).
 
 +-----+------------------------------------------------------------------------------------------+----------------------------------------------------+
 | RUN | Action                                                                                   | Aliases (examples)                                 |
@@ -66,9 +72,19 @@ a hyphen or a colon is interpreted as a range.
    A name that starts with an alias is interpreted as the section with
    the longest matching alias. Before, it was interpreted as the first
    section with a matching alias, so that, e.g., ``fd_opt`` was a
-   reference calculation. Names with hyphens are ranges, except where
-   the hyphen replaces the underscore before ``calc``, ``calculation``,
-   ``amplitudes``, ``opt`` or ``optimization``.
+   reference calculation. Hyphens are accepted only to separate
+   ranges of numbers (e.g., ``1-3``): names do not contain hyphens (so
+   ``ref-calc`` and ``fd-opt`` are not valid, use ``ref_calc`` and
+   ``fd_opt``) and ranges of names use a colon (``ref:search``, not
+   ``ref-search``). A range with a name walks only the main chain
+   (0, 1, 2, 3 and 31) plus its two ends, while a range of numbers
+   still includes every number that is a section. Before, a range
+   starting with a name ran only its first section (e.g., ``ref-search``
+   was ``1``), while a range starting with a number also included
+   every number between its ends that is a section (e.g., ``2-err``
+   was ``2 3 4 5``): the error message for such a range suggests the
+   range of numbers that gives the same sections (``2-5``) where the
+   one with a colon would give fewer.
 
 Syntax
 ------
@@ -80,7 +96,7 @@ Syntax
    RUN = ini     ! same as RUN = 0
    RUN = 1       ! will automatically be changed to '0 1'
    RUN = 0 3 1   ! runs initialization, search, and a final reference calculation. Requires pre-existing deltas.
-   RUN = ref-search ref   ! same as 1-3 1
+   RUN = ref:search ref   ! same as 1-3 1
 
 Initialization will always be run, even if the leading 0 is not there. Indices
 1–3 are meant to be performed in that order, and any other (without data from
