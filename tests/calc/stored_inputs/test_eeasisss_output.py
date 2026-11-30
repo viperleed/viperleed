@@ -57,10 +57,10 @@ def fixture_mock_eeasisss(mocker):
 
 
 @fixture(name='parsed_phaseshifts')
-def fixture_parsed_phaseshifts(stub_tree, tmp_path, mock_eeasisss):
+def fixture_parsed_phaseshifts(stub_eeasisss_tree, tmp_path, mock_eeasisss):
     """Return a function that writes PHASESHIFTS from stored outputs."""
     def _parse(slab, rpars, stored_output):
-        rpars.paths.tensorleed = stub_tree
+        rpars.paths.tensorleed = stub_eeasisss_tree
         rpars.systemName = SYSTEM_NAME
         rpars.timestamp = DateTimeFormat.FILE_SUFFIX.now()
         rpars.initTheoEnergies()

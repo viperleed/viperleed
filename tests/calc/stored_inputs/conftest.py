@@ -234,8 +234,8 @@ class InitializedCase:
     main: tuple = ()
 
 
-@fixture(name='stub_tree')
-def fixture_stub_tree(tmp_path):
+@fixture(name='stub_eeasisss_tree')
+def fixture_stub_eeasisss_tree(tmp_path):
     """Return a fake TensErLEED directory with stub eeasisss/data."""
     tree = tmp_path / 'TensErLEED'
     tree.mkdir()
