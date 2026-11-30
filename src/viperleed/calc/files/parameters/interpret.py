@@ -568,7 +568,7 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
         # Otherwise, try to parse the value
         angles = self._parse_incidence_angles(param, assignment)
         incidence = BeamIncidence(angles['THETA'], angles['PHI'])
-        self.rpars.AVERAGE_BEAMS = incidence.theta, incidence.phi
+        self.rpars.AVERAGE_BEAMS = tuple(incidence)
 
     def interpret_beam_incidence(self, assignment):
         """Assign parameter BEAM_INCIDENCE."""

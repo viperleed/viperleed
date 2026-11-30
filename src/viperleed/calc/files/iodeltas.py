@@ -405,8 +405,7 @@ def generateDeltaBasic(sl, rp):
     output += formatter['uc'].write(ucbulk[1]).ljust(lj) + 'ARA2\n'
     output += formatter['uc'].write(ucsurf[0]).ljust(lj) + 'ARB1\n'
     output += formatter['uc'].write(ucsurf[1]).ljust(lj) + 'ARB2\n'
-    output += (formatter['angles'].write([rp.BEAM_INCIDENCE.theta,
-                                          rp.BEAM_INCIDENCE.phi]).ljust(lj)
+    output += (formatter['angles'].write(list(rp.BEAM_INCIDENCE)).ljust(lj)
                + 'THETA PHI\n')
     if rp.TL_VERSION >= Version('1.7.0'):
         # TODO: if phaseshifts are calculated differently, change format here

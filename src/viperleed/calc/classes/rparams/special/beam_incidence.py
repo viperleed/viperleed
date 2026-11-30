@@ -146,6 +146,11 @@ class BeamIncidence(SpecialParameter, param='BEAM_INCIDENCE'):
         """Return hash(self)."""
         return hash((self.theta, self.phi))
 
+    def __iter__(self):
+        """Yield theta and phi."""
+        yield self.theta
+        yield self.phi
+
     def __repr__(self):
         """Return a representation string for self."""
         return f'BeamIncidence(theta={self.theta}, phi={self.phi})'

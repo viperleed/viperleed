@@ -427,8 +427,7 @@ def writeAUXNONSTRUCT(sl, rp):
     output += (formatter['tst'].write([rp.ATTENUATION_EPS]).ljust(18)
                + '>>>>> ! <<<<<              TST\n')
     output += formatter['beamnums'].write(beamnums)+'\n'
-    output += (formatter['incidence'].write([rp.BEAM_INCIDENCE.theta,
-                                             rp.BEAM_INCIDENCE.phi]).ljust(45)
+    output += (formatter['incidence'].write(list(rp.BEAM_INCIDENCE)).ljust(45)
                + 'THETA FI\n')
     output += formatter['eps'].write([rp.BULKDOUBLING_EPS]).ljust(45) + 'EPS\n'
     output += (formatter['ints'].write([rp.BULKDOUBLING_MAX]).ljust(45)

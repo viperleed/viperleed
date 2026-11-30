@@ -96,6 +96,13 @@ class TestBeamIncidenceValid:
         expect = 'BeamIncidence(theta=30.0, phi=230.0)'
         assert repr(BeamIncidence(-30.0, 50)) == expect
 
+    def test_iter(self):
+        """Check that iterating yields theta and phi."""
+        incidence = BeamIncidence(-30, 50.5)
+        assert tuple(incidence) == (30, 230.5)
+        theta, phi = incidence
+        assert (theta, phi) == (incidence.theta, incidence.phi)
+
     def test_str(self):
         """Check the string version, as written to PARAMETERS."""
         expect = 'THETA 30.0000, PHI 230.0000'

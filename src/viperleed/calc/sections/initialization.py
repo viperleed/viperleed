@@ -640,7 +640,7 @@ def warn_if_slab_has_atoms_in_multiple_c_cells(slab, rpars, domain=None):
 def _check_and_warn_ambiguous_phi(sl, rp, angle_eps=0.1):
     """Check if phi is ambiguous and warn if so."""
     angle_between_first_uc_vec_and_x = sl.angle_between_ucell_and_coord_sys
-    theta, phi = rp.BEAM_INCIDENCE.theta, rp.BEAM_INCIDENCE.phi
+    theta, phi = rp.BEAM_INCIDENCE
     if angle_between_first_uc_vec_and_x > angle_eps and theta > angle_eps:
         logger.info(
             f'Detected non-zero angle theta ({theta:.2f})° and '
