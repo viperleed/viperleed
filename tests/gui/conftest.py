@@ -4,7 +4,8 @@ Modules that import Qt are imported via the fixtures defined here,
 rather than at the top of test modules, so that test modules can be
 collected without PyQt5. Tests that use these fixtures are skipped
 (or fail with --require-all) if PyQt5 is not installed. They fail if
-PyQt5 is installed, but broken.
+PyQt5 is installed, but broken. These fixtures do not create a
+QApplication: tests that create widgets must request qtbot or qapp.
 
 Fixtures
 --------

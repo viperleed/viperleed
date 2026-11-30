@@ -20,9 +20,10 @@ def fixture_spinboxes(import_with_qt):
 class TestTextBox:
     """Tests for the TextBox class."""
 
-    def test_no_arguments(self, spinboxes):
+    def test_no_arguments(self, spinboxes, qtbot):
         """Check that a TextBox can be created without arguments."""
         text_box = spinboxes.TextBox()
+        qtbot.addWidget(text_box)
         assert not text_box.text()
         assert text_box.parent() is None
 
