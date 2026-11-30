@@ -396,7 +396,8 @@ class Measure(ViPErLEEDPluginBase):                                             
 
         if self._ctrls['energy_setter'].isChecked():
             self._ctrls['energy_setter'].setChecked(False)
-        if self._ctrls['energy_setter'].busy:
+        if self._ctrls['energy_setter'].has_controller:
+            # Wait for the energy to be set to zero.
             retry_later = True
         if retry_later and self._glob['n_retry_close'] <= 50:
             self._glob['n_retry_close'] += 1
@@ -468,7 +469,8 @@ class Measure(ViPErLEEDPluginBase):                                             
         """Return whether a new device search can be started."""
         if self._ctrls['energy_setter'].isChecked():
             return False
-        if self._ctrls['energy_setter'].busy:
+        if self._ctrls['energy_setter'].has_controller:
+            # Still bringing the energy to zero.
             return False
         if self._device_search_in_progress:
             return False
@@ -485,6 +487,17 @@ class Measure(ViPErLEEDPluginBase):                                             
         else:
             action.setText('Refresh now')
         self._ctrls['menus']['force_detect'].setEnabled(enabled)
+
+    def _update_select_controller_action_state(self):
+        """Enable 'Select default controller...' if no controller is used.
+
+        While the energy setter holds a controller (i.e., while it is
+        setting energies, or setting the energy to zero before
+        disconnecting), selecting a controller could open the same
+        serial port a second time.
+        """
+        enabled = not self._ctrls['energy_setter'].has_controller
+        self._ctrls['menus']['select_controller'].setEnabled(enabled)
 
     @qtc.pyqtSlot(object)
     def _on_devices_detected(self, detected_devices):
@@ -512,6 +525,12 @@ class Measure(ViPErLEEDPluginBase):                                             
             # Leave enabled only those containing entries
             cameras.setEnabled(bool(cameras.actions()))
             controllers.setEnabled(bool(controllers.actions()))
+
+            # Let the energy setter know where controllers are,
+            # so it does not need to probe serial ports itself.
+            self._ctrls['energy_setter'].detected_controllers = (
+                detected_devices.get('controller', {})
+                )
         finally:
             self._device_search_in_progress = False
             self._update_force_detect_button_state()
@@ -715,6 +734,9 @@ class Measure(ViPErLEEDPluginBase):                                             
 
         select_action = devices_menu.addAction('Select default controller...')
         select_action.triggered.connect(self._on_select_controller)
+        # Stored to disable it while the energy setter holds a
+        # controller (see _update_select_controller_action_state).
+        self._ctrls['menus']['select_controller'] = select_action
 
         # Tools
         tools_menu = self._ctrls['menus']['tools']
@@ -785,6 +807,17 @@ class Measure(ViPErLEEDPluginBase):                                             
             )
         self._ctrls['energy_setter'].toggled.connect(
             self._update_force_detect_button_state
+            )
+        self._ctrls['energy_setter'].controller_released.connect(
+            self._update_force_detect_button_state
+            )
+        # Connected after the setter's own toggled slot (made at its
+        # init), so has_controller is already up to date when called.
+        self._ctrls['energy_setter'].toggled.connect(
+            self._update_select_controller_action_state
+            )
+        self._ctrls['energy_setter'].controller_released.connect(
+            self._update_select_controller_action_state
             )
 
         # TIMERS
@@ -1114,18 +1147,20 @@ class Measure(ViPErLEEDPluginBase):                                             
 
     def _on_new_measurement_pressed(self):
         """Prepare to begin a measurement."""
-        if self.measurement:
-            self._on_measurement_finished()                                     # TODO: necessary?
-        for viewer in self._dialogs['camera_viewers']:                          # TODO: Maybe only those relevant for measurement?
-            viewer.camera.disconnect_()
-            viewer.close()
-        self._dialogs['camera_viewers'] = []
+        # Prevent further clicks while we wait for the energy setter.
         self._switch_button_enable(False)
-        qtw.qApp.processEvents()
-        self._dialogs['measurement_selection'].cfg_dir = Path(
-            self.system_settings['PATHS']['configuration']
-            )
-        self._dialogs['measurement_selection'].open()
+
+        # The measurement may need the controller that is currently
+        # used for setting energies. Switch off energy setting, and
+        # wait until the energy is zero and its controller released.
+        setter = self._ctrls['energy_setter']
+        setter.setChecked(False)
+        if setter.has_controller:
+            base.safe_connect(setter.controller_released,
+                              self._prepare_new_measurement,
+                              type=_UNIQUE)
+            return
+        self._prepare_new_measurement()
 
     def _on_read_pressed(self, *_):
         """Read data from a measurement file."""
@@ -1266,6 +1301,24 @@ class Measure(ViPErLEEDPluginBase):                                             
         # to give valid settings. QDialog.open would not block.
         self._dialogs['sys_settings'].exec()
         self._check_sys_settings_ok()
+
+    @qtc.pyqtSlot()
+    def _prepare_new_measurement(self):
+        """Open the measurement selection once devices are free."""
+        base.safe_disconnect(self._ctrls['energy_setter'].controller_released,
+                             self._prepare_new_measurement)
+        if self.measurement:
+            self._on_measurement_finished()                                     # TODO: necessary?
+        for viewer in self._dialogs['camera_viewers']:                          # TODO: Maybe only those relevant for measurement?
+            viewer.camera.disconnect_()
+            viewer.close()
+        self._dialogs['camera_viewers'] = []
+        self._switch_button_enable(False)
+        qtw.qApp.processEvents()
+        self._dialogs['measurement_selection'].cfg_dir = Path(
+            self.system_settings['PATHS']['configuration']
+            )
+        self._dialogs['measurement_selection'].open()
 
     @qtc.pyqtSlot()
     def _print_done(self):

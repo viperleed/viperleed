@@ -29,7 +29,8 @@ class EnergySetterErrors(base.ViPErLEEDErrorEnum):
     """Class for errors occurring in the EnergySetter widget."""
 
     NO_CONTROLLER = (2000, 'No controller configured. Please select one '
-                     'from the "Devices" menu using "Select Controller...".')
+                     'from the "Devices" menu using "Select default '
+                     'controller...".')
     SETTINGS_FILE_MISSING = (2001, 'The controller settings file no '
                              'longer exists:\n{}\nPlease select a new'
                              ' controller from the "Devices" menu.')
@@ -56,6 +57,8 @@ class EnergySetter(qtw.QGroupBox):
     # Emitted whenever the busy state of the setter changes.
     # Contains the new busy state of the setter.
     busy_changed = qtc.pyqtSignal(bool)
+    # Emitted after the controller has been disconnected.
+    controller_released = qtc.pyqtSignal()
 
     def __init__(self, **kwargs):
         """Initialize the EnergySetter widget."""
@@ -64,8 +67,21 @@ class EnergySetter(qtw.QGroupBox):
         # Path to the settings of the controller
         # that is supposed to set the energy.
         self._path = None
-        # Controller object that sets the energy.
+        # Controller object that sets the energy. None
+        # whenever no controller holds the serial port.
         self._controller = None
+        # The last controller that was released. Kept alive on
+        # purpose: after a disconnect, its serial may still deliver
+        # events (e.g., a second errorOccurred). Freeing the C++
+        # object then would crash the GUI.
+        self._released_controller = None
+        # Controllers found by the device detection, in the form
+        # {name: (cls, device_info)}. Used to find out the port
+        # of the controller without probing all serial ports.
+        self._detected_controllers = {}
+        # The enabled state last requested via setEnabled. It is
+        # applied only when the widget may actually be enabled.
+        self._enable_requested = False
         # Tracks if the EnergySetter is busy setting an energy.
         self._busy = False
         # Stores the last requested energy if setting
@@ -105,6 +121,28 @@ class EnergySetter(qtw.QGroupBox):
             self.busy_changed.emit(self.busy)
 
     @property
+    def detected_controllers(self):
+        """Return the controllers found by the device detection."""
+        return self._detected_controllers
+
+    @detected_controllers.setter
+    def detected_controllers(self, controllers):
+        """Store the controllers found by the device detection.
+
+        Parameters
+        ----------
+        controllers : dict
+            Keys are device names, values are tuples (cls, info),
+            as returned by the device detection.
+        """
+        self._detected_controllers = dict(controllers or {})
+
+    @property
+    def has_controller(self):
+        """Return whether a controller currently holds the serial port."""
+        return self._controller is not None
+
+    @property
     def path(self):
         """Return the path to the controller settings."""
         return self._path
@@ -112,20 +150,32 @@ class EnergySetter(qtw.QGroupBox):
     @path.setter
     def path(self, path):
         """Set the path to the controller."""
-        if path:
-            self._path = Path(path)
-        else:
-            self._path = None
-        self._flush()
+        new_path = Path(path) if path else None
+        if new_path != self._path:
+            self._path = new_path
+            # Stop using the current controller. Its energy is
+            # brought to zero before it is released.
+            self._flush()
         self.setEnabled(True)
         self._update_hint()
 
     def cleanup_controller(self, ctrl=None):
-        """Clean up the persistent or a given controller."""
-        # Keep self._controller alive: after a disconnect the serial can
-        # still deliver events (e.g., second errorOccurred) to this
-        # controller. Freeing the C++ object then would crash the GUI.
-        if not ctrl:
+        """Disconnect the active controller or a given one.
+
+        Parameters
+        ----------
+        ctrl : ControllerABC, optional
+            The controller to disconnect. If not given or if it is
+            the active controller, the active controller is released
+            and controller_released is emitted. Default is None.
+
+        Emits
+        -----
+        controller_released
+            If the active controller was released.
+        """
+        releasing_active = ctrl is None or ctrl is self._controller
+        if releasing_active:
             ctrl = self._controller
         if not ctrl:
             return
@@ -133,11 +183,32 @@ class EnergySetter(qtw.QGroupBox):
         base.safe_disconnect(ctrl.serial.busy_changed,
                              self._on_ctrl_finished)
         ctrl.disconnect_()
+        # Do not let the object be garbage-collected right away: after
+        # a disconnect, the serial can still deliver events (e.g., a
+        # second errorOccurred) to it. Freeing the C++ object then
+        # would crash the GUI. Keep it alive until the next release.
+        self._released_controller = ctrl
+        if releasing_active:
+            self._controller = None
+            self._update_enabled()  # Releasing is over
+            self.controller_released.emit()
 
     def setEnabled(self, enable):   # pylint: disable=invalid-name
-        """Switch enabled status of widgets."""
-        enable &= bool(self.path)
-        super().setEnabled(enable)
+        """Switch enabled status of widgets.
+
+        The widget stays disabled if there is no controller path,
+        or while the previous controller is still releasing (i.e.,
+        setting the energy to zero before disconnecting). In the
+        latter case, the requested state is applied once releasing
+        is over.
+
+        Parameters
+        ----------
+        enable : bool
+            The requested enabled state.
+        """
+        self._enable_requested = bool(enable)
+        self._update_enabled()
 
     @qtc.pyqtSlot(float)
     def show_energy(self, energy):
@@ -158,6 +229,10 @@ class EnergySetter(qtw.QGroupBox):
         """Set up the user interface."""
         self.setTitle('Set energy')
         self.setCheckable(True)
+        # setCheckable(True) also checks the group box. Start
+        # unchecked: no controller is active yet. (Signals are
+        # not connected yet, so this does not set any energy.)
+        self.setChecked(False)
         self.setFont(AllGUIFonts().buttonFont)
 
         layout = qtw.QHBoxLayout(self)
@@ -204,11 +279,26 @@ class EnergySetter(qtw.QGroupBox):
         return True
 
     def _flush(self):
-        """Reset on error."""
-        self.setChecked(False)
-        self.busy = False
+        """Switch off energy setting and release the controller.
+
+        The controller is not disconnected right away. Unchecking
+        first brings the energy back to zero, and the controller
+        is released only once that is done (in _on_ctrl_finished)
+        or if it fails (in _on_error).
+        """
+        if self.isChecked():
+            # Drop any queued non-zero energy. Unchecking triggers
+            # _on_set_energy_toggled(False), which sets the energy
+            # to zero (or queues the zero, if busy).
+            self._pending_energy = None
+            self.setChecked(False)
+            return
+        if self.busy:
+            # Already unchecked: the zero is either in flight or
+            # queued in _pending_energy. Let it complete.
+            return
+        # Nothing in flight: release right away.
         self._pending_energy = None
-        self._timeout_timer.stop()
         self.cleanup_controller()
 
     def _get_controller(self):
@@ -249,10 +339,15 @@ class EnergySetter(qtw.QGroupBox):
     def _get_controller_address(self, ctrl_cls, ctrl_settings):
         """Return the address of the used controller.
 
+        The address is taken from the controllers already found by
+        the device detection (see detected_controllers). Probing the
+        serial ports here instead would block the GUI thread and
+        could clash with a running device detection.
+
         Parameters
         ----------
         ctrl_cls : type
-            Controller class, used for device detection.
+            Controller class.
         ctrl_settings : ViPErLEEDSettings
             The controller settings.
 
@@ -263,13 +358,14 @@ class EnergySetter(qtw.QGroupBox):
             makes ControllerABC fall back on the value stored in
             ``controller/address``.
         """
-        devices = ctrl_cls().list_devices()
         controller_name = ctrl_settings.get('controller', 'device_name',
                                             fallback=None)
-        for device in devices:
-            detected_name = device.more.get('name', '')
+        for cls, info in self._detected_controllers.values():
+            if cls.__name__ != ctrl_cls.__name__:
+                continue
+            detected_name = info.more.get('name', '')
             if detected_name and detected_name == controller_name:
-                return device.more.get('address', '')
+                return info.more.get('address', '')
         return ''
 
     def _make_controller(self):
@@ -353,7 +449,18 @@ class EnergySetter(qtw.QGroupBox):
             With error_info on the error that occurred.
         """
         self.error_occurred.emit(error_info)
-        self._flush()
+        # The operation in flight (if any) failed.
+        self._timeout_timer.stop()
+        self.busy = False
+        if self.isChecked():
+            # Make one attempt to bring the energy back to zero
+            # before releasing the controller (via _flush).
+            self._flush()
+            return
+        # Error while bringing the energy to zero (or while idle):
+        # no point in trying again. Release the controller.
+        self._pending_energy = None
+        self.cleanup_controller()
 
     @qtc.pyqtSlot(bool)
     def _on_set_energy_toggled(self, checked):
@@ -380,6 +487,9 @@ class EnergySetter(qtw.QGroupBox):
             else:
                 self._set_energy(0.0)
             self.energy_input.setValue(0.0)
+            # Prevent re-checking while the controller still holds
+            # the serial port: a new controller could not connect.
+            self._update_enabled()
             return
 
         if not self.path:
@@ -427,6 +537,13 @@ class EnergySetter(qtw.QGroupBox):
         self.busy = True
         self._timeout_timer.start()
         self._controller.set_energy(energy, 0, trigger_meas=False)
+
+    def _update_enabled(self):
+        """Apply the requested enabled state, if currently allowed."""
+        releasing = self.has_controller and not self.isChecked()
+        super().setEnabled(self._enable_requested
+                           and bool(self.path)
+                           and not releasing)
 
     def _update_hint(self):
         """Update the tooltip of the EnergySetter widget."""
