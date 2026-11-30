@@ -725,13 +725,14 @@ class TestRotateUnitCell:
         assert incidence.phi == approx((10 + rotation) % 360)
         modify.assert_called_once_with(param, 'BEAM_INCIDENCE')
 
-    def test_normal_incidence_not_modified(self, slab_p6m, mocker):
-        """Check that normal incidence is left untouched."""
+    @parametrize(theta=(0, 5e-5))
+    def test_normal_incidence_not_modified(self, theta, slab_p6m, mocker):
+        """Check that (numerically) normal incidence is left untouched."""
         slab, param, *_ = slab_p6m
-        param.BEAM_INCIDENCE = BeamIncidence(0, 10)
+        param.BEAM_INCIDENCE = BeamIncidence(theta, 10)
         modify = mocker.patch.object(symmetry.parameters, 'modify')
         symmetry.findSymmetry(slab, param)
         symmetry.enforceSymmetry(slab, param, rotcell=True)
         incidence = param.BEAM_INCIDENCE
-        assert incidence == BeamIncidence(0, 10)
+        assert incidence == BeamIncidence(theta, 10)
         modify.assert_not_called()

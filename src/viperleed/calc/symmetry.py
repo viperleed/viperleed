@@ -1286,7 +1286,7 @@ def enforceSymmetry(sl, rp, planegroup="fromslab",
             sl.update_cartesian_from_fractional()
             # modify BEAM_INCIDENCE
             incidence = rp.BEAM_INCIDENCE
-            if incidence.theta != 0:
+            if not incidence.is_normal:
                 logger.debug("Modifying BEAM_INCIDENCE parameter")
                 rp.BEAM_INCIDENCE = BeamIncidence(
                     incidence.theta,
