@@ -512,28 +512,7 @@ class Rparams:
                                   f'PHASESHIFT_EPS parameter (LMAX={lmax})')
                 self.LMAX.max = lmax
             else:       # sanity check: are large values ignored?
-                # Largest ignored value and its L, at the energy used.
-                # 'Large' means above the roughest PHASESHIFT_EPS level,
-                # independent of the (finer) user-chosen PHASESHIFT_EPS
-                large = DEFAULTS['PHASESHIFT_EPS']['r']
-                energy, site_phaseshifts = self._phaseshifts_at_max_energy()
-                highval, l_ignored = 0, None
-                for site_ps in site_phaseshifts:
-                    for i, val in enumerate(site_ps):
-                        # Index i is the angular momentum L
-                        if i <= self.LMAX.max or abs(val) <= large:
-                            continue
-                        if abs(val) > highval:
-                            highval, l_ignored = abs(val), i
-                if l_ignored is not None:
-                    _LOGGER.warning(
-                        'The LMAX value defined in the PARAMETERS '
-                        'file leads to large phaseshift values being ignored '
-                        f'(highest value: {highval} for L={l_ignored} at '
-                        f'{energy:.2f} eV). Consider using a higher LMAX, '
-                        'or defining LMAX indirectly via PHASESHIFT_EPS.'
-                        )
-                    self.setHaltingLevel(1)
+                self._warn_if_large_phaseshifts_ignored()
             # V0_REAL
             if self.V0_REAL == 'default':
                 llist = self.phaseshifts_firstline.split()
@@ -546,6 +525,35 @@ class Rparams:
                                   'PHASESHIFTS file.')
                     raise
                 self.V0_REAL = c
+
+    def _warn_if_large_phaseshifts_ignored(self):
+        """Warn and halt if the given LMAX ignores large phase shifts.
+
+        'Large' means above the roughest PHASESHIFT_EPS level,
+        independent of the (finer) user-chosen PHASESHIFT_EPS. Only
+        the phase shifts at the energy used for LMAX are checked.
+        """
+        large = DEFAULTS['PHASESHIFT_EPS']['r']
+        energy, site_phaseshifts = self._phaseshifts_at_max_energy()
+        ignored = (
+            (abs(value), ell)
+            for site_ps in site_phaseshifts
+            for ell, value in enumerate(site_ps)
+            if ell > self.LMAX.max and abs(value) > large
+            )
+        # max keeps the first of equal values
+        highval, l_ignored = max(ignored, key=lambda item: item[0],
+                                 default=(0, None))
+        if l_ignored is None:
+            return
+        _LOGGER.warning(
+            'The LMAX value defined in the PARAMETERS '
+            'file leads to large phaseshift values being ignored '
+            f'(highest value: {highval} for L={l_ignored} at '
+            f'{energy:.2f} eV). Consider using a higher LMAX, '
+            'or defining LMAX indirectly via PHASESHIFT_EPS.'
+            )
+        self.setHaltingLevel(1)
 
     def _phaseshifts_at_max_energy(self):
         """Return energy and phase shifts at the highest energy needed.
