@@ -145,6 +145,15 @@ def test_cleanup_controller():
     assert released
 
 
+def test_cleanup_controller_none():
+    """Check cleanup handles None controller gracefully."""
+    setter = EnergySetter()
+    setter._controller = None
+
+    # Should not raise
+    setter.cleanup_controller()
+
+
 def test_cleanup_controller_other_keeps_active():
     """Check cleaning up a non-active controller keeps the active one."""
     setter = EnergySetter()
@@ -161,13 +170,65 @@ def test_cleanup_controller_other_keeps_active():
     assert not released
 
 
-def test_cleanup_controller_none():
-    """Check cleanup handles None controller gracefully."""
-    setter = EnergySetter()
-    setter._controller = None
+def test_disabled_while_releasing(ctrl_setter):
+    """Check the setter cannot be re-checked until the controller is free."""
+    ctrl_setter.setEnabled(True)
+    ctrl_setter.setChecked(True)
+    ctrl = ctrl_setter._controller
+    assert ctrl_setter.isEnabled()
 
-    # Should not raise
-    setter.cleanup_controller()
+    ctrl_setter.setChecked(False)  # Sends zero, controller still held
+
+    assert not ctrl_setter.isEnabled()
+    assert ctrl.connected
+
+    ctrl_setter._on_ctrl_finished(busy=False)  # Zero reached
+
+    assert not ctrl.connected
+    assert ctrl_setter.isEnabled()
+
+
+def test_disabled_while_releasing_keeps_requested_state(ctrl_setter):
+    """Check enable requests while releasing are applied afterwards."""
+    ctrl_setter.setEnabled(True)
+    ctrl_setter.setChecked(True)
+    ctrl_setter.setChecked(False)  # Releasing
+
+    ctrl_setter.setEnabled(True)  # E.g., a measurement just ended
+    assert not ctrl_setter.isEnabled()
+    ctrl_setter.setEnabled(False)  # E.g., a measurement starts
+
+    ctrl_setter._on_ctrl_finished(busy=False)  # Released
+
+    assert not ctrl_setter.isEnabled()  # Last request was False
+
+
+def test_disabled_while_releasing_queued_zero(ctrl_setter):
+    """Check the setter stays disabled until a queued zero is done."""
+    ctrl_setter.setEnabled(True)
+    ctrl_setter.setChecked(True)
+    ctrl_setter.busy = True
+    ctrl_setter.setChecked(False)  # Queues zero
+
+    assert not ctrl_setter.isEnabled()
+    ctrl_setter._on_ctrl_finished(busy=False)  # Sends queued zero
+    assert not ctrl_setter.isEnabled()
+    ctrl_setter._on_ctrl_finished(busy=False)  # Zero reached
+    assert ctrl_setter.isEnabled()
+
+
+def test_enabled_after_error_while_releasing(ctrl_setter):
+    """Check the setter is enabled again if releasing fails."""
+    ctrl_setter.setEnabled(True)
+    ctrl_setter.setChecked(True)
+    ctrl_setter.setChecked(False)  # Releasing
+    ctrl_setter.error_occurred = _FakeSignal()
+    assert not ctrl_setter.isEnabled()
+
+    ctrl_setter._on_error((2004, 'timeout'))
+
+    assert not ctrl_setter.has_controller
+    assert ctrl_setter.isEnabled()
 
 
 def test_flush_checked_busy_queues_zero(mocker, ctrl_setter):
@@ -527,67 +588,6 @@ def test_on_set_energy_toggled_ctrl_load_failed_unchecks(mocker, setter):
     assert setter.error_occurred.emitted == 1
 
 
-def test_disabled_while_releasing(ctrl_setter):
-    """Check the setter cannot be re-checked until the controller is free."""
-    ctrl_setter.setEnabled(True)
-    ctrl_setter.setChecked(True)
-    ctrl = ctrl_setter._controller
-    assert ctrl_setter.isEnabled()
-
-    ctrl_setter.setChecked(False)  # Sends zero, controller still held
-
-    assert not ctrl_setter.isEnabled()
-    assert ctrl.connected
-
-    ctrl_setter._on_ctrl_finished(busy=False)  # Zero reached
-
-    assert not ctrl.connected
-    assert ctrl_setter.isEnabled()
-
-
-def test_disabled_while_releasing_queued_zero(ctrl_setter):
-    """Check the setter stays disabled until a queued zero is done."""
-    ctrl_setter.setEnabled(True)
-    ctrl_setter.setChecked(True)
-    ctrl_setter.busy = True
-    ctrl_setter.setChecked(False)  # Queues zero
-
-    assert not ctrl_setter.isEnabled()
-    ctrl_setter._on_ctrl_finished(busy=False)  # Sends queued zero
-    assert not ctrl_setter.isEnabled()
-    ctrl_setter._on_ctrl_finished(busy=False)  # Zero reached
-    assert ctrl_setter.isEnabled()
-
-
-def test_disabled_while_releasing_keeps_requested_state(ctrl_setter):
-    """Check enable requests while releasing are applied afterwards."""
-    ctrl_setter.setEnabled(True)
-    ctrl_setter.setChecked(True)
-    ctrl_setter.setChecked(False)  # Releasing
-
-    ctrl_setter.setEnabled(True)  # E.g., a measurement just ended
-    assert not ctrl_setter.isEnabled()
-    ctrl_setter.setEnabled(False)  # E.g., a measurement starts
-
-    ctrl_setter._on_ctrl_finished(busy=False)  # Released
-
-    assert not ctrl_setter.isEnabled()  # Last request was False
-
-
-def test_enabled_after_error_while_releasing(ctrl_setter):
-    """Check the setter is enabled again if releasing fails."""
-    ctrl_setter.setEnabled(True)
-    ctrl_setter.setChecked(True)
-    ctrl_setter.setChecked(False)  # Releasing
-    ctrl_setter.error_occurred = _FakeSignal()
-    assert not ctrl_setter.isEnabled()
-
-    ctrl_setter._on_error((2004, 'timeout'))
-
-    assert not ctrl_setter.has_controller
-    assert ctrl_setter.isEnabled()
-
-
 def test_on_set_energy_toggled_unchecked_while_busy_queues_zero(ctrl_setter):
     """Check that unchecking while busy defers the zeroing."""
     ctrl_setter.busy = True
@@ -628,6 +628,17 @@ def test_on_timeout(mocker):
     mock_on_error.assert_called_once()
 
 
+def test_path_setter_cleans_up_controller(mocker, setter, tmp_path):
+    """Check controller is cleaned up when path changes."""
+    old_ctrl = _FakeController()
+    setter._controller = old_ctrl
+    mock_cleanup = mocker.patch.object(setter, 'cleanup_controller')
+
+    setter.path = tmp_path / 'new_controller.ini'
+
+    mock_cleanup.assert_called_once()
+
+
 def test_path_setter_same_path_keeps_controller(ctrl_setter):
     """Check re-assigning the same path does not switch setting off."""
     ctrl_setter.setChecked(True)
@@ -638,17 +649,6 @@ def test_path_setter_same_path_keeps_controller(ctrl_setter):
     assert ctrl_setter.isChecked()
     assert ctrl_setter._controller is ctrl
     assert ctrl.connected
-
-
-def test_path_setter_cleans_up_controller(mocker, setter, tmp_path):
-    """Check controller is cleaned up when path changes."""
-    old_ctrl = _FakeController()
-    setter._controller = old_ctrl
-    mock_cleanup = mocker.patch.object(setter, 'cleanup_controller')
-
-    setter.path = tmp_path / 'new_controller.ini'
-
-    mock_cleanup.assert_called_once()
 
 
 def test_set_enabled_with_checked_checkbox(ctrl_setter):
