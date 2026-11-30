@@ -370,6 +370,12 @@ def fd_optimization(sl, rp):
         parameters.modify(rp, "V0_IMAG", comment=comment)
     elif which in _INCIDENCE_ANGLES:
         rp.BEAM_INCIDENCE = _replace_incidence_angle(rp, which, new_min)
+        if which == 'theta' and abs(new_min) > MAX_THETA:
+            logger.warning(
+                f'Predicted minimum at THETA = {new_min:.4f} is beyond '
+                'grazing incidence. Writing THETA = '
+                f'{rp.BEAM_INCIDENCE.theta:.4f} instead.'
+                )
         parameters.modify(rp, "BEAM_INCIDENCE", comment=comment)
     else:       # geometry: x is a scaling factor for the unit cell
         apply_scaling(sl, rp, which, new_min)
