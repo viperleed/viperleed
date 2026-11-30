@@ -727,7 +727,7 @@ class TestRotateUnitCell:
 
     @parametrize(theta=(0, 5e-5))
     def test_normal_incidence_not_modified(self, theta, slab_p6m, mocker):
-        """Check that (numerically) normal incidence is left untouched."""
+        """Check that a (numerically) normal incidence is kept."""
         slab, param, *_ = slab_p6m
         param.BEAM_INCIDENCE = BeamIncidence(theta, 10)
         modify = mocker.patch.object(symmetry.parameters, 'modify')

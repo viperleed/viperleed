@@ -103,11 +103,15 @@ class TestBeamIncidenceValid:
         theta, phi = incidence
         assert (theta, phi) == (incidence.theta, incidence.phi)
 
-    def test_str(self):
+    _str = {
+        'negative theta': ((-30, 50), 'THETA 30.0000, PHI 230.0000'),
+        'rounded': ((1.23456, 0), 'THETA 1.2346, PHI 0.0000'),
+        }
+
+    @parametrize('args,expect', _str.values(), ids=_str)
+    def test_str(self, args, expect):
         """Check the string version, as written to PARAMETERS."""
-        expect = 'THETA 30.0000, PHI 230.0000'
-        assert str(BeamIncidence(-30, 50)) == expect
-        assert str(BeamIncidence(1.23456, 0)) == 'THETA 1.2346, PHI 0.0000'
+        assert str(BeamIncidence(*args)) == expect
 
     @parametrize(value=((12, 34), [12, 34], BeamIncidence(12, 34)))
     def test_from_value(self, value):

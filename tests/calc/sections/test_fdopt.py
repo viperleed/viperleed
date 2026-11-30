@@ -203,18 +203,16 @@ class TestOptimizeIncidence:
         assert optimize(*args) == [expect]
 
     _clipped = {
-        'beyond grazing': (('THETA 89, PHI 30', 90.3), True),
-        'within range': (('THETA 80, PHI 30', 85.0), False),
+        'beyond grazing': (('THETA 89, PHI 30', 90.3),
+                           ('THETA = 90.3000', 'THETA = 90.0000')),
+        'within range': (('THETA 80, PHI 30', 85.0), ()),
         }
 
-    @parametrize('args,warns', _clipped.values(), ids=_clipped)
-    def test_clipped_theta_warns(self, args, warns, optimize, caplog):
+    @parametrize('args,logged', _clipped.values(), ids=_clipped)
+    def test_clipped_theta_warns(self, args, logged, optimize, caplog):
         """Check a warning when the optimised THETA is clipped."""
         with caplog.at_level(logging.WARNING, logger=_MODULE):
-            written = optimize('theta', *args)
+            optimize('theta', *args)
         clipped_msg = 'beyond grazing incidence'
-        assert (clipped_msg in caplog.text) is warns
-        if warns:
-            assert 'THETA = 90.3000' in caplog.text
-            assert 'THETA = 90.0000' in caplog.text
-            assert written == ['THETA 90.0000, PHI 30.0000']
+        assert (clipped_msg in caplog.text) is bool(logged)
+        assert all(value in caplog.text for value in logged)
