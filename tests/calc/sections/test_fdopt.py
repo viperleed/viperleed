@@ -195,6 +195,8 @@ class TestOptimizeIncidence:
                            'THETA 11.0000, PHI 0.0000'),
         'theta beyond grazing': (('theta', 'THETA 89, PHI 30', 90.3),
                                  'THETA 90.0000, PHI 30.0000'),
+        'theta below grazing': (('theta', 'THETA 10, PHI 30', -90.3),
+                                'THETA 90.0000, PHI 210.0000'),
         }
 
     @parametrize('args,expect', _written.values(), ids=_written)
@@ -205,6 +207,9 @@ class TestOptimizeIncidence:
     _clipped = {
         'beyond grazing': (('THETA 89, PHI 30', 90.3),
                            ('THETA = 90.3000', 'THETA = 90.0000')),
+        'below grazing': (('THETA 10, PHI 30', -90.3),
+                          ('THETA = -90.3000', 'THETA = 90.0000',
+                           'PHI = 210.0000 (turned by 180 degrees)')),
         'within range': (('THETA 80, PHI 30', 85.0), ()),
         }
 

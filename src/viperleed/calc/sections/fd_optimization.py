@@ -84,6 +84,15 @@ def _clip_theta(theta):
     return min(max(theta, -MAX_THETA), MAX_THETA)
 
 
+def _warn_clipped_theta(predicted, written):
+    """Warn that the `predicted` THETA was replaced by `written`."""
+    msg = (f'Predicted minimum at THETA = {predicted:.4f} is beyond '
+           f'grazing incidence. Writing THETA = {written.theta:.4f}')
+    if predicted < 0:  # Clipped to -90, then flipped by BeamIncidence
+        msg += f' and PHI = {written.phi:.4f} (turned by 180 degrees)'
+    logger.warning(f'{msg} instead.')
+
+
 def get_fd_r(slab, rpars, workdir):
     """Run reference and R-factor calculations.
 
@@ -371,11 +380,7 @@ def fd_optimization(sl, rp):
     elif which in _INCIDENCE_ANGLES:
         rp.BEAM_INCIDENCE = _replace_incidence_angle(rp, which, new_min)
         if which == 'theta' and abs(new_min) > MAX_THETA:
-            logger.warning(
-                f'Predicted minimum at THETA = {new_min:.4f} is beyond '
-                'grazing incidence. Writing THETA = '
-                f'{rp.BEAM_INCIDENCE.theta:.4f} instead.'
-                )
+            _warn_clipped_theta(new_min, rp.BEAM_INCIDENCE)
         parameters.modify(rp, "BEAM_INCIDENCE", comment=comment)
     else:       # geometry: x is a scaling factor for the unit cell
         apply_scaling(sl, rp, which, new_min)
