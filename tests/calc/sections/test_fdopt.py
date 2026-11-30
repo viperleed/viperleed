@@ -99,6 +99,21 @@ class TestGetFdR:
         mocks['copy'].assert_any_call(tmp_path/'PHASESHIFTS', workdir)
         assert not caplog.text
 
+    def test_negative_theta(self, mock_args, mocks, tmp_path, caplog):
+        """Check successful call with a negative THETA."""
+        _, rpars, _ = mock_args
+        rpars.BEAM_INCIDENCE = BeamIncidence(-30, 50)
+        used_in_refcalc = []
+
+        def _store_incidence(_, rpars, **__):
+            used_in_refcalc.append(tuple(rpars.BEAM_INCIDENCE))
+
+        mocks['refcalc'].side_effect = _store_incidence
+        self.test_success(mock_args, mocks, tmp_path, caplog)
+        expect_incidence = (30, 230)
+        assert used_in_refcalc == [expect_incidence]
+        assert tuple(rpars.BEAM_INCIDENCE) == expect_incidence
+
     _phi = {
         'phi 360': ((10, 360), (10, 0)),
         'phi below 360': ((10, 50), (10, 50)),
