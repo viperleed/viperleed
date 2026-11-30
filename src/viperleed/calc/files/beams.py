@@ -27,7 +27,6 @@ from viperleed.calc.files.input_reader import InputFileReader
 from viperleed.calc.files.input_reader import ShouldSkipLineError
 from viperleed.calc.lib import leedbase
 from viperleed.calc.lib.base import parseMathSqrt
-from viperleed.calc.lib.string_utils import strip_comments
 from viperleed.gui.base import project_to_first_domain
 
 
@@ -81,16 +80,14 @@ def readBEAMLIST(filename="BEAMLIST"):
 class _IVBeamsReader(InputFileReader):
     """Iterate the header and the non-empty lines of an IVBEAMS file.
 
-    The first line is the header, and is returned as is (only
-    stripped of white space), even if empty. Comments are removed
-    from all other lines, and lines left empty are skipped.
+    The first line is the header, and is returned even if empty.
+    Lines left empty after removing comments are skipped.
     """
 
     def _read_one_line(self, line):
-        """Return `line` without comments, skipping empty lines."""
+        """Return the header, or `line` if not empty."""
         if self._current_line == 1:  # Header
-            return line.strip()
-        line = strip_comments(line).strip()
+            return line
         if not line:
             raise ShouldSkipLineError
         return line
