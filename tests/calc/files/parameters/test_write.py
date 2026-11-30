@@ -117,6 +117,30 @@ class TestModifiedParameterValue:
                                            original=None)
         assert mod_param.fmt_value == expected
 
+    # Parameters whose value is not an attribute of Rparams, but
+    # is collected from other attributes by one of the special
+    # ModifiedParameterValue._get_raw_value_<param> getters. Each
+    # entry is {param: ({rpars_attribute: value, ...}, fmt_value)}:
+    # the attributes are set on a fresh Rparams, and fmt_value is
+    # the expected formatted value of param. There are no such
+    # parameters at the moment (BEAM_INCIDENCE used to be one):
+    # the entry below is only a placeholder showing the format, as
+    # an empty parametrization is a collection error.
+    _fmt_special_values = {
+        'SOME_PARAM': ({'SOME_ATTR': 1, 'OTHER_ATTR': 2}, 'A 1, B 2'),
+        }
+
+    @pytest.mark.skip(reason='No parameter needs a special getter')
+    @parametrize(args=_fmt_special_values.items(), ids=_fmt_special_values)
+    def test_format_special_getter(self, args):
+        """Check formatting of values that require special getters."""
+        param, (rpars_settings, expected) = args
+        rpars = Rparams()
+        for attr, value in rpars_settings.items():
+            setattr(rpars, attr, value)
+        mod_param = ModifiedParameterValue(param, rpars, original=None)
+        assert mod_param.fmt_value == expected
+
     _invalid = {
         'not a param': 'WHO_KNOWS',
         'special_characters': 's@mething_#wrONg?',
