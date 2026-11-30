@@ -22,6 +22,46 @@ MAX_THETA = 90.0
 _NORMAL_INCIDENCE_EPS = 1e-4  # degrees
 
 
+def normalize_incidence_angles(theta, phi):
+    """Return polar and azimuthal angles of a beam in standard ranges.
+
+    Parameters
+    ----------
+    theta : int or float
+        Polar angle with respect to the surface normal, in degrees.
+        Must be between -90 and 90 degrees. A negative value is
+        equivalent to its absolute value with `phi` rotated by 180
+        degrees.
+    phi : int or float
+        Azimuthal angle, measured from the x axis, in degrees. Any
+        real value is accepted.
+
+    Returns
+    -------
+    theta : int or float
+        The polar angle, between 0 and 90 degrees.
+    phi : int or float
+        The azimuthal angle, at least 0 and less than 360 degrees.
+        A `phi` already in this range keeps its type.
+
+    Raises
+    ------
+    ValueError
+        If `theta` is not between -90 and 90 degrees.
+    """
+    if abs(theta) > MAX_THETA:
+        raise ValueError(f'Invalid theta={theta}. Must be between '
+                         f'{-MAX_THETA} and {MAX_THETA} degrees')
+    if theta < 0:
+        theta = abs(theta)
+        phi += FULL_TURN / 2
+    if not 0 <= phi < FULL_TURN:
+        phi %= FULL_TURN
+    if phi >= FULL_TURN:  # Rounding of a tiny negative phi
+        phi = 0.0
+    return theta, phi
+
+
 class BeamIncidence(SpecialParameter, param='BEAM_INCIDENCE'):
     """The direction of the incident beam, in degrees.
 
@@ -66,17 +106,7 @@ class BeamIncidence(SpecialParameter, param='BEAM_INCIDENCE'):
         """
         theta = self._to_real(theta, 'theta')
         phi = self._to_real(phi, 'phi')
-        if abs(theta) > MAX_THETA:
-            raise ValueError(f'Invalid theta={theta} for BeamIncidence. '
-                             f'Must be between {-MAX_THETA} and '
-                             f'{MAX_THETA} degrees')
-        if theta < 0:
-            theta = abs(theta)
-            phi += FULL_TURN / 2
-        if not 0 <= phi < FULL_TURN:
-            phi %= FULL_TURN
-        if phi >= FULL_TURN:  # Rounding of a tiny negative phi
-            phi = 0.0
+        theta, phi = normalize_incidence_angles(theta, phi)
         object.__setattr__(self, '_theta', theta)
         object.__setattr__(self, '_phi', phi)
 

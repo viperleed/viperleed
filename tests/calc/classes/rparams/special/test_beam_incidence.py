@@ -19,6 +19,9 @@ from viperleed.calc.classes.rparams.special.base import SpecialParameter
 from viperleed.calc.classes.rparams.special.beam_incidence import (
     BeamIncidence,
     )
+from viperleed.calc.classes.rparams.special.beam_incidence import (
+    normalize_incidence_angles,
+    )
 
 
 class TestBeamIncidenceValid:
@@ -147,3 +150,34 @@ class TestBeamIncidenceInvalid:
         """Check complaints for invalid input."""
         with pytest.raises(exc):
             BeamIncidence(*args)
+
+
+class TestNormalizeIncidenceAngles:
+    """Tests for the normalize_incidence_angles function."""
+
+    _valid = {
+        'normal': ((0, 0), (0, 0)),
+        'in range': ((30, 50), (30, 50)),
+        'negative theta': ((-30, 50), (30, 230.0)),
+        'negative theta, phi wraps': ((-30, 270), (30, 90.0)),
+        'phi 360': ((10, 360), (10, 0.0)),
+        'phi above 360': ((10, 370.5), (10, 10.5)),
+        'phi negative': ((10, -30), (10, 330.0)),
+        'theta -90': ((-90, 0), (90, 180.0)),
+        }
+
+    @parametrize('args,expect', _valid.values(), ids=_valid)
+    def test_valid(self, args, expect):
+        """Check the normalised angles."""
+        assert normalize_incidence_angles(*args) == expect
+
+    def test_phi_type_kept(self):
+        """Check that a phi in range keeps its type."""
+        _, phi = normalize_incidence_angles(10, 50)
+        assert isinstance(phi, int)
+
+    @parametrize(theta=(90.5, -91, 180))
+    def test_invalid_theta(self, theta):
+        """Check complaints for theta beyond grazing incidence."""
+        with pytest.raises(ValueError, match='Invalid theta'):
+            normalize_incidence_angles(theta, 0)
