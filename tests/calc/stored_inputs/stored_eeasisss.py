@@ -153,7 +153,7 @@ def _executable_name():
     return EXECUTABLE
 
 
-def make_stub_tree(parent):
+def make_stub_eeasisss_tree(parent):
     """Return a fake TensErLEED directory with stub eeasisss/data.
 
     Parameters
@@ -182,9 +182,9 @@ def copy_real_tree(parent, real_tree):
 
     psgen writes the paths of the files of its tree into the eeasisss
     input relative to the folder in which it runs. A copy in the place
-    of the stub tree of make_stub_tree makes psgen write the same input
-    while running the real eeasisss. The files are copied rather than
-    linked, as links need privileges on Windows.
+    of the stub tree of make_stub_eeasisss_tree makes psgen write the
+    same input while running the real eeasisss. The files are copied
+    rather than linked, as links need privileges on Windows.
 
     Parameters
     ----------
@@ -340,7 +340,7 @@ def run_mocked(mocked, tmp_path):
         If the eeasisss input written or the PHASESHIFTS read differ
         from the stored ones.
     """
-    tree = make_stub_tree(tmp_path)
+    tree = make_stub_eeasisss_tree(tmp_path)
     with mock.patch.object(psgen.subprocess, 'run',
                            side_effect=produce_stored_outputs(mocked.stored)
                            ) as mock_run:

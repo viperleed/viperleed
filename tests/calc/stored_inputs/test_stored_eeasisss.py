@@ -73,7 +73,7 @@ def test_real_tree_on_windows(tmp_path, mocker):
                         SimpleNamespace(name=stored_eeasisss.WINDOWS))
     real_parent = tmp_path / 'real'
     real_parent.mkdir()
-    real_tree = stored_eeasisss.make_stub_tree(real_parent)
+    real_tree = stored_eeasisss.make_stub_eeasisss_tree(real_parent)
     tree = stored_eeasisss.copy_real_tree(tmp_path, real_tree)
     assert (tree / _WINDOWS_EXECUTABLE).is_file()
 
