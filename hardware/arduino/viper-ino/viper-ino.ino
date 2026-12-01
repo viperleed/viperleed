@@ -1777,12 +1777,17 @@ void checkMeasurementInADCRange(byte* gain, bool* adcShouldDecreaseGain,
                 return;
             *adcShouldDecreaseGain = false;
             if (continuousMeasurement){
-                // In continuous mode we do not reset the measurement
-                // data here. Instead we signal the gain switch, and
-                // discard the (invalid) slot and schedule NaN
-                // compensation for the settling time. Doing the reset
-                // here would silently drop the slot and break the
-                // count-based time axis on the PC.
+                // In continuous mode, don't reset here: we are in the middle
+                // of makeAndSumMeasurements(). A reset would zero all sums and
+                // numMeasurementsDone, but channels read later in this cycle
+                // (ADC#1 when ADC#0 saturates) would still be added
+                // afterwards, leaving them with one sample more than
+                // numMeasurementsDone. Instead, flag the switch: measureADCs()
+                // discards the whole cycle and then sends
+                // N_NAN_PER_GAIN_SWITCH NaN points as placeholders for the
+                // slots lost to the discarded cycle and to ADC settling. The
+                // PC spaces continuous-mode points by count (1/updateRate
+                // each), so without them later points would appear too early.
                 adcGainSwitched = true;
             }
             else{
