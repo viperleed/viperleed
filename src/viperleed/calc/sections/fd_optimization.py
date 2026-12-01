@@ -50,49 +50,6 @@ class FullDynamicOptimizationOutOfBoundsError(FullDynamicCalculationError):
     """Raised when the optimization is out of bounds."""
 
 
-def _replace_incidence_angle(rpars, which, value):
-    """Return rpars.BEAM_INCIDENCE with one of its angles replaced.
-
-    Parameters
-    ----------
-    rpars : Rparams
-        The parameters holding the current BEAM_INCIDENCE.
-    which : {'theta', 'phi'}
-        Which angle to replace.
-    value : float
-        The new value of the angle, in degrees. A theta beyond
-        grazing incidence (i.e., larger than 90 degrees or smaller
-        than -90 degrees) is clipped to grazing incidence.
-
-    Returns
-    -------
-    incidence : BeamIncidence
-        The new incidence. A negative theta is turned into a
-        positive one with phi rotated by 180 degrees. Phi is
-        brought into [0, 360) degrees.
-    """
-    incidence = rpars.BEAM_INCIDENCE
-    angles = {'theta': incidence.theta,
-              'phi': incidence.phi,
-              which: value}  # Replaces one of the two
-    theta = _clip_theta(angles['theta'])
-    return BeamIncidence(theta, angles['phi'])
-
-
-def _clip_theta(theta):
-    """Return `theta` limited to grazing incidence."""
-    return min(max(theta, -MAX_THETA), MAX_THETA)
-
-
-def _warn_clipped_theta(predicted, written):
-    """Warn that the `predicted` THETA was replaced by `written`."""
-    msg = (f'Predicted minimum at THETA = {predicted:.4f} is beyond '
-           f'grazing incidence. Writing THETA = {written.theta:.4f}')
-    if predicted < 0:  # Clipped to -90, then flipped by BeamIncidence
-        msg += f' and PHI = {written.phi:.4f} (turned by 180 degrees)'
-    logger.warning(f'{msg} instead.')
-
-
 def get_fd_r(slab, rpars, workdir):
     """Run reference and R-factor calculations.
 
@@ -404,3 +361,46 @@ def fd_optimization(sl, rp):
     #     except Exception as e:
     #         logger.warning("Failed to delete temporary directory {}: "
     #                        .format(path) + str(e))
+
+
+def _clip_theta(theta):
+    """Return `theta` limited to grazing incidence."""
+    return min(max(theta, -MAX_THETA), MAX_THETA)
+
+
+def _replace_incidence_angle(rpars, which, value):
+    """Return rpars.BEAM_INCIDENCE with one of its angles replaced.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The parameters holding the current BEAM_INCIDENCE.
+    which : {'theta', 'phi'}
+        Which angle to replace.
+    value : float
+        The new value of the angle, in degrees. A theta beyond
+        grazing incidence (i.e., larger than 90 degrees or smaller
+        than -90 degrees) is clipped to grazing incidence.
+
+    Returns
+    -------
+    incidence : BeamIncidence
+        The new incidence. A negative theta is turned into a
+        positive one with phi rotated by 180 degrees. Phi is
+        brought into [0, 360) degrees.
+    """
+    incidence = rpars.BEAM_INCIDENCE
+    angles = {'theta': incidence.theta,
+              'phi': incidence.phi,
+              which: value}  # Replaces one of the two
+    theta = _clip_theta(angles['theta'])
+    return BeamIncidence(theta, angles['phi'])
+
+
+def _warn_clipped_theta(predicted, written):
+    """Warn that the `predicted` THETA was replaced by `written`."""
+    msg = (f'Predicted minimum at THETA = {predicted:.4f} is beyond '
+           f'grazing incidence. Writing THETA = {written.theta:.4f}')
+    if predicted < 0:  # Clipped to -90, then flipped by BeamIncidence
+        msg += f' and PHI = {written.phi:.4f} (turned by 180 degrees)'
+    logger.warning(f'{msg} instead.')
