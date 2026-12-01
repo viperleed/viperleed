@@ -153,7 +153,8 @@ class BeamIncidence(SpecialParameter, param='BEAM_INCIDENCE'):
 
     def __repr__(self):
         """Return a representation string for self."""
-        return f'BeamIncidence(theta={self.theta}, phi={self.phi})'
+        return (f'{type(self).__name__}(theta={self.theta}, '
+                f'phi={self.phi})')
 
     def __reduce__(self):
         """Return information for copying and pickling self."""
@@ -167,8 +168,8 @@ class BeamIncidence(SpecialParameter, param='BEAM_INCIDENCE'):
         """Return a string for self, as written in PARAMETERS."""
         return f'THETA {self.theta:.4f}, PHI {self.phi:.4f}'
 
-    @staticmethod
-    def _to_real(value, name):
+    @classmethod
+    def _to_real(cls, value, name):
         """Return value as a real number. Raise if not possible.
 
         Real numbers are returned unchanged, so that an incidence
@@ -178,9 +179,9 @@ class BeamIncidence(SpecialParameter, param='BEAM_INCIDENCE'):
         if isinstance(value, Real):
             return value
         if isinstance(value, (str, bytes)):
-            raise TypeError(f'BeamIncidence {name} must be a real number')
+            raise TypeError(f'{cls.__name__} {name} must be a real number')
         try:
             return float(value)
         except (TypeError, ValueError):
-            raise TypeError(f'BeamIncidence {name} must be '
+            raise TypeError(f'{cls.__name__} {name} must be '
                             'a real number') from None

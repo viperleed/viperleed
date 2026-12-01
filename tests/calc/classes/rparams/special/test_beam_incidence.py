@@ -96,6 +96,14 @@ class TestBeamIncidenceValid:
         expect = 'BeamIncidence(theta=30.0, phi=230.0)'
         assert repr(BeamIncidence(-30.0, 50)) == expect
 
+    def test_repr_subclass(self):
+        """Check that the representation names a subclass."""
+        class _MyIncidence(BeamIncidence):
+            pass
+
+        expect = '_MyIncidence(theta=30.0, phi=50.0)'
+        assert repr(_MyIncidence(30.0, 50.0)) == expect
+
     def test_iter(self):
         """Check that iterating yields theta and phi."""
         incidence = BeamIncidence(-30, 50.5)
@@ -167,6 +175,15 @@ class TestBeamIncidenceInvalid:
         """Check complaints for invalid input."""
         with pytest.raises(exc):
             BeamIncidence(*args)
+
+    @parametrize(args=(('10', 0), (None, 0)), ids=('str', 'None'))
+    def test_subclass_name_in_message(self, args):
+        """Check that a subclass's TypeError names the subclass."""
+        class _MyIncidence(BeamIncidence):
+            pass
+
+        with pytest.raises(TypeError, match=r'^_MyIncidence theta '):
+            _MyIncidence(*args)
 
 
 class TestNormalizeIncidenceAngles:
