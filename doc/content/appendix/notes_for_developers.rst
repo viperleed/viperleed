@@ -234,13 +234,22 @@ Tests that need a headless platform can be marked with
 
 Tests that create widgets use the ``qtbot`` and ``qapp`` fixtures of
 `pytest-qt <https://pytest-qt.readthedocs.io>`__ (among the test
-requirements). Without PyQt5, these tests are skipped (or fail with
-``--require-all``) rather than aborting the whole test session, as
-:program:`pytest-qt` would do otherwise (see :file:`tests/harness/qt.py`).
+requirements). Without PyQt5 or :program:`pytest-qt`, these tests are skipped
+(or fail with ``--require-all``) rather than aborting the whole test session,
+as :program:`pytest-qt` would do otherwise without PyQt5 (see
+:file:`tests/harness/qt.py`).
 Test modules import the GUI modules that need Qt via the ``import_with_qt``
 fixture (and the Qt modules via the ``qtc``, ``qtg``, and ``qtw`` fixtures)
 of :file:`tests/gui/conftest.py`, rather than at the top, so that they can
-be collected without PyQt5. The smoke tests in
+be collected without PyQt5. These fixtures do not create a ``QApplication``:
+tests that use Qt without creating widgets need none, and run also without
+:program:`pytest-qt`. Tests that create widgets must request ``qtbot``
+(preferred: add the widgets with ``qtbot.addWidget``, so that they are closed
+at the end of the test) or ``qapp``. They must never rely on another test
+having created a ``QApplication`` earlier in the same process, as this depends
+on the order of the tests (and on :program:`pytest-xdist`): Qt aborts the
+Python interpreter, and with it the whole test session, when a widget is
+created without a ``QApplication``. The smoke tests in
 :file:`tests/gui/test_smoke.py` import all GUI modules, and create, show,
 and close all their widgets. They find these automatically: a new widget that
 needs arguments to be created is skipped until a factory for it is added to
