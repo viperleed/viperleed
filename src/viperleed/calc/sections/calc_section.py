@@ -16,32 +16,35 @@ from itertools import chain
 import re
 
 from viperleed.calc.lib.string_utils import read_int_range
-from viperleed.calc.lib.string_utils import split_string_range
 
 
 # Regular expressions for the aliases of each section. They are
 # matched against the whole lower-case string first, then against its
 # beginning. White space is not allowed, as it separates items in RUN.
-# Hyphens, which separate ranges, are allowed only in place of the
-# underscore before 'calc(ulation)', 'amplitudes' and 'opt(imization)'
-# (as in 'DELTA-AMPLITUDES'). Longer alternatives come first, so that
-# matching the beginning of a string finds the longest alias.
+# Names never contain hyphens, which separate integer ranges only.
+# Longer alternatives come first, so that matching the beginning of a
+# string finds the longest alias.
 _ALIAS_PATTERNS = {
     'INITIALIZATION': r'init(iali[sz](e|ation))?|ini',
-    'REFCALC': r'(ref(erence)?|fd|full_?dynamic)([-_]?calc(ulation)?)?',
+    'REFCALC': r'(ref(erence)?|fd|full_?dynamic)(_?calc(ulation)?)?',
     'RFACTOR_REFCALC': r'r_?fac(tor)?',
     'RFACTOR_SUPERPOS': r'r_?fac(tor)?_?super(pos)?',
-    'DELTAS': r'deltas?([-_]?(calc(ulation)?|amplitudes?))?|del',
+    'DELTAS': r'deltas?(_?(calc(ulation)?|amplitudes?))?|del',
     'SEARCH': r'(struct(ure)?_?)?search',
     'SUPERPOS': r'sup(er(pos)?)?',
-    'DOMAINS': r'domains?([-_]?calc(ulation)?)?|dom',
-    'ERRORCALC': r'err(ors?)?([-_]?calc(ulation)?)?',
+    'DOMAINS': r'domains?(_?calc(ulation)?)?|dom',
+    'ERRORCALC': r'err(ors?)?(_?calc(ulation)?)?',
     'FD_OPTIMIZATION': (r'opt(imi[sz](e|ation))?'
-                        r'|(fd|full_?dynamic)[-_]?opt(imi[sz](e|ation))?'),
+                        r'|(fd|full_?dynamic)_?opt(imi[sz](e|ation))?'),
     }
 _ALIASES = {name: re.compile(pattern)
             for name, pattern in _ALIAS_PATTERNS.items()}
 _PREFIX_NAME = re.compile(r'\w+')
+_HYPHEN = '-'
+_INT_RANGE = re.compile(r'(?P<start>\d+)-(?P<stop>\d+)')
+# Values of the sections that a range of names walks through. Other
+# sections (e.g., DOMAINS) are valid only as the ends of a range.
+_RANGE_CHAIN = (0, 1, 2, 3, 31)
 
 
 class CalcSection(Enum):
@@ -106,29 +109,123 @@ class CalcSection(Enum):
 
     @classmethod
     def sequence_from_string(cls, string_):
-        """Return a tuple of sections from a string."""
+        """Return a tuple of sections from a string.
+
+        Parameters
+        ----------
+        string_ : str
+            A single section (e.g., 'ref' or '1'), a range of integers
+            ('1-3' or '1:3'), or a range with names ('ref:search').
+
+        Returns
+        -------
+        tuple of CalcSection
+            The sections in `string_`. A range with names contains
+            the sections of the main chain (initialization, reference
+            calculation, delta amplitudes, search, superpos) between
+            its ends, plus the ends themselves.
+
+        Raises
+        ------
+        ValueError
+            If `string_` is neither a section nor a valid range of
+            sections, if a range has more than two parts, if one of
+            its ends is not a section, or if it contains no section.
+        """
         # See if string is a single section
         try:
             return (cls(string_),)
         except ValueError:
             pass
 
-        # May be a range: convert it to its integer representation;
-        try:
-            start, stop = split_string_range(string_)
-        except ValueError:
+        # May be a range
+        hint = cls._hyphen_hint(string_)
+        int_range = _INT_RANGE.fullmatch(string_)
+        if int_range:
+            start, stop = int_range.group('start', 'stop')
+        elif string_.count(':') == 1:
+            start, stop = string_.split(':')
+        else:
             raise ValueError(
                 f'{cls.__name__}: {string_!r} is neither a valid '
-                'section nor a valid range of sections.'
-                ) from None
+                f'section nor a valid range of sections.{hint}'
+                )
         try:
-            _as_int_range = f'{cls(start).value}-{cls(stop).value}'
+            first, last = cls(start).value, cls(stop).value
         except ValueError:
             raise ValueError(
                 f'{cls.__name__}: Could not interpret one of '
-                f'{start!r} and/or {stop!r} as a valid section'
+                f'{start!r} and/or {stop!r} as a valid section.{hint}'
                 ) from None
-        return tuple(cls(v) for v in read_int_range(_as_int_range))
+        if start.isdecimal() and stop.isdecimal():
+            return tuple(cls(v) for v in read_int_range(f'{first}-{last}'))
+        values = [v for v in range(first, last + 1)
+                  if v in _RANGE_CHAIN or v in (first, last)]
+        if not values:
+            raise ValueError(f'{cls.__name__}: No sections in {string_!r}')
+        return tuple(cls(v) for v in values)
+
+    @classmethod
+    def _hyphen_hint(cls, string_):
+        """Return a suggestion for a `string_` with misplaced hyphens.
+
+        A hyphen inside a name (e.g., 'fd-opt') suggests the spelling
+        with an underscore. A hyphen between two names gets the hint
+        of `_hyphen_range_hint`. Other strings get no hint.
+        """
+        if _HYPHEN not in string_:
+            return ''
+        underscored = string_.replace(_HYPHEN, '_')
+        if all(cls._is_exact_name(part) for part in underscored.split(':')):
+            return f' Use {underscored!r}: names contain no hyphen.'
+        if string_.count(_HYPHEN) == 1:
+            return cls._hyphen_range_hint(*string_.split(_HYPHEN))
+        return ''
+
+    @classmethod
+    def _hyphen_range_hint(cls, start, stop):
+        """Return a suggestion for the hyphen range 'start-stop'.
+
+        Earlier versions read a range as such only if `start` is an
+        integer, and then ran every integer between the ends that is
+        a section. For such a range, the suggestion is the spelling
+        with a colon if it gives the same sections (e.g., '1:search'
+        for '1-search'), else the range of integers (e.g., '2-5' for
+        '2-err'); there is no hint if earlier versions refused the
+        range. Earlier versions ran only the first section of a range
+        starting with a name (e.g., 'ref-search'): the suggestion is
+        then the spelling with a colon, if it is a valid range. There
+        is no hint if an end is no section.
+        """
+        if not (cls._is_exact_name(start) and cls._is_exact_name(stop)):
+            return ''
+        colon_range = f'{start}:{stop}'
+        colon_hint = f' Use {colon_range!r} for a range with names.'
+        try:
+            with_colon = cls.sequence_from_string(colon_range)
+        except ValueError:
+            with_colon = ()
+        if not start.isdecimal():
+            return colon_hint if with_colon else ''
+        first, last = int(start), cls(stop).value
+        try:
+            earlier = tuple(cls(v) for v in range(first, last + 1))
+        except ValueError:  # Some integer is no section
+            earlier = ()
+        if not earlier:
+            return ''
+        if earlier == with_colon:
+            return colon_hint
+        return f" Use '{first}-{last}' for the same sections as before."
+
+    @classmethod
+    def _is_exact_name(cls, string_):
+        """Return whether `string_` is a whole section name or value."""
+        if string_.isdecimal():
+            return int(string_) in {section.value for section in cls}
+        lower = string_.lower()
+        return (string_.upper() in cls.__members__
+                or any(alias.fullmatch(lower) for alias in _ALIASES.values()))
 
     @property
     def history_tag(self):

@@ -25,6 +25,7 @@ from viperleed.calc.classes.search_job import IS_WINDOWS
 from viperleed.calc.files.beams import readOUTBEAMS
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
+from viperleed.calc.sections.search import SearchError
 from viperleed.calc.sections.search import search
 
 from ....helpers import TEST_DATA
@@ -236,14 +237,14 @@ class TestSearchDeltaEnergies:
     @parametrize('e_min, e_max', ((50, 347), (53, 350), (50, 101)))
     def test_delta_too_short(self, e_min, e_max, run_search):
         """Check complaints if delta energies are too short."""
-        with pytest.raises(RuntimeError, match='DEL_1_Ag_1') as exc:
+        with pytest.raises(SearchError, match='DEL_1_Ag_1') as exc:
             run_search((e_min, e_max))
         assert f'{e_max:.2f}' in str(exc.value)
         assert 'from 50.00 to 350.00 eV' in str(exc.value)
 
     def test_second_file_too_short(self, run_search):
         """Check that all delta files are checked."""
-        with pytest.raises(RuntimeError, match='DEL_2_Ag_1') as exc:
+        with pytest.raises(SearchError, match='DEL_2_Ag_1') as exc:
             run_search((50, 350), (50, 347))
         assert 'DEL_1_Ag_1' not in str(exc.value)
 
@@ -267,7 +268,7 @@ class TestSearchDeltaEnergies:
     def test_v16_too_short(self, e_min, rpars, run_search):
         """Check complaints for too-short v1.6 delta files."""
         rpars.THEO_ENERGIES = TheoEnergies(e_min, 350, 3)
-        with pytest.raises(RuntimeError, match='DEL_1_Ag_1') as exc:
+        with pytest.raises(SearchError, match='DEL_1_Ag_1') as exc:
             run_search((e_min, 347), old_format=True)
         assert f'{e_min:.2f} to 347.00' in str(exc.value)
         assert f'from {e_min:.2f} to 350.00 eV' in str(exc.value)

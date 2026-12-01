@@ -43,10 +43,10 @@ CASES = (
 
 
 @fixture(name='written_input')
-def fixture_written_input(stub_tree, tmp_path, mocker):
+def fixture_written_input(stub_eeasisss_tree, tmp_path, mocker):
     """Return a function that writes the eeasisss input for a slab."""
     def _write(slab, rpars):
-        rpars.paths.tensorleed = stub_tree
+        rpars.paths.tensorleed = stub_eeasisss_tree
         rpars.systemName = SYSTEM_NAME
         rpars.timestamp = DateTimeFormat.FILE_SUFFIX.now()
         rpars.initTheoEnergies()

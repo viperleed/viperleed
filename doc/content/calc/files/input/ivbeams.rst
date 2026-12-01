@@ -17,8 +17,10 @@ program will use the IVBEAMS file created in the first run, if it is
 not deleted manually.
 
 The first line is treated as a header and can contain any text, or be
-empty. It is never read as a beam, even if it starts with a comment
-character. All other lines contain two numbers indicating a beam.
+empty. It is never read as a beam. Comments are removed from the header
+too: if what is left of it looks like a beam, a warning is issued, so
+a header that starts with a comment character never causes one.
+All other lines contain two numbers indicating a beam.
 Input format can be integer, float, or fractions as ``a/b``. In these
 lines, everything after a ``!``, ``#``, or ``%`` is a comment and is
 ignored, as are empty lines:
@@ -42,7 +44,10 @@ it will be ignored the second time.
 
 .. versionchanged:: 0.15.0
    Comments and empty lines after the header are ignored. Before, a
-   line starting with a comment character gave an error.
+   line starting with a comment character gave an error. The warning
+   for a first line that contains data is no longer issued if that
+   data is commented out. Errors and warnings now report the line
+   number in the file.
 
 Since everything to the right of the first two columns is ignored,
 copying beams from the :ref:`BEAMLIST` file will also work.

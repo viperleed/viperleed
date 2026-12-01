@@ -348,12 +348,12 @@ def _store_and_write_best_structure(rp, dom_slab, dom_rp, best_config, final):
     iosearch.writeSearchOutput(dom_slab, dom_rp, best_config, silent=not final)
 
 
-def _check_delta_energies(rp, domains):
+def _check_delta_energies(rpars, domains):
     """Raise if delta files do not span the energy range of the search.
 
     Parameters
     ----------
-    rp : Rparams
+    rpars : Rparams
         The run parameters of the search.
     domains : Sequence
         Elements are (rpars, slab, path) of each domain (or of the
@@ -361,7 +361,7 @@ def _check_delta_energies(rp, domains):
 
     Raises
     ------
-    RuntimeError
+    SearchError
         If the energies in any delta file do not cover the energy
         range of the search.
     """
@@ -374,9 +374,9 @@ def _check_delta_energies(rp, domains):
     if not delta_files:
         return
     # Delta files span THEO_ENERGIES, while theo_range may be wider
-    _, theo_range, *_ = iorfactor.prepare_rfactor_energy_ranges(rp)
-    search_min = max(theo_range.min, rp.THEO_ENERGIES.min)
-    search_max = min(theo_range.max, rp.THEO_ENERGIES.max)
+    _, theo_range, *_ = iorfactor.prepare_rfactor_energy_ranges(rpars)
+    search_min = max(theo_range.min, rpars.THEO_ENERGIES.min)
+    search_max = min(theo_range.max, rpars.THEO_ENERGIES.max)
     for delta_file in delta_files:
         e_min, e_max = iodeltas.read_delta_energy_range(delta_file)
         if (e_min <= search_min + _DELTA_ENERGY_TOLERANCE
@@ -389,17 +389,17 @@ def _check_delta_energies(rp, domains):
             'Rerun the delta-amplitudes calculation, or reduce '
             'THEO_ENERGIES.'
             )
-        raise RuntimeError(message)
+        raise SearchError(message)
 
 
-def _read_sdtl_from(filepos, rp):
+def _read_sdtl_from(filepos, rpars):
     """Return the SD.TL blocks after `filepos`, and the new position.
 
     Parameters
     ----------
     filepos : int
         Position in SD.TL from which to read.
-    rp : Rparams
+    rpars : Rparams
         The run parameters of the search.
 
     Returns
@@ -414,8 +414,8 @@ def _read_sdtl_from(filepos, rp):
     if not content:
         return filepos, []
     blocks = iosearch.readSDTL_blocks(content,
-                                      rp.SEARCH_BEAMS,
-                                      n_expect=rp.SEARCH_POPULATION)
+                                      rpars.SEARCH_BEAMS,
+                                      n_expect=rpars.SEARCH_POPULATION)
     return filepos, blocks
 
 

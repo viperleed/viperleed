@@ -37,7 +37,7 @@ CASES = (
 
 
 @fixture(name='parsed_phaseshifts')
-def fixture_parsed_phaseshifts(stub_tree, tmp_path, mocker):
+def fixture_parsed_phaseshifts(stub_eeasisss_tree, tmp_path, mocker):
     """Return a function that writes PHASESHIFTS from stored outputs."""
     def _parse(slab, rpars, stored_output):
         mock_run = mocker.patch.object(
@@ -45,7 +45,7 @@ def fixture_parsed_phaseshifts(stub_tree, tmp_path, mocker):
             'run',
             side_effect=produce_stored_outputs(stored_output),
             )
-        work, *_ = run_psgen(slab, rpars, stub_tree, tmp_path,
+        work, *_ = run_psgen(slab, rpars, stub_eeasisss_tree, tmp_path,
                              energies=ENERGIES)
         mock_run.assert_called_once()
         assert not any(work.glob(RAW_OUTPUT_GLOB))  # Read and removed
