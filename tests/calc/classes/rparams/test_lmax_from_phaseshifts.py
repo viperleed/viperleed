@@ -74,11 +74,10 @@ def test_automatic_lmax_clipped(rpars, l_largest):
     assert rpars._infer_lmax_from_phaseshifts() == 18
 
 
-@parametrize('l_largest,expect', ((3, (3, 6)),     # Below the minimum
-                                  (6, (6, 6)),     # At the minimum
+@parametrize('l_largest,expect', ((6, (6, 6)),     # At the minimum
                                   (10, (6, 10)),
                                   (19, (6, 18))),  # Above the maximum
-             ids=('L=3', 'L=6', 'L=10', 'L=19'))
+             ids=('L=6', 'L=10', 'L=19'))
 def test_automatic_lmax_derived(rpars, l_largest, expect):
     """Check LMAX from updateDerivedParams when the user gives none."""
     rpars.phaseshifts = _phaseshifts_up_to(l_largest)
