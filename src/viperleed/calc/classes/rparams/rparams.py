@@ -516,8 +516,9 @@ class Rparams:
             # LMAX
             if self.PHASESHIFT_EPS == 0:
                 self.PHASESHIFT_EPS = DEFAULTS['PHASESHIFT_EPS']['f']
-            min_set = self.LMAX.has_min
-            if not min_set:
+            if self.LMAX.has_single_value:  # Constant at all energies
+                self.LMAX.max = self.LMAX.min
+            if not self.LMAX.has_min:
                 self.LMAX.min = DEFAULTS['LMAX_MIN']
             if not self.LMAX.has_max:  # determine value from PHASESHIFT_EPS
                 lmax = 1
@@ -540,7 +541,7 @@ class Rparams:
                         f'{self.LMAX.min} at all energies.'
                         )
                     lmax = self.LMAX.min
-                elif lmax < 8 and not min_set:
+                elif lmax < 8:
                     _LOGGER.debug('Found small LMAX value based on '
                                   f'PHASESHIFT_EPS parameter (LMAX={lmax})')
                 self.LMAX.max = lmax

@@ -17,6 +17,7 @@ from pytest_cases import parametrize
 from viperleed.calc.classes.rparams.defaults import DEFAULTS
 from viperleed.calc.classes.rparams.domain_params import DomainParameters
 from viperleed.calc.classes.rparams.rparams import Rparams
+from viperleed.calc.classes.rparams.special.l_max import LMax
 from viperleed.calc.files import displacements
 from viperleed.calc.files import vibrocc
 from viperleed.calc.files.iodeltas import checkDelta
@@ -32,11 +33,18 @@ _DOMAIN_OFFSETS = {  # VIBROCC search offsets, more than OCC 1
     'second': '\nGEO 2 = Ag 0.01 0 0\nVIB 2 = Ag 0.01\n',
     }
 _GENERIC_POST = '-llapack -lpthread -lblas -fbacktrace'
+_LMAX_LOGS = {
+    'ignored': 'large phaseshift values being ignored',
+    'min': 'smaller than the minimum LMAX',
+    'small': 'Found small LMAX value',
+    }
 _LMAX_MIN = DEFAULTS['LMAX_MIN']
-_INFERRED_LMAX = {  # id: (inferred, given_min, expect, logs_min)
-    'below default min': (3, None, (_LMAX_MIN, _LMAX_MIN), True),
-    'below user min': (5, 8, (8, 8), True),
-    'above default min': (10, None, (_LMAX_MIN, 10), False),
+_INFERRED_LMAX = {  # id: (inferred, given, expect, log)
+    'below default min': (3, None, (_LMAX_MIN, _LMAX_MIN), _LMAX_LOGS['min']),
+    'small above default min': (7, None, (_LMAX_MIN, 7), _LMAX_LOGS['small']),
+    'above default min': (10, None, (_LMAX_MIN, 10), None),
+    'given above inferred': (5, 9, (9, 9), None),
+    'given below inferred': (12, 9, (9, 9), _LMAX_LOGS['ignored']),
     }
 _MODULE = 'viperleed.calc.classes.rparams.rparams'
 _OPENBLAS_POST = '-lopenblas -fbacktrace'
@@ -197,11 +205,11 @@ class TestGetFortranCompGfortran:  # pylint: disable=too-few-public-methods
 
 @parametrize(case=_INFERRED_LMAX.values(), ids=_INFERRED_LMAX)
 def test_update_derived_lmax(case, tmp_path, caplog):
-    """Check the LMAX found by updateDerivedParams from phase shifts."""
-    inferred, given_min, expect, logs_min = case
+    """Check the LMAX that updateDerivedParams sets, given or not."""
+    inferred, given, expect, log = case
     rpars = Rparams()
-    if given_min is not None:
-        rpars.LMAX.min = given_min
+    if given is not None:
+        rpars.LMAX = LMax(given)
     rpars.TENSOR_INDEX = 1
     rpars.TL_VERSION = Version('2.0.0')
     rpars.paths.tensorleed = tmp_path
@@ -212,4 +220,5 @@ def test_update_derived_lmax(case, tmp_path, caplog):
     caplog.set_level(logging.DEBUG)
     rpars.updateDerivedParams()
     assert (rpars.LMAX.min, rpars.LMAX.max) == expect
-    assert ('smaller than the minimum LMAX' in caplog.text) == logs_min
+    for phrase in _LMAX_LOGS.values():
+        assert (phrase in caplog.text) == (phrase == log)
