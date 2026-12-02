@@ -564,7 +564,7 @@ def getLEEDdict(sl, rp):
          'bulkGroup': sl.bulkslab.foundplanegroup,
          'bulk3Dsym': sl.bulkslab.get_bulk_3d_str(),
          'screenAperture': rp.SCREEN_APERTURE,
-         'beamIncidence': (rp.THETA, rp.PHI)}
+         'beamIncidence': tuple(rp.BEAM_INCIDENCE)}
     # some values can be overwritten via parameters:
     if isinstance(rp.AVERAGE_BEAMS, tuple):
         d['beamIncidence'] = rp.AVERAGE_BEAMS
