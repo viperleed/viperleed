@@ -6,21 +6,30 @@ Defines base functions and classes shared by the whole GUI.
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2020-01-11'
 __license__ = 'GPLv3+'
 
 import ast
 from collections import defaultdict
 import copy
+from fractions import Fraction
 import re
 import sys
 
 import numpy as np
 
 from viperleed.gui.classes.beamindex import BeamIndex
+from viperleed.gui.classes.lattice2d import ACUTE_TO_OBTUSE
+from viperleed.gui.classes.lattice2d import Lattice2D
 from viperleed.gui.classes.planegroup import PlaneGroup
 from viperleed.gui.leedsim.classes.oldleedpatterns import LEEDPattern
+
+
+# Beam indices hk' in a bulk basis made obtuse with ACUTE_TO_OBTUSE
+# are hk' @ _OBTUSE_TO_CALLER in the original (acute) bulk basis
+_OBTUSE_TO_CALLER = np.linalg.inv(ACUTE_TO_OBTUSE).T.round().astype(int)
+_MIRROR_DIRECTION_RE = re.compile(r'\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]')
 
 
 ###############################################################################
@@ -36,6 +45,10 @@ def get_equivalent_beams(leed_parameters, *other_leed_parameters, domains=None):
     Parameters
     ----------
     leedParameters: dictionary
+      .. versionchanged:: 0.15.0
+         Acute hexagonal or rhombic surface or bulk cells give the
+         same beam groups as the equivalent obtuse cells. Beam names
+         stay in the bulk basis given.
       The following keys are needed
       - 'eMax': float
                 maximum primary beam energy used in the TensErLEED calculation
@@ -158,6 +171,13 @@ def get_equivalent_beams(leed_parameters, *other_leed_parameters, domains=None):
     # of dictionaries
     if isinstance(leed_parameters, dict):
         leed_parameters = (leed_parameters, *other_leed_parameters)
+
+    # LEEDPattern needs obtuse hexagonal/rhombic cells. Compute with
+    # those, then express the beams in the bulk basis of the caller.
+    obtuse_parameters, to_caller = _to_obtuse_cells(leed_parameters)
+    if to_caller is not None:
+        beams = get_equivalent_beams(obtuse_parameters, domains=domains)
+        return _beams_to_caller(beams, to_caller, leed_parameters[0])
 
     # check that the domains keyword argument is consistent with the number of
     # parameters passed
@@ -521,6 +541,157 @@ def check_leed_params(leed_parameters):                                         
     # instance constructor directly
 
     return True
+
+
+def _to_obtuse_cells(leed_parameters):
+    """Return LEED parameters with obtuse hexagonal and rhombic cells.
+
+    LEEDPattern (via Lattice2D) silently makes acute hexagonal and
+    rhombic cells obtuse, but uses SUPERLATTICE, the bulk symmetry
+    operations and the beam indices as given. This gives wrong
+    symmetry domains and beam groups unless both the surface cell
+    and the bulk cell, inv(SUPERLATTICE) @ surfBasis, are obtuse.
+
+    Parameters
+    ----------
+    leed_parameters : Sequence of dict
+        LEED parameters, as for get_equivalent_beams. All are
+        expected to have the same bulk cell.
+
+    Returns
+    -------
+    obtuse_parameters : tuple of dict
+        The same structures, with obtuse surface and bulk cells.
+        Dictionaries that need no change are the very same objects
+        as in leed_parameters; the others are shallow copies.
+    to_caller : numpy.ndarray or None
+        None if no cell was acute. Otherwise, a 2x2 integer matrix:
+        beam indices hk' in the bulk basis of obtuse_parameters are
+        hk' @ to_caller in the bulk basis of leed_parameters. It is
+        the identity if only surface cells were acute.
+    """
+    obtuse_parameters = []
+    any_acute_surface, any_acute_bulk = False, False
+    for params in leed_parameters:
+        changes = {}
+        surf_basis = np.asarray(params['surfBasis'])
+        superlattice = np.asarray(params['SUPERLATTICE'])
+        if Lattice2D(surf_basis).was_acute:
+            # Same bulk cell: bulk = inv(superlattice) @ surf_basis
+            surf_basis = ACUTE_TO_OBTUSE @ surf_basis
+            superlattice = ACUTE_TO_OBTUSE @ superlattice
+            changes['surfBasis'] = surf_basis
+            changes['SUPERLATTICE'] = superlattice
+            any_acute_surface = True
+        bulk_basis = np.linalg.inv(superlattice) @ surf_basis
+        if Lattice2D(bulk_basis).was_acute:
+            # Bulk cell becomes ACUTE_TO_OBTUSE @ bulk_basis
+            changes['SUPERLATTICE'] = superlattice @ _OBTUSE_TO_CALLER.T
+            changes['bulk3Dsym'] = _bulk_3d_sym_to_obtuse(
+                params.get('bulk3Dsym')
+                )
+            any_acute_bulk = True
+        obtuse_parameters.append(dict(params, **changes) if changes
+                                 else params)
+    if any_acute_bulk:
+        to_caller = _OBTUSE_TO_CALLER
+    elif any_acute_surface:
+        to_caller = np.eye(2, dtype=int)
+    else:
+        to_caller = None
+    return tuple(obtuse_parameters), to_caller
+
+
+def _bulk_3d_sym_to_obtuse(bulk_3d_sym):
+    """Return bulk3Dsym for the bulk cell made obtuse.
+
+    Parameters
+    ----------
+    bulk_3d_sym : str or Sequence or None
+        The 'bulk3Dsym' LEED parameter, with glide-plane directions
+        or operations in the acute bulk basis.
+
+    Returns
+    -------
+    obtuse_bulk_3d_sym : str or list or None
+        The same, in the bulk basis ACUTE_TO_OBTUSE @ bulk_basis.
+    """
+    if bulk_3d_sym is None:
+        return None
+    if isinstance(bulk_3d_sym, str):
+        return _MIRROR_DIRECTION_RE.sub(_mirror_direction_to_obtuse,
+                                        bulk_3d_sym)
+    # Operations act on column vectors of beam indices
+    to_caller = _OBTUSE_TO_CALLER.T
+    return [np.linalg.multi_dot((np.linalg.inv(to_caller), op, to_caller))
+            .round().astype(int)
+            for op in bulk_3d_sym]
+
+
+def _mirror_direction_to_obtuse(match):
+    """Return a '[i, j]' direction in the bulk basis made obtuse."""
+    direction = np.array([int(i) for i in match.groups()])
+    # Real-space direction: direction @ bulk = direction' @ obtuse_bulk
+    direction = direction @ np.linalg.inv(ACUTE_TO_OBTUSE).round()
+    if direction[np.flatnonzero(direction)[0]] < 0:
+        direction = -direction
+    first, second = direction.astype(int)
+    return f'[{first}, {second}]'
+
+
+def _transform_beam(beam, transform):
+    """Return beam @ transform, keeping the type of the indices."""
+    return tuple(sum(index * int(t) for index, t in zip(beam, column))
+                 for column in np.asarray(transform).T)
+
+
+def _beams_to_caller(beams, to_caller, leed_parameters):
+    """Return the output of get_equivalent_beams in the caller's basis.
+
+    Parameters
+    ----------
+    beams : list of tuple
+        Output of get_equivalent_beams for obtuse cells.
+    to_caller : numpy.ndarray
+        2x2 integer matrix that transforms beam indices to the bulk
+        basis of the caller (see _to_obtuse_cells).
+    leed_parameters : dict
+        LEED parameters of the caller, used for sorting by |g|.
+
+    Returns
+    -------
+    caller_beams : list of tuple
+        The same beams and groups as in beams, with names in the
+        caller's bulk basis, sorted as described in
+        get_equivalent_beams.
+    """
+    groups = defaultdict(list)
+    for name, group_idx in beams:
+        hk_obtuse = tuple(Fraction(index) for index in name.split(','))
+        groups[abs(group_idx), group_idx < 0].append(
+            _transform_beam(hk_obtuse, to_caller)
+            )
+    bulk_real = (np.linalg.inv(leed_parameters['SUPERLATTICE'])
+                 @ leed_parameters['surfBasis'])
+    bulk_reciprocal = 2 * np.pi * np.linalg.inv(bulk_real).T
+
+    def _sort_beams(beam):
+        first, second = beam
+        return (-first - second, -first)
+
+    def _sort_groups(group):
+        _, hk_beams = group
+        g_norm = np.linalg.norm(np.dot(hk_beams[0], bulk_reciprocal))
+        return (g_norm.round(7), *_sort_beams(hk_beams[0]))
+
+    for hk_beams in groups.values():
+        hk_beams.sort(key=_sort_beams)
+    sorted_groups = sorted(groups.items(), key=_sort_groups)
+    caller_beams = []
+    for new_idx, ((_, is_extinct), hk_beams) in enumerate(sorted_groups):
+        group_idx = -new_idx if is_extinct else new_idx
+        caller_beams.extend((f'{h}, {k}', group_idx) for h, k in hk_beams)
+    return caller_beams
 
 
 def check_multi_leed_params(leed_parameters):                                   # TODO: remove. Checks can be done with LEEDParametersList
