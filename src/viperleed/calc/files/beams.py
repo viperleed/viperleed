@@ -160,13 +160,10 @@ def readIVBEAMS(filename='IVBEAMS'):
         .. versionchanged:: 0.15.0
             Raised instead of ValueError or ZeroDivisionError.
     """
-    hklist = []
     with _IVBeamsReader(filename) as reader:
         next(reader, None)  # Header
-        for beam in reader:
-            if beam not in hklist:
-                hklist.append(beam)
-    beams = [Beam(beam) for beam in hklist]
+        unique_hk = dict.fromkeys(reader)  # Keeps the order
+    beams = [Beam(hk) for hk in unique_hk]
     logger.debug("IVBEAMS file was read successfully")
     return beams
 

@@ -116,3 +116,10 @@ def test_read_ivbeams_duplicates(tmp_path):
     ivbeams.write_text('header\n1 0\n0 1\n1.0 0.0\n2/2 0\n',
                        encoding='utf-8')
     assert [b.hk for b in beams.readIVBEAMS(ivbeams)] == [(1, 0), (0, 1)]
+
+
+def test_read_ivbeams_keeps_order(tmp_path):
+    """Check that the beams are returned in the order of the file."""
+    ivbeams = tmp_path / 'IVBEAMS'
+    ivbeams.write_text('h\n1 1\n1 0\n', encoding='utf-8')
+    assert [b.hk for b in beams.readIVBEAMS(ivbeams)] == [(1, 1), (1, 0)]
