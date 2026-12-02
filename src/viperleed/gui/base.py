@@ -308,6 +308,10 @@ def project_to_first_domain(beam_list, leed_parameters, *other_leed_parameters,
     ----------
     leed_parameters:  dictionary
         See docstring of 'get_equivalent_beams' function for details
+
+        .. versionchanged:: 0.15.0
+           Acute hexagonal or rhombic surface or bulk cells give the
+           same projection as the equivalent obtuse cells.
     beam_list:  list of tuples, list of 2-element lists, or Nx2 array
         Each element in the list is an (h, k) pair of fractional beam indices
         with type(h) == type(k) == type(fractions.Fraction)
@@ -323,6 +327,19 @@ def project_to_first_domain(beam_list, leed_parameters, *other_leed_parameters,
     # of dictionaries
     if isinstance(leed_parameters, dict):
         leed_parameters = (leed_parameters, *other_leed_parameters)
+
+    # LEEDPattern needs obtuse hexagonal/rhombic cells. Project in the
+    # bulk basis that goes with those, then go back to that of the
+    # caller.
+    obtuse_parameters, to_caller = _to_obtuse_cells(leed_parameters)
+    if to_caller is not None:
+        to_obtuse = np.linalg.inv(to_caller).round().astype(int)
+        projected = project_to_first_domain(
+            [_transform_beam(beam, to_obtuse) for beam in beam_list],
+            obtuse_parameters,
+            domains=domains,
+            )
+        return [_transform_beam(beam, to_caller) for beam in projected]
 
     leed_parameters, (leed, *_) = check_multi_leed_params(leed_parameters)
 
