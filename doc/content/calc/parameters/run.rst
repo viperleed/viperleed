@@ -70,21 +70,21 @@ that is a section (e.g., ``2-5`` is ``2 3 4 5``, and ``1-6`` is
 .. versionchanged:: 0.15.0
    More aliases are accepted (e.g., ``fd_opt`` or ``structure_search``).
    A name that starts with an alias is interpreted as the section with
-   the longest matching alias. Before, it was interpreted as the first
-   section with a matching alias, so that, e.g., ``fd_opt`` was a
-   reference calculation. Hyphens are accepted only to separate
+   the longest matching alias. In earlier versions, it was interpreted
+   as the first section with a matching alias, so that, e.g., ``fd_opt``
+   was a reference calculation. Hyphens are accepted only to separate
    ranges of numbers (e.g., ``1-3``): names do not contain hyphens (so
    ``ref-calc`` and ``fd-opt`` are not valid, use ``ref_calc`` and
    ``fd_opt``) and ranges of names use a colon (``ref:search``, not
    ``ref-search``). A range with a name walks only the main chain
    (0, 1, 2, 3 and 31) plus its two ends, while a range of numbers
-   still includes every number that is a section. Before, a range
-   starting with a name ran only its first section (e.g., ``ref-search``
-   was ``1``), while a range starting with a number also included
-   every number between its ends that is a section (e.g., ``2-err``
-   was ``2 3 4 5``): the error message for such a range suggests the
-   range of numbers that gives the same sections (``2-5``) where the
-   one with a colon would give fewer.
+   still includes every number that is a section. In earlier versions,
+   a range starting with a name ran only its first section (e.g.,
+   ``ref-search`` was ``1``), while a range starting with a number also
+   included every number between its ends that is a section (e.g.,
+   ``2-err`` was ``2 3 4 5``): the error message for such a range
+   suggests the range of numbers that gives the same sections (``2-5``)
+   where the one with a colon would give fewer.
 
 Syntax
 ------

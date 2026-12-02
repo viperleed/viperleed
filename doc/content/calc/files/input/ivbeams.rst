@@ -43,11 +43,11 @@ The order of the beams is not important, and if one beam is given twice,
 it will be ignored the second time.
 
 .. versionchanged:: 0.15.0
-   Comments and empty lines after the header are ignored. Before, a
-   line starting with a comment character gave an error. The warning
-   for a first line that contains data is no longer issued if that
-   data is commented out. Errors and warnings now report the line
-   number in the file.
+   Comments and empty lines after the header are ignored. In earlier
+   versions, a line starting with a comment character gave an error.
+   The warning for a first line that contains data is no longer issued
+   if that data is commented out. Errors and warnings now report the
+   line number in the file.
 
 Since everything to the right of the first two columns is ignored,
 copying beams from the :ref:`BEAMLIST` file will also work.
