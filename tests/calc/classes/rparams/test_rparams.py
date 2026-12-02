@@ -4,7 +4,7 @@ __authors__ = (
     'Florian Kraushofer (@fkraushofer)',
     )
 __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
-__created__ = '2026-11-27'
+__created__ = '2026-11-23'
 __license__ = 'GPLv3+'
 
 import logging
@@ -12,6 +12,7 @@ import logging
 import numpy as np
 import pytest
 from pytest_cases import fixture
+from pytest_cases import parametrize
 
 from viperleed.calc.classes.rparams.domain_params import DomainParameters
 from viperleed.calc.classes.rparams.rparams import Rparams
@@ -22,14 +23,18 @@ from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
 
 
-_MODULE = 'viperleed.calc.classes.rparams.rparams'
+_DOMAIN_GEO_OFFSETS = {  # DISPLACEMENTS geo offsets
+    'first': 'Ag 2 z offset = 0.03',
+    }
 _DOMAIN_OFFSETS = {  # VIBROCC search offsets, more than OCC 1
     'first': '\nGEO 1 = Ag 0 0 0.05\nVIB 1 = Ag 0.04\n',
     'second': '\nGEO 2 = Ag 0.01 0 0\nVIB 2 = Ag 0.01\n',
     }
-_DOMAIN_GEO_OFFSETS = {  # DISPLACEMENTS geo offsets
-    'first': 'Ag 2 z offset = 0.03',
-    }
+_GENERIC_POST = '-llapack -lpthread -lblas -fbacktrace'
+_MODULE = 'viperleed.calc.classes.rparams.rparams'
+_OPENBLAS_POST = '-lopenblas -fbacktrace'
+_PRE = 'gfortran -O2'
+_PROBE = 'viperleed.calc.lib.fortran_utils.gfortran_finds_openblas'
 
 
 class TestGenerateSearchPars:
@@ -154,3 +159,30 @@ class TestGenerateSearchPars:
                 assert not atom.offset_occ
                 assert list(atom.disp_geo_offset) == ['all']
                 assert np.allclose(atom.disp_geo_offset['all'], 0)
+
+
+class TestGetFortranCompGfortran:  # pylint: disable=too-few-public-methods
+    """Tests for the gfortran flags of Rparams.getFortranComp."""
+
+    _platforms = {  # id: (os_name, probe_result, expect_post, probed)
+        'nt, OpenBLAS found': ('nt', True, _OPENBLAS_POST, True),
+        'nt, OpenBLAS not found': ('nt', False, _GENERIC_POST, True),
+        'posix': ('posix', True, _GENERIC_POST, False),
+        }
+
+    @parametrize(platform=_platforms.values(), ids=_platforms)
+    def test_post(self, platform, mocker, caplog):
+        """Check and log the link flags chosen for gfortran."""
+        os_name, found, expect, probed = platform
+        rpars = Rparams()  # Before patching os.name: it makes Paths
+        mocker.patch('shutil.which', return_value='gfortran')
+        mocker.patch('os.name', os_name)
+        probe = mocker.patch(_PROBE, return_value=found)
+        caplog.set_level(logging.DEBUG)
+        rpars.getFortranComp(comp='gfortran')
+        pre, post = rpars.FORTRAN_COMP
+        assert pre == _PRE
+        assert post == expect
+        assert probe.called == probed
+        blas_flags = expect.replace(' -fbacktrace', '')
+        assert f'BLAS flags {blas_flags}' in caplog.text
