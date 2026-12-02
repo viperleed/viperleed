@@ -93,7 +93,8 @@ def test_read_ivbeams_invalid_beam(beam, tmp_path, caplog):
     ivbeams = tmp_path / 'IVBEAMS'
     ivbeams.write_text(f'header\n\n! comment\n1 0\n\n# more\n{beam}\n',
                        encoding='utf-8')
-    with pytest.raises(ValueError, match='Invalid beam in IVBEAMS line 7'):
+    with pytest.raises(beams.IVBeamsError,
+                       match='Invalid beam in IVBEAMS line 7'):
         beams.readIVBEAMS(ivbeams)
     assert 'IVBEAMS line 7' in caplog.text
 
