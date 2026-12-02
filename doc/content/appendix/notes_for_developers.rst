@@ -39,12 +39,17 @@ compiler (:program:`gcc` and :program:`gfortran` by default), and
 :program:`make` (on Windows, the
 :file:`make.bat` file shipped with :program:`eeasisss` is used instead).
 The script has been tested on Linux, and on Windows with :program:`gcc`
-and :program:`gfortran` of MSYS2 (UCRT64). The tests also need LAPACK
-and BLAS, which :term:`TensErLEED` links with ``-llapack -lblas``. See
-:ref:`install_gcc` (tab "Windows (64 bit), native" on Windows) for how to
-install the compilers and these libraries. Continuous integration uses
-MSYS2 UCRT64 with the prebuilt ``mingw-w64-ucrt-x86_64-lapack`` package
-instead of building LAPACK and BLAS. For the Intel compilers, add
+and :program:`gfortran` of MSYS2 (UCRT64). The tests also need the BLAS
+and LAPACK libraries. :term:`TensErLEED` links them with the default
+:ref:`FORTRAN_COMP` flags: ``-llapack -lpthread -lblas`` on Linux and
+macOS, where the system decides which implementation these are, and
+``-lopenblas`` on Windows, if :program:`gfortran` finds the OpenBLAS
+import library :file:`libopenblas.dll.a` (otherwise the same flags as
+on Linux). See :ref:`install_gcc` (tab "Windows (64 bit), native" on
+Windows) for how to install the compilers and these libraries.
+Continuous integration uses OpenBLAS on both platforms: the Linux job
+installs ``libopenblas-dev``, the Windows job the prebuilt MSYS2 UCRT64
+package ``mingw-w64-ucrt-x86_64-openblas``. For the Intel compilers, add
 ``--compilers intel`` (:program:`icx` and the ``intel`` target of
 :program:`eeasisss`); ``--cc`` and ``--fc`` choose other C and Fortran
 compilers (``--fc`` not on Windows). See
@@ -218,6 +223,44 @@ marking. It only reports: it changes neither the selection nor the exit
 status. It also works with ``-n`` (:program:`pytest-xdist`).
 
 
+Tests of the graphical user interface
+'''''''''''''''''''''''''''''''''''''
+
+The tests in :file:`tests/gui` need PyQt5 (installed with
+``viperleed[GUI]``). They run on the ``offscreen`` platform of Qt: no windows
+show up, and the tests also run without a display. To see the windows, add
+``--show-windows``. A ``QT_QPA_PLATFORM`` :term:`environment variable` that is
+set is always respected. As Qt takes the platform only once, when the
+``QApplication`` is created, it is the same for all the tests of a session.
+Tests that need a real display can be marked with
+``@pytest.mark.needs_display``: they are skipped on a headless platform.
+Tests that need a headless platform can be marked with
+``@pytest.mark.needs_offscreen``: they are skipped otherwise.
+
+Tests that create widgets use the ``qtbot`` and ``qapp`` fixtures of
+`pytest-qt <https://pytest-qt.readthedocs.io>`__ (among the test
+requirements). Without PyQt5 or :program:`pytest-qt`, these tests are skipped
+(or fail with ``--require-all``) rather than aborting the whole test session,
+as :program:`pytest-qt` would do otherwise without PyQt5 (see
+:file:`tests/harness/qt.py`).
+Test modules import the GUI modules that need Qt via the ``import_with_qt``
+fixture (and the Qt modules via the ``qtc``, ``qtg``, and ``qtw`` fixtures)
+of :file:`tests/gui/conftest.py`, rather than at the top, so that they can
+be collected without PyQt5. These fixtures do not create a ``QApplication``:
+tests that use Qt without creating widgets need none, and run also without
+:program:`pytest-qt`. Tests that create widgets must request ``qtbot``
+(preferred: add the widgets with ``qtbot.addWidget``, so that they are closed
+at the end of the test) or ``qapp``. They must never rely on another test
+having created a ``QApplication`` earlier in the same process, as this depends
+on the order of the tests (and on :program:`pytest-xdist`): Qt aborts the
+Python interpreter, and with it the whole test session, when a widget is
+created without a ``QApplication``. The smoke tests in
+:file:`tests/gui/test_smoke.py` import all GUI modules, and create, show,
+and close all their widgets. They find these automatically: a new widget that
+needs arguments to be created is skipped until a factory for it is added to
+``_FACTORIES`` in that module.
+
+
 Continuous integration
 ''''''''''''''''''''''
 
@@ -243,8 +286,8 @@ The tests also run on GitHub Actions:
   tree assembled with :file:`build/scripts/assemble_tensorleed_tree.py`.
   On pull requests, they include the release tests (``--release``, see
   above), and a second job, ``TensErLEED tests (Windows)``, runs the same
-  tests on Windows, with :program:`gcc`, :program:`gfortran` and LAPACK of
-  MSYS2 (UCRT64), but without MPI (the searches run as a single process).
+  tests on Windows, with :program:`gcc`, :program:`gfortran` and OpenBLAS
+  of MSYS2 (UCRT64), but without MPI (the searches run as a single process).
   The Windows job takes 35--40 minutes.
   Their results are the checks ``TensErLEED tests`` and
   ``TensErLEED tests (Windows)``. The workflow does not run
@@ -374,7 +417,8 @@ running
 
     python -m pip install --upgrade -r requirements/dev.txt
 
-in your local copy of the |repo|.
+in your local copy of the |repo|. These include PyQt5, needed by the tests of
+the graphical user interface (see `Tests of the graphical user interface`_).
 
 
 Keeping copyright years up to date

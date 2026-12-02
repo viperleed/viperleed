@@ -26,6 +26,7 @@ from viperleed.calc.files.beams import readOUTBEAMS
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
 from viperleed.calc.sections.search import SearchError
+from viperleed.calc.sections.search import _log_search_start
 from viperleed.calc.sections.search import search
 
 from ....helpers import TEST_DATA
@@ -385,3 +386,14 @@ class TestSearchPdfOneGeneration:
         _, gens, _, lastconfig = write_progress.call_args[0]
         assert gens == [100, 107]
         assert lastconfig is final_config
+
+
+def test_log_search_start(rpars, caplog, tmp_path):
+    """Check that the search start message says where outputs are."""
+    rpars.searchEvalTime = 123
+    with caplog.at_level('INFO'), execute_in_dir(tmp_path):
+        _log_search_start(rpars)
+    message = caplog.text
+    assert 'Search-progress.pdf' in message
+    assert str(tmp_path) in message
+    assert '123 seconds' in message

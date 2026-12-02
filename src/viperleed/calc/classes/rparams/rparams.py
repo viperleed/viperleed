@@ -53,9 +53,16 @@ from .defaults import NO_VALUE
 from .limits import PARAM_LIMITS
 from .special.base import NotASpecialParameterError
 from .special.base import SpecialParameter
+# Register BEAM_INCIDENCE with SpecialParameter, so that the
+# default BEAM_INCIDENCE is a BeamIncidence also when the
+# PARAMETERS interpreter has not been imported
+# pylint: disable-next=unused-import
+from .special.beam_incidence import BeamIncidence  # noqa: F401
 
 
 _LOGGER = logging.getLogger(parent_name(__name__))
+_GENERIC_BLAS_FLAGS = '-llapack -lpthread -lblas'
+_OPENBLAS_FLAGS = '-lopenblas'
 if CAN_PLOT:
     from matplotlib import pyplot as plt
     use_calc_style()
@@ -102,6 +109,7 @@ class Rparams:
         # FROM PARAMETERS FILE
         self.ATTENUATION_EPS = 0.001
         self.AVERAGE_BEAMS = None
+        self.BEAM_INCIDENCE = self.get_default('BEAM_INCIDENCE')
         self.BULKDOUBLING_EPS = 0.001
         self.BULKDOUBLING_MAX = 10
         self.BULK_LIKE_BELOW = 0.
@@ -133,7 +141,6 @@ class Rparams:
         self.PHASESHIFT_EPS = DEFAULTS['PHASESHIFT_EPS']['d'] # changed in updateDerivedParams
         self.PHASESHIFTS_CALC_OLD = True # use old EEASiSSS version # TODO: once established, set to False or remove
         self.PHASESHIFTS_OUT_OLD = True  # output old PHASESHIFTS file # TODO: once established, set to False or remove
-        self.PHI = DEFAULTS['PHI']           # from BEAM_INCIDENCE
         self.PLOT_IV = {'plot': True, 'axes': 'all', 'colors': [],
                         'font_size': 10, 'legend': 'all', 'line_width': 1,
                         'overbar': False, 'perpage': 2,
@@ -173,7 +180,6 @@ class Rparams:
         # THEO_ENERGIES: the default values without experimental
         # beams is set in section INIT via self.initTheoEnergies
         self.THEO_ENERGIES = self.get_default('THEO_ENERGIES')
-        self.THETA = DEFAULTS['THETA']        # from BEAM_INCIDENCE
         self.TL_IGNORE_CHECKSUM = False
         self.TL_VERSION = self.get_default('TL_VERSION')
         self.T_EXPERIMENT = None
@@ -764,8 +770,10 @@ class Rparams:
                 '-traceback']  # backtrace should not affect performance
             _LOGGER.debug('Using fortran compiler: ifort')
         elif found == 'gfortran':
-            self.FORTRAN_COMP = ['gfortran -O2', '-llapack -lpthread -lblas '
-                                 '-fbacktrace']  # should not affect performance
+            self.FORTRAN_COMP = [
+                'gfortran -O2',
+                f'{_gfortran_blas_flags()} -fbacktrace',  # Not slower
+                ]
             _LOGGER.debug('Using fortran compiler: gfortran')
 
     def getFortranMpiComp(self, comp='auto'):
@@ -1283,3 +1291,18 @@ class Rparams:
         self.search_maxconc = max(dp.rpars.search_maxconc
                                   for dp in self.domainParams)
         self.mncstep = max(dp.rpars.mncstep for dp in self.domainParams)
+
+
+def _gfortran_blas_flags():
+    """Return the BLAS and LAPACK link flags for gfortran."""
+    # On Linux and macOS, the generic flags let the system decide
+    # which BLAS implementation -lblas is. On Windows, the MSYS2
+    # OpenBLAS package provides only libopenblas.dll.a, which the
+    # generic flags never reach: link it explicitly if gfortran
+    # finds it, otherwise fall back to the generic flags.
+    if os.name == 'nt' and fortran_utils.gfortran_finds_openblas():
+        flags = _OPENBLAS_FLAGS
+    else:
+        flags = _GENERIC_BLAS_FLAGS
+    _LOGGER.debug(f'Linking gfortran with BLAS flags {flags}')
+    return flags

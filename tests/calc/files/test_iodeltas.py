@@ -17,10 +17,12 @@ from pytest_cases import parametrize
 from viperleed.calc.files.iodeltas import _fetch_auxbeams
 from viperleed.calc.files.iodeltas import _read_header_integers
 from viperleed.calc.files.iodeltas import _read_file_with_newline
+from viperleed.calc.files.iodeltas import checkDelta
 from viperleed.calc.files.iodeltas import collect_static_input_files
 from viperleed.calc.files.iodeltas import read_delta_energy_range
 from viperleed.calc.files.iodeltas import write_delta_input_file
 from viperleed.calc.lib.context import execute_in_dir
+from viperleed.calc.lib.version import Version
 
 from ...helpers import TEST_DATA
 from ...helpers import write_delta_stub
@@ -34,6 +36,25 @@ _MODULE = 'viperleed.calc.files.iodeltas'
 def fixture_rpars(mocker):
     """Return a fake Rparams."""
     return mocker.MagicMock()
+
+
+class TestCheckDelta:
+    """Tests for the checkDelta function."""
+
+    @parametrize('header,current',
+                 (('  8 12  5\n', '1.7.0'),
+                  ('    8   12    5\n', '1.6.0')),
+                 ids=('3I3 read as 3I5', '3I5 read as 3I3'))
+    def test_header_from_other_version(self, header, current, rpars,
+                                       tmp_path, mocker, caplog):
+        """Check that another TensErLEED header format is no match."""
+        rpars.TL_VERSION = Version(current)
+        delta = tmp_path/'DEL_1_Ag'
+        delta.write_text(f'title\n{header}', encoding='utf-8')
+        atom = mocker.MagicMock()
+        result = checkDelta(str(delta), atom, 'vac', rpars)
+        assert not result
+        assert 'DEL_1_Ag' in caplog.text
 
 
 class TestCollectStaticInputFiles:

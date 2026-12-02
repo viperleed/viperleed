@@ -35,6 +35,7 @@ from viperleed.calc.files.parameters.checker import ParametersChecker
 from viperleed.calc.files.parameters.known_parameters import is_deprecated
 from viperleed.calc.files.parameters.utils import Assignment
 from viperleed.calc.files.parameters.utils import NumericBounds as Bounds
+from viperleed.calc.lib import fortran_utils
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
 
@@ -159,10 +160,12 @@ class TestNumericalParameter(_TestInterpretBase):
         'int at bound': ('100', Bounds(type_=int, range_=(0, 100)), 100),
         'float at bound': ('-0.5', Bounds(range_=(-0.5, 1)), -0.5),
         'float modulo': ('2.5',
-                         Bounds(range_=(0, 2), out_of_range_event='modulo'),
+                         Bounds(range_=(0, 2), accept_limits=(True, False),
+                                out_of_range_event='modulo'),
                          0.5),
         'int modulo': ('12',
                        Bounds(type_=int, range_=(0, 10),
+                              accept_limits=(True, False),
                               out_of_range_event='modulo'),
                        2),
         }
@@ -234,7 +237,8 @@ class TestAverageBeams(_TestInterpretBase):
     param = 'AVERAGE_BEAMS'
     valid = {'off': ('off', False),
              'all': ('all', (0.0, 0.0)),
-             'custom': ('45.0 60', (45.0, 60.0)), }
+             'custom': ('45.0 60', (45.0, 60.0)),
+             'negative theta': ('-30 30', (30.0, 210.0)), }
     invalid = {
         'invalid input': ('invalid input', err.ParameterFloatConversionError),
         }
@@ -259,6 +263,10 @@ class TestBeamIncidence(_TestInterpretBase):
         'negative theta': ('-30 30', (30.0, 210.0)),
         'comma': ('THETA 19.3, PHI 138', (19.3, 138)),
         'comma swap': ('phi 37, THETA 21', (21.0, 37.0)),
+        'phi 360': ('20 360', (20.0, 0.0)),
+        'phi comma 360': ('THETA 20, PHI 360', (20.0, 0.0)),
+        'phi above 360': ('20 725', (20.0, 5.0)),
+        'phi negative': ('20 -10', (20.0, 350.0)),
         }
     invalid = {
         'not float': ('invalid input', '', err.ParameterFloatConversionError),
@@ -283,10 +291,11 @@ class TestBeamIncidence(_TestInterpretBase):
 
     @parametrize('val,expect', valid.values(), ids=valid)
     def test_interpret_valid(self, val, expect, interpreter):
-        """Check interpretation of valid BEAM_INCIDENCE into THETA and PHI."""
+        """Check interpretation of valid BEAM_INCIDENCE."""
         self.interpret(interpreter, val)
         rpars = interpreter.rpars
-        assert (rpars.THETA, rpars.PHI) == expect
+        incidence = rpars.BEAM_INCIDENCE
+        assert (incidence.theta, incidence.phi) == expect
 
     @parametrize('val,flag,exc', invalid.values(), ids=invalid)
     def test_interpret_invalid(self, val, flag, exc, interpreter):
@@ -613,6 +622,9 @@ class TestFortranComp(_TestInterpretBase):
         if os.name == 'nt' and val == 'ifort':
             self._check_default_ifort_on_windows(*compiler)
             return
+        if os.name == 'nt' and val == 'gfortran':
+            self._check_default_gfortran_on_windows(*compiler)
+            return
         if pre is not None:
             with subtests.test('Check pre'):
                 assert pre in compiler[0]
@@ -642,6 +654,14 @@ class TestFortranComp(_TestInterpretBase):
         compiler, post = rpars.FORTRAN_COMP_MPI
         assert compiler == expect
         assert not post
+
+    @staticmethod
+    def _check_default_gfortran_on_windows(pre, post):
+        """Check the default flags for gfortran on Windows."""
+        blas = ('-lopenblas' if fortran_utils.gfortran_finds_openblas()
+                else '-llapack -lpthread -lblas')
+        assert pre == 'gfortran -O2'
+        assert post == f'{blas} -fbacktrace'
 
     def _check_default_ifort_on_windows(self, pre, post):
         """Check the default flags for ifort on Windows."""
