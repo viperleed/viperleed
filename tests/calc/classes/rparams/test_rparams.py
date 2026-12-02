@@ -14,6 +14,7 @@ import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
 
+from viperleed.calc.classes.rparams.defaults import DEFAULTS
 from viperleed.calc.classes.rparams.domain_params import DomainParameters
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.files import displacements
@@ -31,6 +32,12 @@ _DOMAIN_OFFSETS = {  # VIBROCC search offsets, more than OCC 1
     'second': '\nGEO 2 = Ag 0.01 0 0\nVIB 2 = Ag 0.01\n',
     }
 _GENERIC_POST = '-llapack -lpthread -lblas -fbacktrace'
+_LMAX_MIN = DEFAULTS['LMAX_MIN']
+_INFERRED_LMAX = {  # id: (inferred, given_min, expect, logs_min)
+    'below default min': (3, None, (_LMAX_MIN, _LMAX_MIN), True),
+    'below user min': (5, 8, (8, 8), True),
+    'above default min': (10, None, (_LMAX_MIN, 10), False),
+    }
 _MODULE = 'viperleed.calc.classes.rparams.rparams'
 _OPENBLAS_POST = '-lopenblas -fbacktrace'
 _PRE = 'gfortran -O2'
@@ -186,3 +193,23 @@ class TestGetFortranCompGfortran:  # pylint: disable=too-few-public-methods
         assert probe.called == probed
         blas_flags = expect.replace(' -fbacktrace', '')
         assert f'BLAS flags {blas_flags}' in caplog.text
+
+
+@parametrize(case=_INFERRED_LMAX.values(), ids=_INFERRED_LMAX)
+def test_update_derived_lmax(case, tmp_path, caplog):
+    """Check the LMAX found by updateDerivedParams from phase shifts."""
+    inferred, given_min, expect, logs_min = case
+    rpars = Rparams()
+    if given_min is not None:
+        rpars.LMAX.min = given_min
+    rpars.TENSOR_INDEX = 1
+    rpars.TL_VERSION = Version('2.0.0')
+    rpars.paths.tensorleed = tmp_path
+    rpars.V0_REAL = [1.0, 2.0, 3.0, 4.0]
+    rpars.fileLoaded['PHASESHIFTS'] = True
+    phases = [0.5]*inferred + [0.0]*(19 - inferred)  # Needs `inferred`
+    rpars.phaseshifts = [(1.0, [phases]), (10.0, [phases])]
+    caplog.set_level(logging.DEBUG)
+    rpars.updateDerivedParams()
+    assert (rpars.LMAX.min, rpars.LMAX.max) == expect
+    assert ('smaller than the minimum LMAX' in caplog.text) == logs_min

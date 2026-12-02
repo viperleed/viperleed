@@ -518,23 +518,31 @@ class Rparams:
                 self.PHASESHIFT_EPS = DEFAULTS['PHASESHIFT_EPS']['f']
             min_set = self.LMAX.has_min
             if not min_set:
-                self.LMAX.min = 6
+                self.LMAX.min = DEFAULTS['LMAX_MIN']
             if not self.LMAX.has_max:  # determine value from PHASESHIFT_EPS
                 lmax = 1
                 for el in self.phaseshifts[hi][1]:  # only check highest energy
                     for i, val in enumerate(el):
                         if abs(val) > self.PHASESHIFT_EPS and (i+1) > lmax:
                             lmax = i+1
-                if lmax < 8 and not min_set:
-                    _LOGGER.debug('Found small LMAX value based on '
-                                  f'PHASESHIFT_EPS parameter (LMAX={lmax})')
                 if lmax > 18:
                     lmax = 18
                     _LOGGER.info(
-                        'The LMAX found based on the PHASESHIFT_EPS '
+                        'The maximum LMAX found based on the PHASESHIFT_EPS '
                         'parameter is greater than 18, which is currently '
                         'not supported. LMAX was set to 18.'
                         )
+                if lmax < self.LMAX.min:
+                    _LOGGER.debug(
+                        'The maximum LMAX found based on the PHASESHIFT_EPS '
+                        f'parameter ({lmax}) is smaller than the minimum '
+                        f'LMAX ({self.LMAX.min}). Using LMAX='
+                        f'{self.LMAX.min} at all energies.'
+                        )
+                    lmax = self.LMAX.min
+                elif lmax < 8 and not min_set:
+                    _LOGGER.debug('Found small LMAX value based on '
+                                  f'PHASESHIFT_EPS parameter (LMAX={lmax})')
                 self.LMAX.max = lmax
             else:       # sanity check: are large values ignored?
                 warn = False
