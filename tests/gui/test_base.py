@@ -134,10 +134,10 @@ def _groups(*leeds, aperture=110, to_caller=None):
     groups = defaultdict(set)
     leeds = (dict(leed, screenAperture=aperture) for leed in leeds)
     for name, index in get_equivalent_beams(*leeds):
-        beam = BeamIndex(name)
+        beam = np.array(BeamIndex(name), dtype=object)
         if to_caller is not None:
-            beam = tuple(np.array(beam, dtype=object) @ to_caller)
-        groups[index].add(beam)
+            beam = beam @ to_caller
+        groups[index].add(tuple(beam))
     return groups
 
 
@@ -245,10 +245,11 @@ class TestGetEquivalentBeamsAcuteCells:
 
     def test_order_in_group(self):
         """Check the documented order of beams within a group."""
+        expected = ['1, 0', '0, 1', '-1, -1']
         beams = get_equivalent_beams(dict(ACUTE[_IR], screenAperture=110))
-        group_of_10 = next(index for name, index in beams if name == '1, 0')
-        names = [name for name, index in beams if index == group_of_10]
-        assert names == ['1, 0', '0, 1', '-1, -1']
+        group = next(index for name, index in beams if name == expected[0])
+        names = [name for name, index in beams if index == group]
+        assert names == expected
 
     def test_acute_surface(self):
         """Check the first-order group of a 1x1 acute p3m1 surface."""
