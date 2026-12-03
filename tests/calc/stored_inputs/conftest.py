@@ -64,12 +64,10 @@ from ..poscar_slabs import CasePOSCARSlabs
 from .cases_stored_inputs import DISPLACEMENTS
 from .cases_stored_inputs import PRESET_FILES
 from .cases_stored_inputs import tagged_inputs
+from .stored_eeasisss import PINNED_TIME
 from .stored_eeasisss import SYSTEM_NAME
 from .stored_eeasisss import make_stub_eeasisss_tree
 
-# The clock is pinned to this time, so that the timestamps written to
-# the inputs (format DateTimeFormat.FILE_SUFFIX) are '260101-000000'.
-PINNED_TIME = time.struct_time((2026, 1, 1, 0, 0, 0, 3, 1, -1))
 N_CORES = 1
 THEO_ENERGIES = 50, 350, 3  # As in the PARAMETERS of the stored cases
 TENSOR_INDEX = 1  # As after a reference calculation

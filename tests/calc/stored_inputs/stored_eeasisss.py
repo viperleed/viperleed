@@ -40,6 +40,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 from unittest import mock
 import zipfile
@@ -52,6 +53,7 @@ from viperleed.calc.files.phaseshifts import writePHASESHIFTS
 from viperleed.calc.files.tenserleed import get_tensorleed_path
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.periodic_table import PERIODIC_TABLE
+from viperleed.calc.lib.time_utils import DateTimeFormat
 
 from ...helpers import PSGEN_SEED
 from ...helpers import TEST_DATA
@@ -63,7 +65,11 @@ from ..poscar_slabs import POSCARS_WITH_LITTLE_SYMMETRY_INFO
 STORED_PATH = TEST_DATA / 'stored_inputs/eeasisss_output'
 ENERGIES = 20, 30, 10  # THEO_ENERGIES of the stored runs
 SYSTEM_NAME = 'stored-input'
-TIMESTAMP = '260101-000000'  # As in the other stored inputs
+# The stored-input tests pin the clock to PINNED_TIME (see the
+# pinned_clock fixture in conftest.py), so that the timestamps
+# written to the inputs, TIMESTAMP, are reproducible.
+PINNED_TIME = time.struct_time((2026, 1, 1, 0, 0, 0, 3, 1, -1))
+TIMESTAMP = time.strftime(DateTimeFormat.FILE_SUFFIX.value, PINNED_TIME)
 INPUT_NAME = 'eeasisss-input'
 REFERENCE = 'PHASESHIFTS'
 RAW_OUTPUT_ARCHIVE = 'PS.r.zip'
