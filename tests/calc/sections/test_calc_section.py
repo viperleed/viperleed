@@ -22,7 +22,9 @@ _ALIASES = {
     Section.RFACTOR_REFCALC: ('11', 'rfac', 'r_fac', 'rfactor', 'r_factor',
                               'RFACTOR_REFCALC'),
     Section.RFACTOR_SUPERPOS: ('12', 'rfacsuper', 'rfac_super',
-                               'r_factor_superpos', 'RFACTOR_SUPERPOS'),
+                               'r_factor_superpos', 'RFACTOR_SUPERPOS',
+                               'rfac_sup', 'rfacsup', 'rfactor_sup',
+                               'r_fac_sup'),
     Section.DELTAS: ('2', 'del', 'delta', 'deltas', 'delta_calculation',
                      'deltascalc', 'deltaamplitudes', 'delta_amplitudes',
                      'DELTA_AMPLITUDES'),
@@ -61,6 +63,7 @@ _STARTS_WITH_ALIAS = {
     'rfactors': Section.RFACTOR_REFCALC,
     'rfac_refcalc': Section.RFACTOR_REFCALC,
     'rfactor_superposition': Section.RFACTOR_SUPERPOS,
+    'rfac_supx': Section.RFACTOR_SUPERPOS,
     'refcalcx': Section.REFCALC,
     'fd_': Section.REFCALC,
     'fd_optimizer': Section.FD_OPTIMIZATION,
@@ -132,6 +135,8 @@ _CHAIN_RANGES = {
     'ref-rfac_super': (1, 2, 3, 31, 12),
     'ref:rfac_super': (1, 2, 3, 31, 12),
     '01-03': (1, 2, 3),
+    '0-rfac_sup': (0, 1, 2, 3, 31, 12),
+    'search:rfactor_sup': (3, 31, 12),
     }
 
 

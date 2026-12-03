@@ -28,7 +28,7 @@ _ALIAS_PATTERNS = {
     'INITIALIZATION': r'init(iali[sz](e|ation))?|ini',
     'REFCALC': r'(ref(erence)?|fd|full_?dynamic)(_?calc(ulation)?)?',
     'RFACTOR_REFCALC': r'r_?fac(tor)?',
-    'RFACTOR_SUPERPOS': r'r_?fac(tor)?_?super(pos)?',
+    'RFACTOR_SUPERPOS': r'r_?fac(tor)?_?sup(er(pos)?)?',
     'DELTAS': r'deltas?(_?(calc(ulation)?|amplitudes?))?|del',
     'SEARCH': r'(struct(ure)?_?)?search',
     'SUPERPOS': r'sup(er(pos)?)?',

@@ -57,7 +57,7 @@ and ranges with more than two ends (e.g., ``0-1-2``) are not valid.
 |     | if experimental beam file is found)                                                      |                                                    |
 +-----+------------------------------------------------------------------------------------------+----------------------------------------------------+
 | 12  | |R-Factor| calculation based on :ref:`Superpos<super_pos>` results                       | ``rfacsuper``, ``rfac_super``,                     |
-|     | (automatically inserted after superpos calculation,                                      | ``rfactor_superpos``                               |
+|     | (automatically inserted after superpos calculation,                                      | ``rfactor_superpos``, ``rfac_sup``                 |
 |     | if experimental beam file is found)                                                      |                                                    |
 +-----+------------------------------------------------------------------------------------------+----------------------------------------------------+
 | 2   | DeltaAmplitudes                                                                          | ``del``, ``delta``, ``deltas``,                    |
