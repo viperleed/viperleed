@@ -616,8 +616,6 @@ _LAYER_DIST = 2.0
 _B_SITE = (1/3, 2/3)
 _NI3AL_LAYER = (0, (('Al', (0, 0)), ('Ni', (0.5, 0)),
                     ('Ni', (0, 0.5)), ('Ni', (0.5, 0.5))))
-P6M_FOR_STACKED_LAYER = ('Known bug: bulk group of one isolated layer, '
-                         'stacking not checked')
 
 
 def _make_stacked_bulk(layers, c_shift, n_cell=1):
@@ -698,20 +696,12 @@ class TestBulkStacking:
         'two_layers_abc': ('p3m1', [], 0),
         }
 
-    @parametrize(name=(
-        'fcc111',
-        'hcp0001',
-        pytest.param('ni3al111', marks=pytest.mark.xfail(
-            reason=P6M_FOR_STACKED_LAYER, strict=True)),
-        pytest.param('two_layers_abc', marks=pytest.mark.xfail(
-            reason=P6M_FOR_STACKED_LAYER, strict=True)),
-        ))
+    @parametrize(name=('fcc111', 'hcp0001', 'ni3al111', 'two_layers_abc'))
     def test_stacked_layers(self, name):
         """Check the bulk group of hand-made stacked hexagonal layers."""
         slab, rpars = _make_stacked_bulk(*self._stacked[name])
         assert self.find_bulk_group(slab, rpars) == self._expected[name]
 
-    @pytest.mark.xfail(reason=P6M_FOR_STACKED_LAYER, strict=True)
     def test_al2o3_nial111(self):
         """Check the bulk group of the Al2O3/NiAl(111) POSCAR.
 
