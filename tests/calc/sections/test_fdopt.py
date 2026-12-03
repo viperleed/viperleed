@@ -251,7 +251,7 @@ def _direction(direction):
     """Return the direction of a mirror from the end of a group name."""
     if not direction:
         return None
-    direction, = direction
+    (direction,) = direction
     return np.array([int(i) for i in direction.rstrip(']').split()])
 
 
