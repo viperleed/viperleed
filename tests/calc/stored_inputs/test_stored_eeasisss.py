@@ -194,10 +194,11 @@ def test_main(case_ids, mocker):
     get_tree = mocker.patch.object(stored_eeasisss, 'get_tensorleed_path')
     regenerate = mocker.patch.object(stored_eeasisss, 'regenerate')
     stored_eeasisss.main(list(case_ids))
-    regenerated = [call.args for call in regenerate.call_args_list]
     expected = case_ids or stored_eeasisss.MOCKED_CASES
-    assert regenerated == [(case_id, get_tree.return_value)
-                           for case_id in expected]
+    assert regenerate.call_args_list == [
+        mocker.call(case_id, get_tree.return_value)
+        for case_id in expected
+        ]
 
 
 def test_check_stored_data(fake_eeasisss, stub_eeasisss_tree, tmp_path):
