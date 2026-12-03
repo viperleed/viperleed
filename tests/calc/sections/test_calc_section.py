@@ -22,7 +22,9 @@ _ALIASES = {
     Section.RFACTOR_REFCALC: ('11', 'rfac', 'r_fac', 'rfactor', 'r_factor',
                               'RFACTOR_REFCALC'),
     Section.RFACTOR_SUPERPOS: ('12', 'rfacsuper', 'rfac_super',
-                               'r_factor_superpos', 'RFACTOR_SUPERPOS'),
+                               'r_factor_superpos', 'RFACTOR_SUPERPOS',
+                               'rfac_sup', 'rfacsup', 'rfactor_sup',
+                               'r_fac_sup'),
     Section.DELTAS: ('2', 'del', 'delta', 'deltas', 'delta_calculation',
                      'deltascalc', 'deltaamplitudes', 'delta_amplitudes',
                      'DELTA_AMPLITUDES'),
@@ -61,6 +63,7 @@ _STARTS_WITH_ALIAS = {
     'rfactors': Section.RFACTOR_REFCALC,
     'rfac_refcalc': Section.RFACTOR_REFCALC,
     'rfactor_superposition': Section.RFACTOR_SUPERPOS,
+    'rfac_supx': Section.RFACTOR_SUPERPOS,
     'refcalcx': Section.REFCALC,
     'fd_': Section.REFCALC,
     'fd_optimizer': Section.FD_OPTIMIZATION,
@@ -71,6 +74,14 @@ _STARTS_WITH_ALIAS = {
     }
 
 
+@parametrize('number,section', (('01', Section.REFCALC),
+                                ('031', Section.SUPERPOS),
+                                ('00', Section.INITIALIZATION)))
+def test_leading_zeros(number, section):
+    """Check that a section number may have leading zeros."""
+    assert Section(number) is section
+
+
 @parametrize('name,section', _STARTS_WITH_ALIAS.items())
 def test_starts_with_alias(name, section):
     """Check that names starting with an alias give the longest one."""
@@ -79,7 +90,9 @@ def test_starts_with_alias(name, section):
 
 _INVALID = ('unknown', 'xref', 'ref calc', 'ref-calc', 'ref-calcx',
             'delta-', 'delta-amplitudes', 'fd-opt', 'fd-optimization',
-            '', 'ref:search', 'search:superpos', 'super:pos')
+            '', 'ref:search', 'search:superpos', 'super:pos',
+            # Only ASCII digits are section numbers
+            '1_1', '0_3', '+1', '-1', ' 1', '1 ', '\u0663', '\uff13')
 
 
 @parametrize(alias=_INVALID)
@@ -89,64 +102,118 @@ def test_invalid_alias(alias):
         Section(alias)
 
 
-@parametrize('string_,expect', (
-    ('ref:search', (Section.REFCALC, Section.DELTAS, Section.SEARCH)),
-    ('init:ref', (Section.INITIALIZATION, Section.REFCALC)),
-    ('delta:search', (Section.DELTAS, Section.SEARCH)),
-    ('1:search', (Section.REFCALC, Section.DELTAS, Section.SEARCH)),
-    ('search:superpos', (Section.SEARCH, Section.SUPERPOS)),
-    ('ref:opt', (Section.REFCALC, Section.DELTAS, Section.SEARCH,
-                 Section.FD_OPTIMIZATION)),
-    ('init:superpos', (Section.INITIALIZATION, Section.REFCALC,
-                       Section.DELTAS, Section.SEARCH, Section.SUPERPOS)),
-    ('1:opt', (Section.REFCALC, Section.DELTAS, Section.SEARCH,
-               Section.FD_OPTIMIZATION)),
-    ('1-3', (Section.REFCALC, Section.DELTAS, Section.SEARCH)),
-    ('1:3', (Section.REFCALC, Section.DELTAS, Section.SEARCH)),
-    ('2-5', (Section.DELTAS, Section.SEARCH, Section.DOMAINS,
-             Section.ERRORCALC)),
-    ))
+_CHAIN_RANGES = {
+    '0-3': (0, 1, 2, 3),
+    'init-search': (0, 1, 2, 3),
+    'init:search': (0, 1, 2, 3),
+    '1-3': (1, 2, 3),
+    '1:3': (1, 2, 3),
+    'ref-search': (1, 2, 3),
+    'ref:search': (1, 2, 3),
+    '1-search': (1, 2, 3),
+    '1:search': (1, 2, 3),
+    'init-ref': (0, 1),
+    'delta-search': (2, 3),
+    '0-2': (0, 1, 2),
+    '3-31': (3, 31),
+    'search-sup': (3, 31),
+    'search:superpos': (3, 31),
+    'ref-superposition': (1, 2, 3, 31),
+    'init:superpos': (0, 1, 2, 3, 31),
+    'Ref-Search': (1, 2, 3),
+    '2-2': (2,),
+    '0-11': (0, 1, 11),
+    '1-11': (1, 11),
+    'ref-rfac': (1, 11),
+    'init:r_factor': (0, 1, 11),
+    '3-12': (3, 31, 12),
+    'search-rfac_super': (3, 31, 12),
+    '2-12': (2, 3, 31, 12),
+    'superpos:12': (31, 12),
+    '0-12': (0, 1, 2, 3, 31, 12),
+    '1-12': (1, 2, 3, 31, 12),
+    'ref-rfac_super': (1, 2, 3, 31, 12),
+    'ref:rfac_super': (1, 2, 3, 31, 12),
+    '01-03': (1, 2, 3),
+    '0-rfac_sup': (0, 1, 2, 3, 31, 12),
+    'search:rfactor_sup': (3, 31, 12),
+    }
+
+
+@parametrize('string_,expect', _CHAIN_RANGES.items(), ids=_CHAIN_RANGES)
 def test_range_of_sections(string_, expect):
     """Check that a range of sections is the expected sequence."""
-    assert Section.sequence_from_string(string_) == expect
+    assert Section.sequence_from_string(string_) == tuple(
+        Section(value) for value in expect
+        )
+
+
+_INVALID_RANGE_ENDS = (
+    # Side sections
+    '1-6', '2-err', 'ref-opt', 'ref:opt', '4-5', '1-5', '2-4', '5-31',
+    'dom-err', 'fd-opt', 'fd-optimization',
+    # R-factor sections as start or after another section
+    '11-12', '11-3', '12-31', 'rfac-search', '2-11', 'delta-rfac',
+    '3-11', '4-12', '12-12',
+    )
+
+
+@parametrize(string_=_INVALID_RANGE_ENDS)
+def test_invalid_range_ends(string_):
+    """Check that a range reaching a side section is refused."""
+    with pytest.raises(ValueError,
+                       match=r'List other sections .*separated by spaces'):
+        Section.sequence_from_string(string_)
+
+
+def test_invalid_range_ends_message():
+    """Check the whole message for a range reaching a side section."""
+    expect = (
+        "CalcSection: Invalid range '1-5'. A range contains only the "
+        'sections 0, 1, 2, 3, and 31, in this order, and may end with '
+        '11 (if it starts at 0 or 1) or 12. List other sections (e.g., '
+        '4, 5, and 6) separated by spaces.'
+        )
+    with pytest.raises(ValueError, match='Invalid range') as exc_info:
+        Section.sequence_from_string('1-5')
+    assert str(exc_info.value) == expect
+
+
+@parametrize(string_=('3-1', 'superpos-search', 'search:ref', '31-0',
+                      'delta-init'))
+def test_reversed_range(string_):
+    """Check that a range in the wrong order is refused."""
+    with pytest.raises(ValueError, match='is reversed'):
+        Section.sequence_from_string(string_)
 
 
 _HYPHEN_HINTS = {
-    'ref-search': "Use 'ref:search' for a range",
-    'init-ref': "Use 'init:ref' for a range",
-    'delta-search': "Use 'delta:search' for a range",
-    '1-search': "Use '1:search' for a range",
-    '2-err': "Use '2-5' for the same sections",
-    'ref-opt': "Use 'ref:opt' for a range",
-    'init-error': "Use 'init:error' for a range",
-    'ref-superpos': "Use 'ref:superpos' for a range",
     'ref-calc': "Use 'ref_calc': names contain no hyphen",
     'delta-amplitudes': "Use 'delta_amplitudes': names contain no hyphen",
     'fd-opt': "Use 'fd_opt': names contain no hyphen",
     'fd-optimization': "Use 'fd_optimization': names contain no hyphen",
     'ref-calc:search': "Use 'ref_calc:search': names contain no hyphen",
+    'r-fac': "Use 'r_fac': names contain no hyphen",
+    'rfac-super': "Use 'rfac_super': names contain no hyphen",
+    'rfactor-refcalc': "Use 'rfactor_refcalc': names contain no hyphen",
     }
 
 
 @parametrize('string_,hint', _HYPHEN_HINTS.items(), ids=_HYPHEN_HINTS)
 def test_hyphen_hint(string_, hint):
-    """Check that misplaced hyphens are refused with the right hint."""
+    """Check that a hyphen inside a name is refused with a hint."""
     with pytest.raises(ValueError, match=hint):
         Section.sequence_from_string(string_)
 
 
-@parametrize(string_=('2-superpos', 'search-ref'))
-def test_hyphen_no_hint_for_invalid_range(string_):
-    """Check no hint for a hyphen range that has no valid spelling."""
-    with pytest.raises(ValueError, match='CalcSection') as exc_info:
-        Section.sequence_from_string(string_)
-    assert 'Use ' not in str(exc_info.value)
-
-
 _INVALID_RANGES = ('super:pos', 'fd-opt-x', 'ref:search:x', 'x:search',
-                   'search:superpos:', 'search:ref', '1:2:3',
-                   'ref:del:search', '1-3-5', '1--3', '+1-3', '1-', '-1',
-                   '1 - 3')
+                   'search:superpos:', '1:2:3', '0-1-2', '1-2:3',
+                   'a:b:c', 'ref:del:search', '1-3-5', '1--3', '+1-3',
+                   '1-', '-1', '1 - 3', 'x-y', '1-:3', '1::3',
+                   '\uff10-\uff13', '\u0660:\u0663', '1_1-3', '0-0_3',
+                   # Hyphen inside a name, but the underscored
+                   # string is no valid range either: no hint
+                   'search:fd-opt', 'search:r-fac', 'ref-calc:fd-opt')
 
 
 @parametrize(string_=_INVALID_RANGES)

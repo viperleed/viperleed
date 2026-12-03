@@ -15,20 +15,20 @@ from enum import Enum
 from itertools import chain
 import re
 
-from viperleed.calc.lib.string_utils import read_int_range
+from viperleed.calc.lib.string_utils import harvard_commas
 
 
 # Regular expressions for the aliases of each section. They are
 # matched against the whole lower-case string first, then against its
 # beginning. White space is not allowed, as it separates items in RUN.
-# Names never contain hyphens, which separate integer ranges only.
-# Longer alternatives come first, so that matching the beginning of a
-# string finds the longest alias.
+# Names never contain hyphens or colons, which separate the ends of
+# a range. Longer alternatives come first, so that matching the
+# beginning of a string finds the longest alias.
 _ALIAS_PATTERNS = {
     'INITIALIZATION': r'init(iali[sz](e|ation))?|ini',
     'REFCALC': r'(ref(erence)?|fd|full_?dynamic)(_?calc(ulation)?)?',
     'RFACTOR_REFCALC': r'r_?fac(tor)?',
-    'RFACTOR_SUPERPOS': r'r_?fac(tor)?_?super(pos)?',
+    'RFACTOR_SUPERPOS': r'r_?fac(tor)?_?sup(er(pos)?)?',
     'DELTAS': r'deltas?(_?(calc(ulation)?|amplitudes?))?|del',
     'SEARCH': r'(struct(ure)?_?)?search',
     'SUPERPOS': r'sup(er(pos)?)?',
@@ -40,11 +40,19 @@ _ALIAS_PATTERNS = {
 _ALIASES = {name: re.compile(pattern)
             for name, pattern in _ALIAS_PATTERNS.items()}
 _PREFIX_NAME = re.compile(r'\w+')
+# Section numbers: only ASCII digits, no sign, white space or
+# underscores, unlike what int() accepts.
+_DIGITS = re.compile(r'[0-9]+')
 _HYPHEN = '-'
-_INT_RANGE = re.compile(r'(?P<start>\d+)-(?P<stop>\d+)')
-# Values of the sections that a range of names walks through. Other
-# sections (e.g., DOMAINS) are valid only as the ends of a range.
+_OR = 'or'
+_RANGE = re.compile(r'(?P<start>\w+)[-:](?P<stop>\w+)')
+# Values of the main chain of sections, the only ones a range walks
+# through, in this order.
 _RANGE_CHAIN = (0, 1, 2, 3, 31)
+# R-factor sections that may end a range, and the sections of the
+# main chain that such a range may start from. The last start is the
+# chain section that the R-factor end follows.
+_RFACTOR_RANGE_STARTS = {11: (0, 1), 12: _RANGE_CHAIN}
 
 
 class CalcSection(Enum):
@@ -66,14 +74,10 @@ class CalcSection(Enum):
         if not isinstance(value, str):
             return None
         value = value.lower()
-        # See if value is an integer
-        try:
-            value_int = int(value)
-        except ValueError:
-            pass
-        else:
+        # See if value is a section number
+        if _DIGITS.fullmatch(value):
             try:
-                return cls(value_int)
+                return cls(int(value))
             except ValueError:
                 pass
 
@@ -114,23 +118,32 @@ class CalcSection(Enum):
         Parameters
         ----------
         string_ : str
-            A single section (e.g., 'ref' or '1'), a range of integers
-            ('1-3' or '1:3'), or a range with names ('ref:search').
+            A single section (e.g., 'ref' or '1'), or a range of
+            sections 'start-stop' or 'start:stop', whose ends are
+            section numbers or names (e.g., '1-3', 'ref-search',
+            '1:search'). Both ends are on the main chain 0, 1, 2, 3,
+            31 (initialization, reference calculation, delta
+            amplitudes, search, superpos), `stop` not before `start`.
+            The R-factor section 12 may also be `stop`, and so may 11
+            if the range starts at 0 or 1.
 
         Returns
         -------
         tuple of CalcSection
-            The sections in `string_`. A range with names contains
-            the sections of the main chain (initialization, reference
-            calculation, delta amplitudes, search, superpos) between
-            its ends, plus the ends themselves.
+            The sections in `string_`. A range contains the sections
+            of the main chain from its start to its stop, in this
+            order, followed by the R-factor section if that is its
+            stop (e.g., '0-11' gives 0, 1, 11; '3-12' gives 3, 31, 12;
+            '0-12' gives 0, 1, 2, 3, 31, 12).
 
         Raises
         ------
         ValueError
-            If `string_` is neither a section nor a valid range of
-            sections, if a range has more than two parts, if one of
-            its ends is not a section, or if it contains no section.
+            If `string_` is neither a section nor a range of two
+            sections, if one of the ends of a range is not a section,
+            if it is a section that is not allowed as such an end
+            (e.g., '1-5', '2-11', '12-31'), or if the range is
+            reversed (e.g., '3-1').
         """
         # See if string is a single section
         try:
@@ -140,16 +153,13 @@ class CalcSection(Enum):
 
         # May be a range
         hint = cls._hyphen_hint(string_)
-        int_range = _INT_RANGE.fullmatch(string_)
-        if int_range:
-            start, stop = int_range.group('start', 'stop')
-        elif string_.count(':') == 1:
-            start, stop = string_.split(':')
-        else:
+        range_ = _RANGE.fullmatch(string_)
+        if not range_:
             raise ValueError(
                 f'{cls.__name__}: {string_!r} is neither a valid '
                 f'section nor a valid range of sections.{hint}'
                 )
+        start, stop = range_.group('start', 'stop')
         try:
             first, last = cls(start).value, cls(stop).value
         except ValueError:
@@ -157,71 +167,91 @@ class CalcSection(Enum):
                 f'{cls.__name__}: Could not interpret one of '
                 f'{start!r} and/or {stop!r} as a valid section.{hint}'
                 ) from None
-        if start.isdecimal() and stop.isdecimal():
-            return tuple(cls(v) for v in read_int_range(f'{first}-{last}'))
-        values = [v for v in range(first, last + 1)
-                  if v in _RANGE_CHAIN or v in (first, last)]
-        if not values:
-            raise ValueError(f'{cls.__name__}: No sections in {string_!r}')
+        chain_last = cls._chain_stop(first, last)
+        if chain_last is None:
+            raise ValueError(cls._range_ends_message(string_) + hint)
+        first_at = _RANGE_CHAIN.index(first)
+        last_at = _RANGE_CHAIN.index(chain_last)
+        if first_at > last_at:
+            raise ValueError(
+                f'{cls.__name__}: Range {string_!r} is reversed. The '
+                'sections of a range follow the order '
+                f'{harvard_commas(*_RANGE_CHAIN)}.'
+                )
+        values = _RANGE_CHAIN[first_at:last_at+1]
+        if last != chain_last:
+            values += (last,)
         return tuple(cls(v) for v in values)
+
+    @staticmethod
+    def _chain_stop(first, last):
+        """Return the last chain section of a range `first`-`last`.
+
+        Parameters
+        ----------
+        first, last : int
+            The values of the sections at the ends of the range.
+
+        Returns
+        -------
+        chain_stop : int or None
+            The value of the last section of the main chain in the
+            range, i.e., `last`, or the section that an R-factor
+            `last` follows. None if `first` and `last` cannot be the
+            ends of a range.
+        """
+        if first not in _RANGE_CHAIN:
+            return None
+        starts = _RFACTOR_RANGE_STARTS.get(last)
+        if starts is None:
+            return last if last in _RANGE_CHAIN else None
+        return starts[-1] if first in starts else None
+
+    @classmethod
+    def _range_ends_message(cls, string_):
+        """Return the error message for bad ends of range `string_`."""
+        rfactor_ends = []
+        for rfactor, starts in _RFACTOR_RANGE_STARTS.items():
+            if starts == _RANGE_CHAIN:
+                rfactor_ends.append(rfactor)
+                continue
+            any_start = harvard_commas(*starts, sep=_OR)
+            rfactor_ends.append(f'{rfactor} (if it starts at {any_start})')
+        side_sections = [section.value for section in cls
+                         if section.value not in _RANGE_CHAIN
+                         and section.value not in _RFACTOR_RANGE_STARTS]
+        return (
+            f'{cls.__name__}: Invalid range {string_!r}. A range '
+            f'contains only the sections {harvard_commas(*_RANGE_CHAIN)}, '
+            'in this order, and may end with '
+            f'{harvard_commas(*rfactor_ends, sep=_OR)}. List '
+            f'other sections (e.g., {harvard_commas(*side_sections)}) '
+            'separated by spaces.'
+            )
 
     @classmethod
     def _hyphen_hint(cls, string_):
         """Return a suggestion for a `string_` with misplaced hyphens.
 
         A hyphen inside a name (e.g., 'fd-opt') suggests the spelling
-        with an underscore. A hyphen between two names gets the hint
-        of `_hyphen_range_hint`. Other strings get no hint.
+        with an underscore, if that is valid. Other strings get no hint.
         """
         if _HYPHEN not in string_:
             return ''
         underscored = string_.replace(_HYPHEN, '_')
-        if all(cls._is_exact_name(part) for part in underscored.split(':')):
-            return f' Use {underscored!r}: names contain no hyphen.'
-        if string_.count(_HYPHEN) == 1:
-            return cls._hyphen_range_hint(*string_.split(_HYPHEN))
-        return ''
-
-    @classmethod
-    def _hyphen_range_hint(cls, start, stop):
-        """Return a suggestion for the hyphen range 'start-stop'.
-
-        Earlier versions read a range as such only if `start` is an
-        integer, and then ran every integer between the ends that is
-        a section. For such a range, the suggestion is the spelling
-        with a colon if it gives the same sections (e.g., '1:search'
-        for '1-search'), else the range of integers (e.g., '2-5' for
-        '2-err'); there is no hint if earlier versions refused the
-        range. Earlier versions ran only the first section of a range
-        starting with a name (e.g., 'ref-search'): the suggestion is
-        then the spelling with a colon, if it is a valid range. There
-        is no hint if an end is no section.
-        """
-        if not (cls._is_exact_name(start) and cls._is_exact_name(stop)):
+        if not all(cls._is_exact_name(part)
+                   for part in underscored.split(':')):
             return ''
-        colon_range = f'{start}:{stop}'
-        colon_hint = f' Use {colon_range!r} for a range with names.'
         try:
-            with_colon = cls.sequence_from_string(colon_range)
+            cls.sequence_from_string(underscored)
         except ValueError:
-            with_colon = ()
-        if not start.isdecimal():
-            return colon_hint if with_colon else ''
-        first, last = int(start), cls(stop).value
-        try:
-            earlier = tuple(cls(v) for v in range(first, last + 1))
-        except ValueError:  # Some integer is no section
-            earlier = ()
-        if not earlier:
             return ''
-        if earlier == with_colon:
-            return colon_hint
-        return f" Use '{first}-{last}' for the same sections as before."
+        return f' Use {underscored!r}: names contain no hyphen.'
 
     @classmethod
     def _is_exact_name(cls, string_):
         """Return whether `string_` is a whole section name or value."""
-        if string_.isdecimal():
+        if _DIGITS.fullmatch(string_):
             return int(string_) in {section.value for section in cls}
         lower = string_.lower()
         return (string_.upper() in cls.__members__
