@@ -71,6 +71,14 @@ _STARTS_WITH_ALIAS = {
     }
 
 
+@parametrize('number,section', (('01', Section.REFCALC),
+                                ('031', Section.SUPERPOS),
+                                ('00', Section.INITIALIZATION)))
+def test_leading_zeros(number, section):
+    """Check that a section number may have leading zeros."""
+    assert Section(number) is section
+
+
 @parametrize('name,section', _STARTS_WITH_ALIAS.items())
 def test_starts_with_alias(name, section):
     """Check that names starting with an alias give the longest one."""
@@ -79,7 +87,9 @@ def test_starts_with_alias(name, section):
 
 _INVALID = ('unknown', 'xref', 'ref calc', 'ref-calc', 'ref-calcx',
             'delta-', 'delta-amplitudes', 'fd-opt', 'fd-optimization',
-            '', 'ref:search', 'search:superpos', 'super:pos')
+            '', 'ref:search', 'search:superpos', 'super:pos',
+            # Only ASCII digits are section numbers
+            '1_1', '0_3', '+1', '-1', ' 1', '1 ', '\u0663', '\uff13')
 
 
 @parametrize(alias=_INVALID)
@@ -121,6 +131,7 @@ _CHAIN_RANGES = {
     '1-12': (1, 2, 3, 31, 12),
     'ref-rfac_super': (1, 2, 3, 31, 12),
     'ref:rfac_super': (1, 2, 3, 31, 12),
+    '01-03': (1, 2, 3),
     }
 
 
@@ -194,6 +205,7 @@ _INVALID_RANGES = ('super:pos', 'fd-opt-x', 'ref:search:x', 'x:search',
                    'search:superpos:', '1:2:3', '0-1-2', '1-2:3',
                    'a:b:c', 'ref:del:search', '1-3-5', '1--3', '+1-3',
                    '1-', '-1', '1 - 3', 'x-y', '1-:3', '1::3',
+                   '\uff10-\uff13', '\u0660:\u0663', '1_1-3', '0-0_3',
                    # Hyphen inside a name, but the underscored
                    # string is no valid range either: no hint
                    'search:fd-opt', 'search:r-fac', 'ref-calc:fd-opt')

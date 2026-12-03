@@ -40,6 +40,9 @@ _ALIAS_PATTERNS = {
 _ALIASES = {name: re.compile(pattern)
             for name, pattern in _ALIAS_PATTERNS.items()}
 _PREFIX_NAME = re.compile(r'\w+')
+# Section numbers: only ASCII digits, no sign, white space or
+# underscores, unlike what int() accepts.
+_DIGITS = re.compile(r'[0-9]+')
 _HYPHEN = '-'
 _OR = 'or'
 _RANGE = re.compile(r'(?P<start>\w+)[-:](?P<stop>\w+)')
@@ -71,14 +74,10 @@ class CalcSection(Enum):
         if not isinstance(value, str):
             return None
         value = value.lower()
-        # See if value is an integer
-        try:
-            value_int = int(value)
-        except ValueError:
-            pass
-        else:
+        # See if value is a section number
+        if _DIGITS.fullmatch(value):
             try:
-                return cls(value_int)
+                return cls(int(value))
             except ValueError:
                 pass
 
@@ -252,7 +251,7 @@ class CalcSection(Enum):
     @classmethod
     def _is_exact_name(cls, string_):
         """Return whether `string_` is a whole section name or value."""
-        if string_.isdecimal():
+        if _DIGITS.fullmatch(string_):
             return int(string_) in {section.value for section in cls}
         lower = string_.lower()
         return (string_.upper() in cls.__members__
