@@ -688,15 +688,22 @@ class TestBulkStacking:
         'two_layers_abc': (((0, (('Ni', (0, 0)),)),
                             (_LAYER_DIST, (('Al', (0, 0)),))),
                            _B_SITE, 1),
+        # Three layers on the same site per cell, ABC
+        'three_layers_abc': (((0, (('Ni', (0, 0)),)),
+                              (_LAYER_DIST, (('Al', (0, 0)),)),
+                              (2 * _LAYER_DIST, (('Ni', (0, 0)),))),
+                             _B_SITE, 1),
         }
     _expected = {
         'fcc111': ('p3m1', [], 0),
         'hcp0001': ('p3m1', [2], 3),
         'ni3al111': ('p3m1', [], 0),
         'two_layers_abc': ('p3m1', [], 0),
+        'three_layers_abc': ('p3m1', [], 0),
         }
 
-    @parametrize(name=('fcc111', 'hcp0001', 'ni3al111', 'two_layers_abc'))
+    @parametrize(name=('fcc111', 'hcp0001', 'ni3al111',
+                       'two_layers_abc', 'three_layers_abc'))
     def test_stacked_layers(self, name):
         """Check the bulk group of hand-made stacked hexagonal layers."""
         slab, rpars = _make_stacked_bulk(*self._stacked[name])
