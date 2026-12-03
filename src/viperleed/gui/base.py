@@ -605,17 +605,17 @@ def _to_obtuse_cells(leed_parameters):
         as in leed_parameters; the others are shallow copies.
     to_caller : numpy.ndarray or None
         None if no cell was acute. Otherwise, a 2x2 integer matrix:
-        beam indices hk' in the bulk basis of obtuse_parameters are
-        hk' @ to_caller in the bulk basis of leed_parameters. It is
-        the identity if only surface cells were acute.
+        beam indices hk' in the bulk basis of obtuse_parameters[0]
+        are hk' @ to_caller in the bulk basis of leed_parameters[0].
+        It is the identity if the bulk cell of leed_parameters[0]
+        is obtuse.
     """
     obtuse_parameters = tuple(_single_structure_to_obtuse(params)
                               for params in leed_parameters)
     if all(obtuse is params
            for obtuse, params in zip(obtuse_parameters, leed_parameters)):
         return obtuse_parameters, None
-    if any(Lattice2D(_bulk_basis(params)).was_acute
-           for params in leed_parameters):
+    if Lattice2D(_bulk_basis(leed_parameters[0])).was_acute:
         return obtuse_parameters, _OBTUSE_TO_CALLER
     return obtuse_parameters, np.eye(2, dtype=int)
 
