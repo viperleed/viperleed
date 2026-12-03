@@ -639,17 +639,21 @@ def _single_structure_to_obtuse(leed_parameters):
     changes = {}
     surf_basis = np.asarray(leed_parameters['surfBasis'])
     superlattice = np.asarray(leed_parameters['SUPERLATTICE'])
-    if Lattice2D(surf_basis).was_acute:
+    surf_lattice = Lattice2D(surf_basis)
+    if surf_lattice.was_acute:
         # Same bulk cell: bulk = inv(superlattice) @ surf_basis
         surf_basis = ACUTE_TO_OBTUSE @ surf_basis
         superlattice = ACUTE_TO_OBTUSE @ superlattice
         changes['surfBasis'] = surf_basis
         changes['SUPERLATTICE'] = superlattice
-        changes['surfGroup'] = _group_to_obtuse(leed_parameters['surfGroup'])
-    if Lattice2D(_bulk_basis(leed_parameters)).was_acute:
+        changes['surfGroup'] = _group_to_obtuse(leed_parameters['surfGroup'],
+                                                surf_lattice.cell_shape)
+    bulk_lattice = Lattice2D(_bulk_basis(leed_parameters))
+    if bulk_lattice.was_acute:
         # Bulk cell becomes ACUTE_TO_OBTUSE @ bulk
         changes['SUPERLATTICE'] = superlattice @ _OBTUSE_TO_CALLER.T
-        changes['bulkGroup'] = _group_to_obtuse(leed_parameters['bulkGroup'])
+        changes['bulkGroup'] = _group_to_obtuse(leed_parameters['bulkGroup'],
+                                                bulk_lattice.cell_shape)
         changes['bulk3Dsym'] = _bulk_3d_sym_to_obtuse(
             leed_parameters.get('bulk3Dsym')
             )
@@ -662,23 +666,35 @@ def _bulk_basis(leed_parameters):
             @ leed_parameters['surfBasis'])
 
 
-def _group_to_obtuse(group):
+def _group_to_obtuse(group, cell_shape):
     """Return a plane group for its cell made obtuse.
 
     Parameters
     ----------
     group : str or PlaneGroup
         The group, with its direction, if any, in an acute basis.
+    cell_shape : str
+        The shape of the cell, as Lattice2D.cell_shape.
 
     Returns
     -------
     obtuse_group : str
         The name of the same group, with its direction, if any, in
         the basis ACUTE_TO_OBTUSE @ basis.
+
+    Raises
+    ------
+    ValueError
+        If group is not a valid group for cell_shape.
     """
     if isinstance(group, PlaneGroup):
         group = group.group
-    return _DIRECTION_RE.sub(_direction_to_obtuse, group)
+    obtuse_group = _DIRECTION_RE.sub(_direction_to_obtuse, group)
+    # Check here: errors raised later name obtuse_group
+    if not PlaneGroup.is_valid_group(obtuse_group, cell_shape):
+        err = f'Invalid group {group} for the acute {cell_shape.lower()} cell'
+        raise ValueError(err)
+    return obtuse_group
 
 
 def _bulk_3d_sym_to_obtuse(bulk_3d_sym):

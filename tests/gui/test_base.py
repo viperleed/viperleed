@@ -8,8 +8,10 @@ __created__ = '2026-12-02'
 __license__ = 'GPLv3+'
 
 from collections import defaultdict
+import re
 
 import numpy as np
+import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
 
@@ -205,6 +207,17 @@ class TestGetEquivalentBeamsAcuteCells:
         obtuse, to_acute = _rewrite_obtuse(leed)
         obtuse['surfGroup'] = obtuse['bulkGroup'] = _OBTUSE_GROUPS[group]
         _assert_same_as_obtuse(leed, obtuse, to_acute)
+
+    @parametrize('name,key,group', (
+        (_IR, 'bulkGroup', 'pm[1 0]'),
+        (_IR, 'bulkGroup', 'cm[1 2]'),
+        (_ACUTE_SURFACE, 'surfGroup', 'pm[1 0]'),
+        ))
+    def test_invalid_group_named(self, name, key, group):
+        """Check that an invalid group is reported as written."""
+        leed = dict(ACUTE[name], **{key: group})
+        with pytest.raises(ValueError, match=re.escape(group)):
+            get_equivalent_beams(leed)
 
     def test_single_g_per_group(self, acute_leed):
         """Check that all beams in each group have the same |g|."""
