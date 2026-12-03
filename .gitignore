@@ -17,7 +17,7 @@ dist
 # Ignore files from IDEs
 .idea/
 **/.vscode/
-# Config file and build of the PlatformIO micontroller extension of VSCode
+# Config file and build of the PlatformIO microcontroller extension of VSCode
 platformio.ini
 .pio/
 
