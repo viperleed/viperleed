@@ -26,9 +26,12 @@ from viperleed.calc.files import iofdopt
 from viperleed.calc.files import parameters
 from viperleed.calc.files import poscar
 from viperleed.calc.lib.context import execute_in_dir
+from viperleed.calc.lib.leedbase import getLEEDdict
 from viperleed.calc.sections.initialization import make_compile_logs_dir
 from viperleed.calc.sections.refcalc import refcalc as section_refcalc
 from viperleed.calc.sections.rfactor import rfactor as section_rfactor
+from viperleed.gui.classes.lattice2d import Lattice2D
+from viperleed.gui.classes.planegroup import PlaneGroup
 
 
 _FD_COMMON_INPUT_FILES = (
@@ -38,7 +41,14 @@ _FD_COMMON_INPUT_FILES = (
     'BEAMLIST',
     'PHASESHIFTS',
     )
+_CELL_VECTORS = 'abc'
 _INCIDENCE_ANGLES = {'phi', 'theta'}
+_IN_PLANE_VECTORS = _CELL_VECTORS[:2]
+# Factor used to find out whether scaling one in-plane unit-cell
+# vector breaks the plane group. Any value away from 1 does: the
+# shape of the cell changes for all factors but a few special ones,
+# and these give a cell of higher symmetry.
+_SHAPE_TEST_SCALING = 1.1
 logger = logging.getLogger(__name__)
 
 
@@ -48,6 +58,10 @@ class FullDynamicCalculationError(Exception):
 
 class FullDynamicOptimizationOutOfBoundsError(FullDynamicCalculationError):
     """Raised when the optimization is out of bounds."""
+
+
+class FullDynamicScalingSymmetryError(FullDynamicCalculationError):
+    """Raised when scaling the unit cell breaks the plane group."""
 
 
 def get_fd_r(slab, rpars, workdir):
@@ -127,6 +141,7 @@ def fd_optimization(sl, rp):
                      "in the PARAMETERS file to define behaviour.")
         rp.setHaltingLevel(2)
         return
+    _check_scaling_keeps_plane_groups(sl, rp, which)
     logger.info(f"Starting optimization of {rp.OPTIMIZE['which']}")
     # make sure there's a compiler ready, and we know the number of cores:
     if rp.FORTRAN_COMP[0] == "":
@@ -361,6 +376,76 @@ def fd_optimization(sl, rp):
     #     except Exception as e:
     #         logger.warning("Failed to delete temporary directory {}: "
     #                        .format(path) + str(e))
+
+
+def _check_scaling_keeps_plane_groups(slab, rpars, which):
+    """Raise if scaling the `which` unit-cell vectors breaks symmetry.
+
+    Scaling only one of the in-plane unit-cell vectors changes the
+    shape of the cell (e.g., square to rectangular). The plane groups
+    of the slab and of its bulk are not recomputed for the scaled
+    trial structures. When the scaled cell cannot carry them, the
+    full-dynamic optimization would fail at the first scaled trial.
+
+    Parameters
+    ----------
+    slab : Slab
+        The slab whose unit cell is optimized. Its plane groups
+        are taken, with their directions, as for the LEED pattern.
+    rpars : Rparams
+        The run parameters. SUPERLATTICE gives the bulk cell, and
+        SYMMETRY_BULK, if it has a 'group' that fits the bulk cell,
+        replaces the plane group found for the bulk.
+    which : str
+        Which parameter is optimized (the 'which' of OPTIMIZE).
+
+    Raises
+    ------
+    FullDynamicScalingSymmetryError
+        If the in-plane unit cell scaled along `which` cannot carry
+        the plane group of the slab or that of its bulk.
+    """
+    if not set(which) <= set(_CELL_VECTORS):
+        return  # Not a unit-cell scaling
+    if len(set(which) & set(_IN_PLANE_VECTORS)) != 1:
+        return  # Shape of the in-plane cell does not change
+    leed_dict = getLEEDdict(slab, rpars)
+    if leed_dict is None:
+        return  # Invalid SUPERLATTICE, reported by getLEEDdict
+    scaling = np.diag([_SHAPE_TEST_SCALING if char in which else 1
+                       for char in _IN_PLANE_VECTORS])
+    surf_basis = leed_dict['surfBasis']  # a, b as rows
+    scaled_basis = scaling.dot(surf_basis)
+    # The trials scale the slab and keep SUPERLATTICE: the scaled
+    # bulk derives from the scaled slab, not from scaling the bulk
+    to_bulk = np.linalg.inv(leed_dict['SUPERLATTICE'])
+    to_check = (
+        ('slab', leed_dict['surfGroup'],
+         surf_basis, scaled_basis, 'SYMMETRY_FIX'),
+        ('bulk', leed_dict['bulkGroup'],
+         to_bulk.dot(surf_basis), to_bulk.dot(scaled_basis), 'SYMMETRY_BULK'),
+        )
+    problems = []
+    params = []
+    for name, group, basis, scaled, param in to_check:
+        if not PlaneGroup.is_valid_group(group, Lattice2D(basis).cell_shape):
+            # Not a group of the unscaled cell, e.g., 'unknown'.
+            # Scaling is not to blame: leave it to the LEED code.
+            continue
+        shape = Lattice2D(scaled).cell_shape
+        if PlaneGroup.is_valid_group(group, shape):
+            continue
+        problems.append(f'the scaled {name} cell is {shape.lower()}, '
+                        f'which cannot carry plane group {group}')
+        params.append(param)
+    if not problems:
+        return
+    causes = '; '.join(problems)
+    to_lower = ' and '.join(params)
+    msg = (f'Cannot optimize {which!r} alone: {causes}. '
+           'Use OPTIMIZE ab to scale both in-plane vectors, or lower '
+           f'the symmetry via {to_lower}.')
+    raise FullDynamicScalingSymmetryError(msg)
 
 
 def _clip_theta(theta):
