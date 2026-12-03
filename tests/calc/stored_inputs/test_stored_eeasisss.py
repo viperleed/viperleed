@@ -35,6 +35,9 @@ _FIXTURE = 'run_phaseshift'  # The fixture that uses the stored data
 _WINDOWS_EXECUTABLE = 'eeasisss.exe'  # What psgen runs on Windows
 _CASE_ID = 'poscar_fe3o4_001_cod'  # Of MOCKED_CASES, little stored data
 _ADDED_OUTPUT = 'PS.r.99.1'  # Not among the stored raw outputs
+_ENCODING = stored_eeasisss._ENCODING  # pylint: disable=protected-access
+_WRITTEN_NUMBER = '-10.33'  # First number of PHASESHIFTS and PS.r.*
+_EDITED_NUMBER = '-10.35'   # The same, beyond the tolerance
 _STORED_DATA = stored_eeasisss.STORED_PATH / _CASE_ID
 
 # Excerpts of the formats of PS.r.* files and of PHASESHIFTS
@@ -112,10 +115,22 @@ def test_mismatch_beyond_tolerance(written):
 
 
 def _archive_contents(folder):
-    """Return (name, bytes) of the files in the raw-output archive."""
+    """Return (name, bytes) of the files in the raw-output archive.
+
+    Unlike stored_eeasisss._read_archive, keep the order of the files
+    and their bytes, which the regeneration must reproduce exactly.
+    """
     archive_path = folder / stored_eeasisss.RAW_OUTPUT_ARCHIVE
     with zipfile.ZipFile(archive_path) as archive:
         return [(name, archive.read(name)) for name in archive.namelist()]
+
+
+def _write_archive(folder, contents):
+    """Replace the raw-output archive with (name, bytes) `contents`."""
+    archive_path = folder / stored_eeasisss.RAW_OUTPUT_ARCHIVE
+    with zipfile.ZipFile(archive_path, 'w') as archive:
+        for name, file_contents in contents:
+            archive.writestr(name, file_contents)
 
 
 def _assert_same_data(written, stored):
@@ -150,7 +165,8 @@ def fixture_stored_copy(tmp_path, mocker):
     return copy
 
 
-def test_regenerate_in_place(fake_eeasisss, stored_copy,
+def test_regenerate_in_place(fake_eeasisss,
+                             stored_copy,
                              stub_eeasisss_tree):
     """Check that regeneration overwrites the stored data of a case."""
     shutil.rmtree(stored_copy)
@@ -175,12 +191,12 @@ def test_regenerate_eeasisss_fails(stub_eeasisss_tree, tmp_path, mocker):
 @parametrize(case_ids=((), (_CASE_ID,)))
 def test_main(case_ids, mocker):
     """Check which cases the regeneration command regenerates."""
-    tree = mocker.patch.object(stored_eeasisss, 'get_tensorleed_path')
+    get_tree = mocker.patch.object(stored_eeasisss, 'get_tensorleed_path')
     regenerate = mocker.patch.object(stored_eeasisss, 'regenerate')
     stored_eeasisss.main(list(case_ids))
     regenerated = [call.args for call in regenerate.call_args_list]
     expected = case_ids or stored_eeasisss.MOCKED_CASES
-    assert regenerated == [(case_id, tree.return_value)
+    assert regenerated == [(case_id, get_tree.return_value)
                            for case_id in expected]
 
 
@@ -194,7 +210,7 @@ def test_check_stored_data(fake_eeasisss, stub_eeasisss_tree, tmp_path):
 def _edit_input(stored):
     """Append a line to the stored eeasisss input."""
     stored_input = stored / stored_eeasisss.INPUT_NAME
-    with stored_input.open('a', encoding='utf-8') as file:
+    with stored_input.open('a', encoding=_ENCODING) as file:
         file.write('edited\n')
     return f'{stored_eeasisss.INPUT_NAME} differs from the stored one'
 
@@ -202,11 +218,21 @@ def _edit_input(stored):
 def _edit_phaseshifts(stored):
     """Change a number in the stored PHASESHIFTS beyond tolerance."""
     phaseshifts = stored / stored_eeasisss.REFERENCE
-    text = phaseshifts.read_text(encoding='utf-8')
-    phaseshifts.write_text(text.replace('-10.33', '-10.35', 1),
-                           encoding='utf-8')
-    return (f"{stored_eeasisss.REFERENCE}: line 1: '-10.33' "
-            "instead of '-10.35'")
+    text = phaseshifts.read_text(encoding=_ENCODING)
+    phaseshifts.write_text(text.replace(_WRITTEN_NUMBER, _EDITED_NUMBER, 1),
+                           encoding=_ENCODING)
+    return (f"{stored_eeasisss.REFERENCE}: line 1: '{_WRITTEN_NUMBER}' "
+            f"instead of '{_EDITED_NUMBER}'")
+
+
+def _edit_raw_output(stored):
+    """Change a number in the first raw output beyond tolerance."""
+    (name, contents), *kept = _archive_contents(stored)
+    edited = contents.decode(_ENCODING).replace(_WRITTEN_NUMBER,
+                                                _EDITED_NUMBER,
+                                                1)
+    _write_archive(stored, [(name, edited.encode(_ENCODING)), *kept])
+    return f"{name}: line 1: '{_WRITTEN_NUMBER}' instead of '{_EDITED_NUMBER}'"
 
 
 def _add_raw_output(stored):
@@ -220,19 +246,20 @@ def _add_raw_output(stored):
 def _remove_raw_output(stored):
     """Remove the last raw output from the stored archive."""
     *kept, (removed, _) = _archive_contents(stored)
-    archive_path = stored / stored_eeasisss.RAW_OUTPUT_ARCHIVE
-    with zipfile.ZipFile(archive_path, 'w') as archive:
-        for name, contents in kept:
-            archive.writestr(name, contents)
+    _write_archive(stored, kept)
     return f'{removed}: not among the stored files'
 
 
 @parametrize(edit=(_edit_input,
                    _edit_phaseshifts,
+                   _edit_raw_output,
                    _add_raw_output,
                    _remove_raw_output))
-def test_check_stored_data_fails(edit, fake_eeasisss, stored_copy,
-                                 stub_eeasisss_tree, tmp_path):
+def test_check_stored_data_fails(edit,
+                                 fake_eeasisss,
+                                 stored_copy,
+                                 stub_eeasisss_tree,
+                                 tmp_path):
     """Check that the release check fails if the data differs."""
     expected = edit(stored_copy)
     with pytest.raises(pytest.fail.Exception) as exc_info:
