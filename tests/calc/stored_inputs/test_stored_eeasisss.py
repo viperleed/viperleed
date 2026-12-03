@@ -7,8 +7,9 @@ eeasisss, as by the regeneration command, and compares it with the
 stored one. This takes long (Al2O3/NiAl(111) about 13 min on one
 core), so it only runs with --release. The other tests, in the
 default tier, check the tolerance of the comparison, the tree in
-which the release check runs eeasisss, and that the tier tables list
-the mocked slabs.
+which the release check runs eeasisss, that the tier tables list
+the mocked slabs, and the regeneration and the release check with
+eeasisss replaced by the stored outputs of one slab.
 """
 
 __authors__ = (
@@ -18,9 +19,13 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2026-11-25'
 __license__ = 'GPLv3+'
 
+import shutil
+import subprocess
 from types import SimpleNamespace
+import zipfile
 
 import pytest
+from pytest_cases import fixture
 from pytest_cases import parametrize
 
 from ...harness import tiers
@@ -28,6 +33,9 @@ from . import stored_eeasisss
 
 _FIXTURE = 'run_phaseshift'  # The fixture that uses the stored data
 _WINDOWS_EXECUTABLE = 'eeasisss.exe'  # What psgen runs on Windows
+_CASE_ID = 'poscar_fe3o4_001_cod'  # Of MOCKED_CASES, little stored data
+_ADDED_OUTPUT = 'PS.r.99.1'  # Not among the stored raw outputs
+_STORED_DATA = stored_eeasisss.STORED_PATH / _CASE_ID
 
 # Excerpts of the formats of PS.r.* files and of PHASESHIFTS
 _STORED = """\
@@ -101,3 +109,135 @@ def test_mismatch_within_tolerance(written):
 def test_mismatch_beyond_tolerance(written):
     """Check that larger or non-numeric differences are reported."""
     assert stored_eeasisss.first_mismatch(_STORED, written)
+
+
+def _archive_contents(folder):
+    """Return (name, bytes) of the files in the raw-output archive."""
+    archive_path = folder / stored_eeasisss.RAW_OUTPUT_ARCHIVE
+    with zipfile.ZipFile(archive_path) as archive:
+        return [(name, archive.read(name)) for name in archive.namelist()]
+
+
+def _assert_same_data(written, stored):
+    """Check that the data in folder `written` is that in `stored`."""
+    for name in (stored_eeasisss.INPUT_NAME, stored_eeasisss.REFERENCE):
+        assert (written / name).read_bytes() == (stored / name).read_bytes()
+    assert _archive_contents(written) == _archive_contents(stored)
+
+
+@fixture(name='fake_eeasisss')
+def fixture_fake_eeasisss(mocker):
+    """Make subprocess.run 'produce' the stored outputs of _CASE_ID.
+
+    The regeneration replaces the subprocess module seen by psgen
+    with one whose run function runs eeasisss via subprocess.run.
+    Patching subprocess.run replaces the real eeasisss there.
+    """
+    return mocker.patch.object(
+        stored_eeasisss.subprocess,
+        'run',
+        side_effect=stored_eeasisss.produce_stored_outputs(_STORED_DATA),
+        )
+
+
+@fixture(name='stored_copy')
+def fixture_stored_copy(tmp_path, mocker):
+    """Return a copy of the stored data of _CASE_ID, used as stored."""
+    stored_path = tmp_path / 'stored'
+    copy = stored_path / _CASE_ID
+    shutil.copytree(_STORED_DATA, copy)
+    mocker.patch.object(stored_eeasisss, 'STORED_PATH', stored_path)
+    return copy
+
+
+def test_regenerate_in_place(fake_eeasisss, stored_copy,
+                             stub_eeasisss_tree):
+    """Check that regeneration overwrites the stored data of a case."""
+    shutil.rmtree(stored_copy)
+    stored_eeasisss.regenerate(_CASE_ID, stub_eeasisss_tree)
+    fake_eeasisss.assert_called_once()
+    _assert_same_data(stored_copy, _STORED_DATA)
+
+
+def test_regenerate_eeasisss_fails(stub_eeasisss_tree, tmp_path, mocker):
+    """Check that regeneration stops if eeasisss fails."""
+    mocker.patch.object(
+        stored_eeasisss.subprocess,
+        'run',
+        return_value=subprocess.CompletedProcess('eeasisss', 1, '', 'boom'),
+        )
+    with pytest.raises(RuntimeError, match='eeasisss failed:\nboom'):
+        stored_eeasisss.regenerate(_CASE_ID,
+                                   stub_eeasisss_tree,
+                                   tmp_path / 'store')
+
+
+@parametrize(case_ids=((), (_CASE_ID,)))
+def test_main(case_ids, mocker):
+    """Check which cases the regeneration command regenerates."""
+    tree = mocker.patch.object(stored_eeasisss, 'get_tensorleed_path')
+    regenerate = mocker.patch.object(stored_eeasisss, 'regenerate')
+    stored_eeasisss.main(list(case_ids))
+    regenerated = [call.args for call in regenerate.call_args_list]
+    expected = case_ids or stored_eeasisss.MOCKED_CASES
+    assert regenerated == [(case_id, tree.return_value)
+                           for case_id in expected]
+
+
+def test_check_stored_data(fake_eeasisss, stub_eeasisss_tree, tmp_path):
+    """Check that the release check passes if the data is the same."""
+    stored_eeasisss.check_stored_data(_CASE_ID, stub_eeasisss_tree, tmp_path)
+    fake_eeasisss.assert_called_once()
+    _assert_same_data(tmp_path / _CASE_ID, _STORED_DATA)
+
+
+def _edit_input(stored):
+    """Append a line to the stored eeasisss input."""
+    stored_input = stored / stored_eeasisss.INPUT_NAME
+    with stored_input.open('a', encoding='utf-8') as file:
+        file.write('edited\n')
+    return f'{stored_eeasisss.INPUT_NAME} differs from the stored one'
+
+
+def _edit_phaseshifts(stored):
+    """Change a number in the stored PHASESHIFTS beyond tolerance."""
+    phaseshifts = stored / stored_eeasisss.REFERENCE
+    text = phaseshifts.read_text(encoding='utf-8')
+    phaseshifts.write_text(text.replace('-10.33', '-10.35', 1),
+                           encoding='utf-8')
+    return (f"{stored_eeasisss.REFERENCE}: line 1: '-10.33' "
+            "instead of '-10.35'")
+
+
+def _add_raw_output(stored):
+    """Add a raw output to the stored archive, which eeasisss lacks."""
+    archive_path = stored / stored_eeasisss.RAW_OUTPUT_ARCHIVE
+    with zipfile.ZipFile(archive_path, 'a') as archive:
+        archive.writestr(_ADDED_OUTPUT, '')
+    return f'{_ADDED_OUTPUT}: not written'
+
+
+def _remove_raw_output(stored):
+    """Remove the last raw output from the stored archive."""
+    *kept, (removed, _) = _archive_contents(stored)
+    archive_path = stored / stored_eeasisss.RAW_OUTPUT_ARCHIVE
+    with zipfile.ZipFile(archive_path, 'w') as archive:
+        for name, contents in kept:
+            archive.writestr(name, contents)
+    return f'{removed}: not among the stored files'
+
+
+@parametrize(edit=(_edit_input,
+                   _edit_phaseshifts,
+                   _add_raw_output,
+                   _remove_raw_output))
+def test_check_stored_data_fails(edit, fake_eeasisss, stored_copy,
+                                 stub_eeasisss_tree, tmp_path):
+    """Check that the release check fails if the data differs."""
+    expected = edit(stored_copy)
+    with pytest.raises(pytest.fail.Exception) as exc_info:
+        stored_eeasisss.check_stored_data(_CASE_ID,
+                                          stub_eeasisss_tree,
+                                          tmp_path)
+    fake_eeasisss.assert_called_once()
+    assert expected in str(exc_info.value)
