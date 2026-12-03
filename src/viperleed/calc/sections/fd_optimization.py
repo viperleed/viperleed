@@ -44,6 +44,7 @@ _FD_COMMON_INPUT_FILES = (
 _CELL_VECTORS = 'abc'
 _INCIDENCE_ANGLES = {'phi', 'theta'}
 _IN_PLANE_VECTORS = _CELL_VECTORS[:2]
+_OUT_OF_PLANE_VECTOR = _CELL_VECTORS[2]
 # Factor used to find out whether scaling one in-plane unit-cell
 # vector breaks the plane group. Any value away from 1 does: the
 # shape of the cell changes for all factors but a few special ones,
@@ -111,7 +112,7 @@ def get_fd_r(slab, rpars, workdir):
 
 
 def apply_scaling(sl, rp, which, scale):
-    scaling = (scale if char in which else 1 for char in 'abc')
+    scaling = (scale if char in which else 1 for char in _CELL_VECTORS)
     sl.update_fractional_from_cartesian()                                       # TODO: needed?
     sl.bulkslab.update_fractional_from_cartesian()                              # TODO: needed?
     sl.apply_scaling(*scaling)
@@ -233,7 +234,7 @@ def fd_optimization(sl, rp):
                 x = max(x, current_scope[0] - rp.OPTIMIZE["maxstep"])
                 if which == "v0i":
                     x = max(0, x)
-                if which in "abc":
+                if which in _CELL_VECTORS:
                     x = max(0.1, x)   # shouldn't happen, just in case
                 # check whether we're close to point that is already known
                 if any(abs(v - x) < rp.OPTIMIZE["convergence"]
@@ -356,7 +357,8 @@ def fd_optimization(sl, rp):
         parameters.modify(rp, "BEAM_INCIDENCE", comment=comment)
     else:       # geometry: x is a scaling factor for the unit cell
         apply_scaling(sl, rp, which, new_min)
-        if not isinstance(rp.BULK_REPEAT, float) or "c" in which:
+        if (not isinstance(rp.BULK_REPEAT, float)
+                or _OUT_OF_PLANE_VECTOR in which):
             parameters.modify(rp, "BULK_REPEAT", comment=comment)
         poscar.write(sl, filename='POSCAR', comments='all')
         rp.files_to_out.add('POSCAR')
