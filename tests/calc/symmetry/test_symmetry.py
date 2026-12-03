@@ -5,6 +5,7 @@ Contains tests for symmetry-detection routines.
 
 __authors__ = (
     'Michele Riva (@michele-riva)',
+    'Florian Kraushofer (@fkraushofer)',
     )
 __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-03-26'
