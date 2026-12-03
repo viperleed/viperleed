@@ -140,9 +140,14 @@ class _TestInterpretBase:
         attr = self.rpars_value(interpreter)
         assert expected == pytest.approx(attr)
 
-    def check_raises(self, interpreter, value_str, exc, **kwargs):
-        """Assert that an attempt to interpret raises an exc."""
-        with pytest.raises(exc):
+    def check_raises(self, interpreter, value_str, exc,
+                     exc_match=None, **kwargs):
+        """Assert that an attempt to interpret raises an exc.
+
+        If `exc_match` is given, also check that the message of the
+        exception matches it, as in pytest.raises.
+        """
+        with pytest.raises(exc, match=exc_match):
             self.interpret(interpreter, value_str, **kwargs)
 
     def rpars_value(self, interpreter):
@@ -1125,61 +1130,46 @@ class TestRun(_TestInterpretBase):
         'single': ('1', [0, 1]),
         'multiple': ('1 2 3', [0, 1, 2, 3]),
         'range': ('1-3', [0, 1, 2, 3]),
+        'colon range': ('ref:search', [0, 1, 2, 3]),
+        'colon number': ('1:search', [0, 1, 2, 3]),
+        'colon side section': ('search:superpos', [0, 3, 31]),
+        'underscore calc': ('ref_calc delta_amplitudes', [0, 1, 2]),
         }
-    invalid = {'section': ('invalid', err.ParameterValueError),
-               'empty': ('', err.ParameterHasNoValueError),
-               'syntax underscore': ('1 _ 2', err.ParameterValueError),
-               'syntax section': ('1, x', err.ParameterValueError)}
+    invalid = {
+        'section': ('invalid', err.ParameterValueError, None),
+        'empty': ('', err.ParameterHasNoValueError, None),
+        'syntax underscore': ('1 _ 2', err.ParameterValueError, None),
+        'syntax section': ('1, x', err.ParameterValueError, None),
+        'colon in name': ('super:pos', err.ParameterValueError,
+                          'CalcSection'),
+        'three-part range': ('ref:search:x', err.ParameterValueError,
+                             'CalcSection'),
+        'reversed range': ('search:ref', err.ParameterValueError,
+                           'CalcSection'),
+        'hyphen range': ('ref-search', err.ParameterValueError,
+                         "Use 'ref:search'"),
+        'hyphen range init': ('init-ref', err.ParameterValueError,
+                              "Use 'init:ref'"),
+        'hyphen range err': ('2-err', err.ParameterValueError,
+                             "Use '2-5'"),
+        'hyphen calc': ('ref-calc', err.ParameterValueError,
+                        "Use 'ref_calc'"),
+        'hyphen amplitudes': ('delta-amplitudes', err.ParameterValueError,
+                              "Use 'delta_amplitudes'"),
+        'hyphen opt': ('fd-opt', err.ParameterValueError, "Use 'fd_opt'"),
+        'hyphen in range': ('ref-calc:search', err.ParameterValueError,
+                            "Use 'ref_calc:search'"),
+        }
 
     @parametrize('val,expect', valid.values(), ids=valid)
     def test_interpret_valid(self, val, expect, interpreter):
         """Check correct interpretation of valid RUN."""
         self.check_assigned(interpreter, val, expect)
 
-    @parametrize('val,exc', invalid.values(), ids=invalid)
-    def test_interpret_invalid(self, val, exc, interpreter):
+    @parametrize('val,exc,match', invalid.values(), ids=invalid)
+    def test_interpret_invalid(self, val, exc, match, interpreter):
         """Ensure invalid RUN raises exceptions."""
-        self.check_raises(interpreter, val, exc)
-
-    _from_file = {
-        'colon range': ('ref:search', [0, 1, 2, 3]),
-        'colon number': ('1:search', [0, 1, 2, 3]),
-        'colon side section': ('search:superpos', [0, 3, 31]),
-        'underscore calc': ('ref_calc delta_amplitudes', [0, 1, 2]),
-        'integer hyphen': ('1-3', [0, 1, 2, 3]),
-        }
-
-    @parametrize('val,expect', _from_file.values(), ids=_from_file)
-    def test_read_from_file(self, val, expect, tmp_path):
-        """Check RUN read from a PARAMETERS file and interpreted."""
-        fpath = tmp_path / 'PARAMETERS'
-        fpath.write_text(f'RUN = {val}\n')
-        rpars = parameters.read(fpath)
-        parameters.interpret(rpars, slab=None, silent=True)
-        assert rpars.RUN == expect
-
-    _from_file_invalid = {
-        'colon in name': ('super:pos', 'CalcSection'),
-        'three-part range': ('ref:search:x', 'CalcSection'),
-        'reversed range': ('search:ref', 'CalcSection'),
-        'hyphen range': ('ref-search', "Use 'ref:search'"),
-        'hyphen range init': ('init-ref', "Use 'init:ref'"),
-        'hyphen range err': ('2-err', "Use '2-5'"),
-        'hyphen calc': ('ref-calc', "Use 'ref_calc'"),
-        'hyphen amplitudes': ('delta-amplitudes', "Use 'delta_amplitudes'"),
-        'hyphen opt': ('fd-opt', "Use 'fd_opt'"),
-        'hyphen in range': ('ref-calc:search', "Use 'ref_calc:search'"),
-        }
-
-    @parametrize('val,match', _from_file_invalid.values(),
-                 ids=_from_file_invalid)
-    def test_read_from_file_invalid(self, val, match, tmp_path):
-        """Ensure RUN with an invalid name or range raises when read."""
-        fpath = tmp_path / 'PARAMETERS'
-        fpath.write_text(f'RUN = {val}\n')
-        rpars = parameters.read(fpath)
-        with pytest.raises(err.ParameterValueError, match=match):
-            parameters.interpret(rpars, slab=None, silent=True)
+        self.check_raises(interpreter, val, exc, exc_match=match)
 
 
 class TestSearchBeams(_TestInterpretBase):

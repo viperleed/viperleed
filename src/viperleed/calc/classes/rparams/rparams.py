@@ -20,6 +20,7 @@ from collections import defaultdict
 import copy
 from dataclasses import dataclass
 import logging
+from operator import itemgetter
 import os
 from pathlib import Path
 import random
@@ -548,7 +549,7 @@ class Rparams:
             if ell > self.LMAX.max and abs(value) > large
             )
         # max keeps the first of equal values
-        highval, l_ignored = max(ignored, key=lambda item: item[0],
+        highval, l_ignored = max(ignored, key=itemgetter(0),
                                  default=(0, None))
         if l_ignored is None:
             return

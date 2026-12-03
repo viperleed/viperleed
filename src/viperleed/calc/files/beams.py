@@ -33,6 +33,10 @@ from viperleed.gui.base import project_to_first_domain
 logger = logging.getLogger(__name__)
 
 
+class IVBeamsError(Exception):
+    """An IVBEAMS file contains invalid input."""
+
+
 def averageBeams(beams, weights=None):
     """Takes a list of percentages and a list of lists of Beam objects.
     Returns a new list of Beam objects with weighted averaged intensities.
@@ -111,8 +115,8 @@ class _IVBeamsReader(InputFileReader):
         if beam is None:
             logger.error(f'Error reading IVBEAMS line {self._current_line}: '
                          f'{line}')
-            raise ValueError(f'Invalid beam in IVBEAMS line '
-                             f'{self._current_line}: {line!r}')
+            raise IVBeamsError(f'Invalid beam in IVBEAMS line '
+                               f'{self._current_line}: {line!r}')
         return beam
 
     @staticmethod
@@ -150,16 +154,16 @@ def readIVBEAMS(filename='IVBEAMS'):
 
     Raises
     ------
-    ValueError
+    IVBeamsError
         If a line after the header does not contain a valid beam.
+
+        .. versionchanged:: 0.15.0
+            Raised instead of ValueError or ZeroDivisionError.
     """
-    hklist = []
     with _IVBeamsReader(filename) as reader:
         next(reader, None)  # Header
-        for beam in reader:
-            if beam not in hklist:
-                hklist.append(beam)
-    beams = [Beam(beam) for beam in hklist]
+        unique_hk = dict.fromkeys(reader)  # Keeps the order
+    beams = [Beam(hk) for hk in unique_hk]
     logger.debug("IVBEAMS file was read successfully")
     return beams
 
