@@ -45,10 +45,6 @@ def get_equivalent_beams(leed_parameters, *other_leed_parameters, domains=None):
     Parameters
     ----------
     leedParameters: dictionary
-      .. versionchanged:: 0.15.0
-         Acute hexagonal or rhombic surface or bulk cells give the
-         same beam groups as the equivalent obtuse cells. Beam names
-         stay in the bulk basis given.
       The following keys are needed
       - 'eMax': float
                 maximum primary beam energy used in the TensErLEED calculation
@@ -99,6 +95,11 @@ def get_equivalent_beams(leed_parameters, *other_leed_parameters, domains=None):
             This parameter can be used to define the aperture of the solid angle
             captured by the LEED screen in degrees. Acceptable values are
             between zero and 180
+
+      .. versionchanged:: 0.15.0
+         Acute hexagonal or rhombic surface or bulk cells give the
+         same beam groups as the equivalent obtuse cells. Beam names
+         stay in the bulk basis given.
 
     *other_leed_parameters: dictionaries, optional
       unpacked list of LEED parameters for additional reconstructions
@@ -172,8 +173,6 @@ def get_equivalent_beams(leed_parameters, *other_leed_parameters, domains=None):
     if isinstance(leed_parameters, dict):
         leed_parameters = (leed_parameters, *other_leed_parameters)
 
-    # LEEDPattern needs obtuse hexagonal/rhombic cells. Compute with
-    # those, then express the beams in the bulk basis of the caller.
     obtuse_parameters, to_caller = _to_obtuse_cells(leed_parameters)
     if to_caller is not None:
         beams = get_equivalent_beams(obtuse_parameters, domains=domains)
@@ -328,9 +327,6 @@ def project_to_first_domain(beam_list, leed_parameters, *other_leed_parameters,
     if isinstance(leed_parameters, dict):
         leed_parameters = (leed_parameters, *other_leed_parameters)
 
-    # LEEDPattern needs obtuse hexagonal/rhombic cells. Project in the
-    # bulk basis that goes with those, then go back to that of the
-    # caller.
     obtuse_parameters, to_caller = _to_obtuse_cells(leed_parameters)
     if to_caller is not None:
         to_obtuse = np.linalg.inv(to_caller).round().astype(int)
