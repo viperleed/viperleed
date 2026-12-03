@@ -585,10 +585,11 @@ def _to_obtuse_cells(leed_parameters):
     """Return LEED parameters with obtuse hexagonal and rhombic cells.
 
     LEEDPattern (via Lattice2D) silently makes acute hexagonal and
-    rhombic cells obtuse, but uses SUPERLATTICE, the bulk symmetry
-    operations and the beam indices as given. This gives wrong
-    symmetry domains and beam groups unless both the surface cell
-    and the bulk cell, inv(SUPERLATTICE) @ surfBasis, are obtuse.
+    rhombic cells obtuse, but uses SUPERLATTICE, the symmetry groups,
+    the bulk symmetry operations and the beam indices as given. This
+    gives wrong symmetry domains and beam groups unless both the
+    surface cell and the bulk cell, inv(SUPERLATTICE) @ surfBasis,
+    are obtuse.
 
     Parameters
     ----------
@@ -632,7 +633,7 @@ def _single_structure_to_obtuse(leed_parameters):
     obtuse_parameters : dict
         leed_parameters itself if both its surface and its bulk cell
         are obtuse. Otherwise, a shallow copy with SUPERLATTICE,
-        surfBasis and bulk3Dsym rewritten for cells
+        surfBasis, plane groups and bulk3Dsym rewritten for cells
         made obtuse with ACUTE_TO_OBTUSE.
     """
     changes = {}
@@ -644,9 +645,11 @@ def _single_structure_to_obtuse(leed_parameters):
         superlattice = ACUTE_TO_OBTUSE @ superlattice
         changes['surfBasis'] = surf_basis
         changes['SUPERLATTICE'] = superlattice
+        changes['surfGroup'] = _group_to_obtuse(leed_parameters['surfGroup'])
     if Lattice2D(_bulk_basis(leed_parameters)).was_acute:
         # Bulk cell becomes ACUTE_TO_OBTUSE @ bulk
         changes['SUPERLATTICE'] = superlattice @ _OBTUSE_TO_CALLER.T
+        changes['bulkGroup'] = _group_to_obtuse(leed_parameters['bulkGroup'])
         changes['bulk3Dsym'] = _bulk_3d_sym_to_obtuse(
             leed_parameters.get('bulk3Dsym')
             )
@@ -657,6 +660,25 @@ def _bulk_basis(leed_parameters):
     """Return the real-space bulk basis from leed_parameters."""
     return (np.linalg.inv(leed_parameters['SUPERLATTICE'])
             @ leed_parameters['surfBasis'])
+
+
+def _group_to_obtuse(group):
+    """Return a plane group for its cell made obtuse.
+
+    Parameters
+    ----------
+    group : str or PlaneGroup
+        The group, with its direction, if any, in an acute basis.
+
+    Returns
+    -------
+    obtuse_group : str
+        The name of the same group, with its direction, if any, in
+        the basis ACUTE_TO_OBTUSE @ basis.
+    """
+    if isinstance(group, PlaneGroup):
+        group = group.group
+    return _DIRECTION_RE.sub(_direction_to_obtuse, group)
 
 
 def _bulk_3d_sym_to_obtuse(bulk_3d_sym):
