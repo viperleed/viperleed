@@ -669,45 +669,40 @@ class TestBulkStacking:
 
     @staticmethod
     def find_bulk_group(slab, rpars):
-        """Return the bulk group, screws and glides, as INITIALIZATION."""
+        """Return bulk group, screws and glides, as INITIALIZATION."""
         symmetry.findSymmetry(slab, rpars, bulk=True, output=False)
         slab.revert_unit_cell()
         symmetry.findBulkSymmetry(slab, rpars)
         return slab.foundplanegroup, slab.bulk_screws, len(slab.bulk_glides)
 
-    _stacked = {
-        # One atom per layer, ABC (fcc(111)): doubled before search
-        'fcc111': (((0, (('Ni', (0, 0)),)),), _B_SITE, 1),
-        # AB (hcp(0001)), vertical c: two layers per cell
-        'hcp0001': (((0, (('Ni', (0, 0)),)),
-                     (_LAYER_DIST, (('Ni', _B_SITE),))),
-                    (0, 0), 1),
-        # One 2x2 Ni3Al layer per cell, ABC (as Al2O3/NiAl(111))
-        'ni3al111': ((_NI3AL_LAYER,), (2/3, 1/3), 2),
-        # Two layers on the same site per cell, ABC
-        'two_layers_abc': (((0, (('Ni', (0, 0)),)),
-                            (_LAYER_DIST, (('Al', (0, 0)),))),
-                           _B_SITE, 1),
-        # Three layers on the same site per cell, ABC
-        'three_layers_abc': (((0, (('Ni', (0, 0)),)),
-                              (_LAYER_DIST, (('Al', (0, 0)),)),
-                              (2 * _LAYER_DIST, (('Ni', (0, 0)),))),
-                             _B_SITE, 1),
-        }
-    _expected = {
-        'fcc111': ('p3m1', [], 0),
-        'hcp0001': ('p3m1', [2], 3),
-        'ni3al111': ('p3m1', [], 0),
-        'two_layers_abc': ('p3m1', [], 0),
-        'three_layers_abc': ('p3m1', [], 0),
-        }
-
-    @parametrize(name=('fcc111', 'hcp0001', 'ni3al111',
-                       'two_layers_abc', 'three_layers_abc'))
-    def test_stacked_layers(self, name):
+    @parametrize(
+        'layers,c_shift,n_cell,expected',
+        (
+            # One atom per layer, ABC (fcc(111)): doubled before search
+            (((0, (('Ni', (0, 0)),)),), _B_SITE, 1, ('p3m1', [], 0)),
+            # AB (hcp(0001)), vertical c: two layers per cell
+            (((0, (('Ni', (0, 0)),)),
+              (_LAYER_DIST, (('Ni', _B_SITE),))),
+             (0, 0), 1, ('p3m1', [2], 3)),
+            # One 2x2 Ni3Al layer per cell, ABC (as Al2O3/NiAl(111))
+            ((_NI3AL_LAYER,), (2/3, 1/3), 2, ('p3m1', [], 0)),
+            # Two layers on the same site per cell, ABC
+            (((0, (('Ni', (0, 0)),)),
+              (_LAYER_DIST, (('Al', (0, 0)),))),
+             _B_SITE, 1, ('p3m1', [], 0)),
+            # Three layers on the same site per cell, ABC
+            (((0, (('Ni', (0, 0)),)),
+              (_LAYER_DIST, (('Al', (0, 0)),)),
+              (2 * _LAYER_DIST, (('Ni', (0, 0)),))),
+             _B_SITE, 1, ('p3m1', [], 0)),
+            ),
+        ids=('fcc111', 'hcp0001', 'ni3al111',
+             'two_layers_abc', 'three_layers_abc'),
+        )
+    def test_stacked_layers(self, layers, c_shift, n_cell, expected):
         """Check the bulk group of hand-made stacked hexagonal layers."""
-        slab, rpars = _make_stacked_bulk(*self._stacked[name])
-        assert self.find_bulk_group(slab, rpars) == self._expected[name]
+        slab, rpars = _make_stacked_bulk(layers, c_shift, n_cell)
+        assert self.find_bulk_group(slab, rpars) == expected
 
     def test_al2o3_nial111(self):
         """Check the bulk group of the Al2O3/NiAl(111) POSCAR.
@@ -722,6 +717,8 @@ class TestBulkStacking:
         name = 'POSCAR_Al2O3_NiAl(111)_cHole_20061025'
         slab = poscar.read(POSCAR_PATH / name)
         rpars = Rparams()
+        # BULK_REPEAT as found by calc's INITIALIZATION for this
+        # POSCAR when PARAMETERS does not give it
         rpars.BULK_REPEAT = np.array((-2.535, 1.46358, 2.06982))
         slab.full_update(rpars)
         slab.create_layers(rpars)
