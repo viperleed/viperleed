@@ -21,6 +21,17 @@ define upper and lower bounds.
 
 **Acceptable values**: one or two integer values between 1 and 18
 
+.. versionchanged:: 0.15.0
+   If LMAX is not given and the maximum LMAX determined by
+   :ref:`PHASESHIFTMIN` is smaller than 6, 6 is used. From version
+   0.11.0 to 0.14, the determined value became the lower bound and 6
+   the upper one; before 0.11.0, the determined value was used.
+
+.. versionchanged:: 0.15.0
+   A single LMAX value is used at all energies again, as described
+   above. Since version 0.11.0, it set only one bound, and the other
+   one was determined by :ref:`PHASESHIFTMIN`.
+
 Energy-dependent LMAX values are used in the reference calculation
 (TensErLEED version 1.61 and higher). Delta calculations will use
 the highest LMAX, filling missing matrix elements (from Tensors with

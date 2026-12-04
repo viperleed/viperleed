@@ -2,6 +2,7 @@
 
 __authors__ = (
     'Michele Riva (@michele-riva)',
+    'Florian Kraushofer (@fkraushofer)',
     )
 __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-02-07'
@@ -11,16 +12,24 @@ from copy import deepcopy
 
 import pytest
 from pytest_cases import fixture
+from pytest_cases import parametrize
 
 from viperleed.calc.classes.rparams.special.beam_incidence import (
     BeamIncidence,
     )
+from viperleed.calc.classes.rparams.special.l_max import LMax
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
 from viperleed.calc.sections.initialization import _check_domain_consistent
 from viperleed.calc.sections.initialization import _inherit_from_main
 from viperleed.calc.sections.initialization import _make_domain_workdir
+from viperleed.calc.sections.initialization import _set_lmax_from_domains
 
+_MAIN_LMAX = {  # id: (main LMAX, expected (min, max))
+    'not given': (LMax(), (12, 12)),
+    'single value': (LMax(9), (9, 9)),
+    'range': (LMax(7, 10), (7, 10)),
+    }
 _MODULE = 'viperleed.calc.sections.initialization'
 
 
@@ -341,3 +350,17 @@ class TestMakeDomainWork:
         work = make_work(name=name)
         assert work.is_dir()
         assert work.name == f'Domain_{name}'
+
+
+@parametrize(case=_MAIN_LMAX.values(), ids=_MAIN_LMAX)
+def test_set_lmax_from_domains(case, mocker):
+    """Check that only a missing main LMAX comes from the domains."""
+    main_lmax, expect = case
+    main_lmax = deepcopy(main_lmax)  # Not to modify _MAIN_LMAX
+    domains = [
+        mocker.MagicMock(rpars=mocker.MagicMock(LMAX=LMax(6, lmax)))
+        for lmax in (8, 12)
+        ]
+    rpars = mocker.MagicMock(LMAX=main_lmax, domainParams=domains)
+    _set_lmax_from_domains(rpars)
+    assert (rpars.LMAX.min, rpars.LMAX.max) == expect
