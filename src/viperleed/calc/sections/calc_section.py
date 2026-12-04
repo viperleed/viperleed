@@ -74,7 +74,7 @@ class CalcSection(Enum):
     ERRORCALC = 5
     FD_OPTIMIZATION = 6
 
-    def __lt__(self, other):  # Not sure if we need to implement the others too
+    def __lt__(self, other):
         """Return whether self comes before other."""
         try:
             other = self.__class__(other)
