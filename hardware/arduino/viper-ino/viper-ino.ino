@@ -19,9 +19,30 @@ Date: 09.02.2022
 // changed!
 #define BOX_ID  1
 
-// Firmware version (MAX: v255.255). CURENTLY: v0.10
+// Firmware version (MAX: v255.255). CURRENTLY: v0.11
 #define FIRMWARE_VERSION_MAJOR    0  // max 255
-#define FIRMWARE_VERSION_MINOR    10  // max 255
+#define FIRMWARE_VERSION_MINOR    11  // max 255
+
+// Number of (continuous-mode) measurement points, each point being the
+// usual 3-message set (ADC#0, ADC#1, LM35), to emit as NaN after a gain
+// switch is detected in continuous mode. After a gain switch the
+// affected ADC needs ~3/updateRate seconds before valid data is again
+// available. One measurement point is produced every ~1/updateRate
+// seconds, so ~3 points are "lost" during the settling. To keep the
+// PC's count-based time axis consistent with real elapsed time, we fill
+// those slots with NaN values instead of not emitting anything. All the
+// NaN points are sent at once, as soon as the gain switch is detected:
+// the ADCs do not deliver new data while they settle, so the next real
+// point is anyway sent only once the settling time has elapsed. This
+// compensation is applied in continuous mode only.
+#define N_NAN_PER_GAIN_SWITCH  3
+
+// Flag set when the gain of at least one ADC was switched during the
+// current acquisition cycle. When true, the cycle's measurement is
+// considered invalid (the ADCs need to settle), so the measurement
+// data is discarded. In continuous mode, the slot is not emitted and
+// NaN points are sent in its place instead.
+bool adcGainSwitched = false;
 
 
 /** ---------------------------- INITIALIZATION ---------------------------- **/
@@ -118,7 +139,8 @@ void updateState() {
 
     Writes
     ------
-    initialTime, currentState, waitingForDataFromPC, calibrationGain
+    initialTime, currentState, waitingForDataFromPC, calibrationGain,
+    adcGainSwitched
 
     Goes to state
     -------------
@@ -183,6 +205,7 @@ void updateState() {
             break;
         case PC_STOP:
             currentState = STATE_IDLE;
+            adcGainSwitched = false;
             encodeAndSend(PC_OK);
             break;
         case PC_SET_VOLTAGE_ONLY:
@@ -774,17 +797,36 @@ void measureADCs(){
         the state of the Arduino is changed to STATE_ADC_VALUES_READY, which
         will handle the communication of the measurement to the PC.
 
+    Behavior on a detected gain switch:
+    - The acquisition that detected the (solid) saturation is discarded
+      (the ADCs need to settle after the gain change). In non-continuous
+      mode, all the values summed so far are discarded as well, i.e.,
+      the measurement restarts from scratch.
+    - In continuous mode, N_NAN_PER_GAIN_SWITCH NaN points are
+      immediately sent in place of the discarded acquisition, also
+      accounting for the ~3/updateRate seconds the ADCs need to provide
+      valid data again (see AD7705setGainAndTrigger).
+    - Real measurements resume right away. The first one completes
+      only once the ADCs have settled, as they do not deliver data
+      before then (see AD7705waitAndReadData).
+
     Reads
     -----
-    numMeasurementsDone, numMeasurementsToDo, initialTime
+    adcGainSwitched, continuousMeasurement, numMeasurementsDone,
+    numMeasurementsToDo, initialTime
 
     Writes
     ------
-    summedMeasurements, currentState, newMessage
+    summedMeasurements, currentState, adcGainSwitched, initialTime,
+    numMeasurementsDone
+    (indirectly) fDataOutput
 
     Msg to PC
     ---------
-    None.
+    None, except when a gain switch occurs in continuous mode. Then,
+    N_NAN_PER_GAIN_SWITCH NaN points are sent, each as three data
+    messages (ADC#0, ADC#1, LM35). Real measurement data is sent
+    later from STATE_ADC_VALUES_READY.
 
     Goes to state
     -------------
@@ -809,17 +851,60 @@ void measureADCs(){
     }
 
     makeAndSumMeasurements();
-    // TODO: if, by chance, the last value measured by one of the ADCs
-    //       caused a solid saturation, this is not communicated in any
-    //       way to the PC, since the rest of the code goes through, and
-    //       the Arduino goes to STATE_ADC_VALUES_READY, swallowing
-    //       the error. It could be solved easily by a simple check:
-    //       if (currentState == STATE_ERROR) return;
-    if (checkIfTimedOut()){
+
+    if (currentState == STATE_ERROR || checkIfTimedOut()){
         return;
     }
+
+    if (adcGainSwitched){
+        // The acquisition just caused a gain switch. The ADCs need to
+        // settle, so discard this potentially corrupted cycle. In
+        // continuous mode, also send NaN points in place of it and of
+        // those lost while settling.
+        adcGainSwitched = false;
+        if (continuousMeasurement){
+            sendNaNPoints(N_NAN_PER_GAIN_SWITCH);
+            initialTime = millis();
+        }
+        resetMeasurementData();
+        return;
+    }
+
     if(numMeasurementsDone == numMeasurementsToDo){
         currentState = STATE_ADC_VALUES_READY;
+    }
+}
+
+
+/** Emit NaN measurement points (continuous mode only) */
+void sendNaNPoints(byte nPoints){
+    /**Send nPoints full measurement points (ADC#0, ADC#1, LM35) as NaN.
+
+    The message format is identical to a normal measurement point, so
+    the serial/PC protocol is unchanged; only the values are
+    not-a-number. This is used in continuous mode to keep the count of
+    received points consistent with the real elapsed time while an ADC
+    settles after a gain switch.
+
+    Parameters
+    ----------
+    nPoints : byte
+        How many NaN points to send.
+
+    Writes
+    ------
+    fDataOutput
+
+    Msg to PC
+    ---------
+    For each point, three data messages, each 4 bytes (+ encoding),
+    all NaN values
+    **/
+    for (int iDevice = 0; iDevice < N_MAX_MEAS; iDevice++){
+        fDataOutput[iDevice].asFloat = NAN;
+    }
+    for (byte iPoint = 0; iPoint < nPoints; iPoint++){
+        sendADCMeasurements();
     }
 }
 
@@ -839,7 +924,7 @@ void sendMeasuredValues(){
     - LM35 (if present)     : degC
     - LM35 (if not present) : Volts
 
-    The sequence of returned results is: LM35, ADC#0, ADC#1
+    The sequence of returned results is: ADC#0, ADC#1, LM35
 
     Notice that the I0 value (measured at the LEED electronics, i.e.,
     ADC#0, channel 0) is returned in uAmps under the assumption that:
@@ -886,6 +971,39 @@ void sendMeasuredValues(){
     //       N_MAX_MEAS*4(bytes)*2(encoding) + 3 (MSG_START, MSG_END, length)
     getFloatMeasurements();
 
+    // Send the values as three messages (ADC#0, ADC#1, LM35)
+    sendADCMeasurements();
+    resetMeasurementData();
+    if (continuousMeasurement) {
+        currentState = STATE_MEASURE_ADCS;
+        initialTime = millis();
+    }
+    else {
+        currentState = STATE_IDLE;
+    }
+}
+
+
+/** Send the current fDataOutput as the usual three measurement messages */
+void sendADCMeasurements(){
+    /**Send fDataOutput to the PC as three 4-byte messages.
+
+    The sequence (and hence the over-the-wire format) is identical to a
+    normal measurement point: ADC#0, ADC#1, LM35, each as 4 data bytes
+    (+ encoding), big-endian.
+
+    Reads
+    -----
+    fDataOutput
+
+    Writes
+    ------
+    None.
+
+    Msg to PC
+    ---------
+    Three serial messages, each contains 4 bytes (+encoding)
+    **/
     // Since the ATMega32u4 (Arduino Micro) uses little-endian memory layout, we
     // have flip the bytes over to maintain consistency of our messages, which
     // are in big-endian order
@@ -897,14 +1015,6 @@ void sendMeasuredValues(){
         encodeAndSend(littleToBigEndian, 4);
     }
     //encodeAndSend(adc0Gain); //uncomment for debug (adapt python side accordingly)
-    resetMeasurementData();
-    if (continuousMeasurement) {
-        currentState = STATE_MEASURE_ADCS;
-        initialTime = millis();
-    }
-    else {
-        currentState = STATE_IDLE;
-    }
 }
 
 
@@ -1026,6 +1136,11 @@ void handleErrors(){
     -----
     currentState, errorTraceback
 
+    Writes
+    ------
+    adcGainSwitched, waitingForDataFromPC, newMessage, currentState,
+    adc0ShouldDecreaseGain, adc1ShouldDecreaseGain
+
     Msg to PC
     ---------
     First message : PC_ERROR
@@ -1069,6 +1184,7 @@ void handleErrors(){
     }
     waitingForDataFromPC = false;
     newMessage = false;
+    adcGainSwitched = false;
     currentState = STATE_IDLE;
 }
 
@@ -1089,7 +1205,8 @@ void reset(){
     adc0Gain, adc1Gain, calibrationGain, adc0RipplePP, adc1RipplePP,
     adc0ShouldDecreaseGain, adc1ShouldDecreaseGain,
     numMeasurementsToDo, numMeasurementsToDoBackup,
-    numMeasurementsDone, summedMeasurements, calibratedChannels
+    numMeasurementsDone, summedMeasurements, calibratedChannels,
+    adcGainSwitched
 
     Goes to state
     -------------
@@ -1105,6 +1222,9 @@ void reset(){
     continuousMeasurement = false;
     dacSettlingTime = 100;
     nextVoltageStep = 0;
+
+    // Gain-switch state
+    adcGainSwitched = false;
 
     hardwareDetected.asInt = 0;
     hardwareNeverChecked = true;
@@ -1169,7 +1289,7 @@ void changeMeasurementMode() {
 
     Writes
     ------
-    continuousMeasurement
+    continuousMeasurement, adcGainSwitched, numMeasurementsToDo
 
     Msg to PC
     ---------
@@ -1220,6 +1340,7 @@ void changeMeasurementMode() {
     }
     if (continuous_mode == 0) {
         continuousMeasurement = false;
+        adcGainSwitched = false;
     }
     if (continuous_mode != 1 and continuous_mode != 0) {
         raise(ERROR_MSG_DATA_INVALID);
@@ -1513,7 +1634,8 @@ void makeAndSumMeasurements() {
 
     Whenever a value is measured, it is checked against the saturation
     thresholds, possibly determining a gain switch the next time a
-    measurement is performed.
+    measurement is performed. If ADC#0 switches gain, ADC#1 is not
+    read, as the cycle is discarded anyway (see measureADCs).
 
     Notice that this does not trigger the ADCs, that should already be
     ready for measurement before this function is called.
@@ -1527,7 +1649,7 @@ void makeAndSumMeasurements() {
     ------
     summedMeasurements, numMeasurementsDone
     (indirectly) adc0Gain, adc1Gain, adc0ShouldDecreaseGain,
-                 adc1ShouldDecreaseGain
+                 adc1ShouldDecreaseGain, adcGainSwitched
 
     Msg to PC
     ---------
@@ -1571,6 +1693,13 @@ void makeAndSumMeasurements() {
         checkMeasurementInADCRange(&adc0Gain, &adc0ShouldDecreaseGain,
                                    measurement, adc0RipplePP);
         }
+    if (adcGainSwitched){
+        // The gain switch retriggered all ADCs, and measureADCs() will
+        // discard this cycle. Do not wait for ADC#1 to settle: its first
+        // valid value must go to the next cycle. In continuous mode, the
+        // NaN points sent by measureADCs() would otherwise be one short.
+        return;
+    }
     if (checkIfTimedOut()){
         return;
     }
@@ -1605,9 +1734,13 @@ void checkMeasurementInADCRange(byte* gain, bool* adcShouldDecreaseGain,
             measurement range (i.e., 2*ADC_RANGE_THRESHOLD),
             the value is still acceptable, but gain will soon
             need to be decreased. Set adcShouldDecreaseGain.
-        (2) If adcValue is in solid saturation (full scale),                    // TODO: can't we avoid redoing all measurements? Perhaps it's enough to shift the correct summedMeasurements[i] by >> 1?
-            the measurement itself is incorrect, and needs to
-            be repeated from scratch after decreasing the gain.
+        (2) If adcValue is in solid saturation (full scale), the                // TODO: can't we avoid redoing all measurements? Perhaps it's enough to shift the correct summedMeasurements[i] by >> 1?
+            measurement itself is incorrect. Decrease the gain and
+            signal the switch via adcGainSwitched. The caller
+            (measureADCs) then discards the measurement data, i.e.,
+            the measurement is repeated from scratch. In continuous
+            mode, it also sends NaN points in place of the discarded
+            slot.
         (3) If adcValue is in solid saturation but the gain
             cannot be decreased, go to STATE_ERROR,
             with ERROR_ADC_SATURATED code.
@@ -1648,8 +1781,20 @@ void checkMeasurementInADCRange(byte* gain, bool* adcShouldDecreaseGain,
             setAllADCgainsAndCalibration();
             if (currentState == STATE_ERROR)   // Some channel was not calibrated
                 return;
-            resetMeasurementData();
             *adcShouldDecreaseGain = false;
+            // Don't reset here: we are in the middle of
+            // makeAndSumMeasurements(), and the ADCs read later in this
+            // cycle would be summed after the reset, leaving them with
+            // one sample more than numMeasurementsDone. Instead, flag the
+            // switch: makeAndSumMeasurements() skips the ADCs not read
+            // yet (so as not to wait for them to settle), and
+            // measureADCs() discards the whole cycle. In continuous mode,
+            // it then sends N_NAN_PER_GAIN_SWITCH NaN points as
+            // placeholders for the slots lost to the discarded cycle and
+            // to ADC settling. The PC spaces continuous-mode points by
+            // count (1/updateRate each), so without them later points
+            // would appear too early.
+            adcGainSwitched = true;
         }
         else{
             raise(ERROR_ADC_SATURATED);
