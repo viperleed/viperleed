@@ -16,6 +16,7 @@ from itertools import chain
 import re
 
 from viperleed.calc.lib.string_utils import harvard_commas
+from viperleed.calc.lib.string_utils import split_string_range
 
 
 # Regular expressions for the aliases of each section. They are
@@ -45,7 +46,6 @@ _PREFIX_NAME = re.compile(r'\w+')
 _DIGITS = re.compile(r'[0-9]+')
 _HYPHEN = '-'
 _OR = 'or'
-_RANGE = re.compile(r'(?P<start>\w+)[-:](?P<stop>\w+)')
 # Values of the main chain of sections, the only ones a range walks
 # through, in this order.
 _RANGE_CHAIN = (0, 1, 2, 3, 31)
@@ -53,6 +53,8 @@ _RANGE_CHAIN = (0, 1, 2, 3, 31)
 # main chain that such a range may start from. The last start is the
 # chain section that the R-factor end follows.
 _RFACTOR_RANGE_STARTS = {11: (0, 1), 12: _RANGE_CHAIN}
+_RFACTOR_AFTER = {rfactor: starts[-1]
+                  for rfactor, starts in _RFACTOR_RANGE_STARTS.items()}
 
 
 class CalcSection(Enum):
@@ -152,24 +154,14 @@ class CalcSection(Enum):
             pass
 
         # May be a range
-        hint = cls._hyphen_hint(string_)
-        range_ = _RANGE.fullmatch(string_)
-        if not range_:
-            raise ValueError(
-                f'{cls.__name__}: {string_!r} is neither a valid '
-                f'section nor a valid range of sections.{hint}'
-                )
-        start, stop = range_.group('start', 'stop')
-        try:
-            first, last = cls(start).value, cls(stop).value
-        except ValueError:
-            raise ValueError(
-                f'{cls.__name__}: Could not interpret one of '
-                f'{start!r} and/or {stop!r} as a valid section.{hint}'
-                ) from None
-        chain_last = cls._chain_stop(first, last)
-        if chain_last is None:
-            raise ValueError(cls._range_ends_message(string_) + hint)
+        first, last = cls._range_ends(string_)
+        chain_last = _RFACTOR_AFTER.get(last, last)
+        if (first not in _RANGE_CHAIN
+                or chain_last not in _RANGE_CHAIN
+                or (last in _RFACTOR_RANGE_STARTS
+                    and first not in _RFACTOR_RANGE_STARTS[last])):
+            raise ValueError(cls._range_ends_message(string_)
+                             + cls._hyphen_hint(string_))
         first_at = _RANGE_CHAIN.index(first)
         last_at = _RANGE_CHAIN.index(chain_last)
         if first_at > last_at:
@@ -183,29 +175,25 @@ class CalcSection(Enum):
             values += (last,)
         return tuple(cls(v) for v in values)
 
-    @staticmethod
-    def _chain_stop(first, last):
-        """Return the last chain section of a range `first`-`last`.
-
-        Parameters
-        ----------
-        first, last : int
-            The values of the sections at the ends of the range.
-
-        Returns
-        -------
-        chain_stop : int or None
-            The value of the last section of the main chain in the
-            range, i.e., `last`, or the section that an R-factor
-            `last` follows. None if `first` and `last` cannot be the
-            ends of a range.
-        """
-        if first not in _RANGE_CHAIN:
-            return None
-        starts = _RFACTOR_RANGE_STARTS.get(last)
-        if starts is None:
-            return last if last in _RANGE_CHAIN else None
-        return starts[-1] if first in starts else None
+    @classmethod
+    def _range_ends(cls, string_):
+        """Return the values of the sections at the ends of `string_`."""
+        try:
+            start, stop = split_string_range(string_)
+        except ValueError:
+            raise ValueError(
+                f'{cls.__name__}: {string_!r} is neither a valid '
+                'section nor a valid range of sections.'
+                + cls._hyphen_hint(string_)
+                ) from None
+        try:
+            return cls(start).value, cls(stop).value
+        except ValueError:
+            raise ValueError(
+                f'{cls.__name__}: Could not interpret one of '
+                f'{start!r} and/or {stop!r} as a valid section.'
+                + cls._hyphen_hint(string_)
+                ) from None
 
     @classmethod
     def _range_ends_message(cls, string_):
