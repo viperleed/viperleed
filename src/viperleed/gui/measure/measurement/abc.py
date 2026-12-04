@@ -16,6 +16,7 @@ __license__ = 'GPLv3+'
 from abc import abstractmethod
 from collections.abc import Sequence
 from configparser import NoOptionError
+from copy import deepcopy
 from inspect import isabstract
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -1556,7 +1557,12 @@ class MeasurementABC(QObjectWithSettingsABC):                                   
 
         self.data_points.calculate_times()
         self.data_points.nr_steps_done += 1
-        self.new_data_available.emit(self.data_points[-1].copy())
+        # Emit a deep copy: the receiver lives in another thread, and
+        # the lists in self.data_points[-1] may still be extended here
+        # (e.g., by secondary controllers in continuous mode after the
+        # last step), which would make values and times mismatch.
+        # Controllers and cameras are not copied (see their __deepcopy__).
+        self.new_data_available.emit(deepcopy(self.data_points[-1]))
 
         if self._energy_ramp.ramp_finished():
             self._on_ramp_finished()
