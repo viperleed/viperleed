@@ -72,6 +72,14 @@ class CalcSection(Enum):
     ERRORCALC = 5
     FD_OPTIMIZATION = 6
 
+    def __lt__(self, other):  # Not sure if we need to implement the others too
+        """Return whether self comes before other."""
+        try:
+            other = self.__class__(other)
+        except ValueError:
+            return NotImplemented
+        return _SECTION_ORDERING[self] < _SECTION_ORDERING[other]
+
     @classmethod
     def _missing_(cls, value):  # Used only with __call__ in EnumMeta!
         """Attempt returning an element from its aliases."""
@@ -94,23 +102,18 @@ class CalcSection(Enum):
                 return cls[name]
         return cls._from_alias_prefix(value)
 
-    @classmethod
-    def _from_alias_prefix(cls, value):
-        """Return the section of the longest alias that starts `value`.
+    @property
+    def history_tag(self):
+        """Return an identifier suitable for history records."""
+        _history_sections = (CalcSection.REFCALC,
+                             CalcSection.DELTAS,
+                             CalcSection.SEARCH)
+        return self.name[0] if self in _history_sections else ''
 
-        This keeps names like 'superposition' working, which earlier
-        versions accepted as they start with an alias. Only names made
-        of letters, digits and underscores are accepted here: hyphens,
-        colons and white space separate ranges and items in RUN.
-        """
-        if not _PREFIX_NAME.fullmatch(value):
-            return None
-        longest, best_name = 0, None
-        for name, alias in _ALIASES.items():
-            match = alias.match(value)
-            if match and match.end() > longest:
-                longest, best_name = match.end(), name
-        return cls[best_name] if best_name else None
+    @property
+    def long_name(self):
+        """Return a descriptive name for self."""
+        return _LONG_NAMES[self]
 
     @classmethod
     def sequence_from_string(cls, string_):
@@ -175,6 +178,55 @@ class CalcSection(Enum):
         return tuple(cls(v) for v in values)
 
     @classmethod
+    def _from_alias_prefix(cls, value):
+        """Return the section of the longest alias that starts `value`.
+
+        This keeps names like 'superposition' working, which earlier
+        versions accepted as they start with an alias. Only names made
+        of letters, digits and underscores are accepted here: hyphens,
+        colons and white space separate ranges and items in RUN.
+        """
+        if not _PREFIX_NAME.fullmatch(value):
+            return None
+        longest, best_name = 0, None
+        for name, alias in _ALIASES.items():
+            match = alias.match(value)
+            if match and match.end() > longest:
+                longest, best_name = match.end(), name
+        return cls[best_name] if best_name else None
+
+    @classmethod
+    def _hyphen_hint(cls, string_):
+        """Return a suggestion for a `string_` with misplaced hyphens.
+
+        A hyphen inside a name (e.g., 'fd-opt') suggests the spelling
+        with an underscore, if that is valid. Other strings get no hint.
+        Every hyphen is tried as part of a name, also one that might
+        separate a range: the hint needs the other range separators to
+        split the underscored string into valid names.
+        """
+        underscored = string_.replace('-', '_')
+        if underscored == string_:  # No hyphen
+            return ''
+        if not all(cls._is_exact_name(part)
+                   for part in _RANGE_SEPARATOR.split(underscored)):
+            return ''
+        try:
+            cls.sequence_from_string(underscored)
+        except ValueError:
+            return ''
+        return f' Use {underscored!r}: names contain no hyphen.'
+
+    @classmethod
+    def _is_exact_name(cls, string_):
+        """Return whether `string_` is a whole section name or value."""
+        if _DIGITS.fullmatch(string_):
+            return int(string_) in {section.value for section in cls}
+        lower = string_.lower()
+        return (string_.upper() in cls.__members__
+                or any(alias.fullmatch(lower) for alias in _ALIASES.values()))
+
+    @classmethod
     def _range_ends(cls, string_):
         """Return the values of the sections at the ends of `string_`."""
         try:
@@ -215,58 +267,6 @@ class CalcSection(Enum):
             f'other sections (e.g., {harvard_commas(*side_sections)}) '
             'separated by spaces.'
             )
-
-    @classmethod
-    def _hyphen_hint(cls, string_):
-        """Return a suggestion for a `string_` with misplaced hyphens.
-
-        A hyphen inside a name (e.g., 'fd-opt') suggests the spelling
-        with an underscore, if that is valid. Other strings get no hint.
-        Every hyphen is tried as part of a name, also one that might
-        separate a range: the hint needs the other range separators to
-        split the underscored string into valid names.
-        """
-        underscored = string_.replace('-', '_')
-        if underscored == string_:  # No hyphen
-            return ''
-        if not all(cls._is_exact_name(part)
-                   for part in _RANGE_SEPARATOR.split(underscored)):
-            return ''
-        try:
-            cls.sequence_from_string(underscored)
-        except ValueError:
-            return ''
-        return f' Use {underscored!r}: names contain no hyphen.'
-
-    @classmethod
-    def _is_exact_name(cls, string_):
-        """Return whether `string_` is a whole section name or value."""
-        if _DIGITS.fullmatch(string_):
-            return int(string_) in {section.value for section in cls}
-        lower = string_.lower()
-        return (string_.upper() in cls.__members__
-                or any(alias.fullmatch(lower) for alias in _ALIASES.values()))
-
-    @property
-    def history_tag(self):
-        """Return an identifier suitable for history records."""
-        _history_sections = (CalcSection.REFCALC,
-                             CalcSection.DELTAS,
-                             CalcSection.SEARCH)
-        return self.name[0] if self in _history_sections else ''
-
-    @property
-    def long_name(self):
-        """Return a descriptive name for self."""
-        return _LONG_NAMES[self]
-
-    def __lt__(self, other):  # Not sure if we need to implement the others too
-        """Return whether self comes before other."""
-        try:
-            other = self.__class__(other)
-        except ValueError:
-            return NotImplemented
-        return _SECTION_ORDERING[self] < _SECTION_ORDERING[other]
 
 
 _LONG_NAMES = {
