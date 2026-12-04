@@ -15,6 +15,7 @@ from enum import Enum
 from itertools import chain
 import re
 
+from viperleed.calc.lib.string_utils import RANGE_SEPARATORS
 from viperleed.calc.lib.string_utils import harvard_commas
 from viperleed.calc.lib.string_utils import split_string_range
 
@@ -44,8 +45,9 @@ _PREFIX_NAME = re.compile(r'\w+')
 # Section numbers: only ASCII digits, no sign, white space or
 # underscores, unlike what int() accepts.
 _DIGITS = re.compile(r'[0-9]+')
-_HYPHEN = '-'
 _OR = 'or'
+_RANGE_SEPARATOR = re.compile('|'.join(re.escape(separator)
+                                      for separator in RANGE_SEPARATORS))
 # Values of the main chain of sections, the only ones a range walks
 # through, in this order.
 _RANGE_CHAIN = (0, 1, 2, 3, 31)
@@ -220,12 +222,15 @@ class CalcSection(Enum):
 
         A hyphen inside a name (e.g., 'fd-opt') suggests the spelling
         with an underscore, if that is valid. Other strings get no hint.
+        Every hyphen is tried as part of a name, also one that might
+        separate a range: the hint needs the other range separators to
+        split the underscored string into valid names.
         """
-        if _HYPHEN not in string_:
+        underscored = string_.replace('-', '_')
+        if underscored == string_:  # No hyphen
             return ''
-        underscored = string_.replace(_HYPHEN, '_')
         if not all(cls._is_exact_name(part)
-                   for part in underscored.split(':')):
+                   for part in _RANGE_SEPARATOR.split(underscored)):
             return ''
         try:
             cls.sequence_from_string(underscored)
