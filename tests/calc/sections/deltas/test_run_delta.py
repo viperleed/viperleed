@@ -200,6 +200,7 @@ class TestRunDelta:
         assert str(local_log) in caplog.text
         assert local_log.read_text(encoding='utf-8') == 'synthetic worker failure'
         assert not (tmp_path / runtask.deltaname).exists()
+        assert not (local_log.parent / 'DELWV').exists()
 
     def test_log_read_fails(self, run, caplog):
         """Check warnings when failing to read the local log file."""

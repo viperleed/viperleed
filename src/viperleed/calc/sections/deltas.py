@@ -269,6 +269,13 @@ def run_delta(runtask):
                     error = (f'{runtask.deltaname} failed with exit code '
                              f'{exc.returncode}. See {workfolder / log_file}.')
                     logger.error(error)
+                    try:
+                        Path('DELWV').unlink()
+                    except FileNotFoundError:
+                        pass
+                    except OSError:
+                        logger.warning('Could not remove partial delta output',
+                                       exc_info=True)
                     return f'Error encountered by {runtask}: {error}'
                 except Exception:
                     logger.error('Error while executing delta-amplitudes '
