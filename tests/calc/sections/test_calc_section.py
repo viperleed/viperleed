@@ -199,6 +199,7 @@ _HYPHEN_HINTS = {
     'fd-optimization': "Use 'fd_optimization': names contain no hyphen",
     'ref-calc:search': "Use 'ref_calc:search': names contain no hyphen",
     'ref-calc:r-fac': "Use 'ref_calc:r_fac': names contain no hyphen",
+    'ref-calc::search': "Use 'ref_calc::search': names contain no hyphen",
     'r-fac': "Use 'r_fac': names contain no hyphen",
     'rfac-super': "Use 'rfac_super': names contain no hyphen",
     'rfactor-refcalc': "Use 'rfactor_refcalc': names contain no hyphen",

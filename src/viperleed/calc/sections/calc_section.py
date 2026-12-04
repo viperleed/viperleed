@@ -46,8 +46,10 @@ _PREFIX_NAME = re.compile(r'\w+')
 # underscores, unlike what int() accepts.
 _DIGITS = re.compile(r'[0-9]+')
 _OR = 'or'
-_RANGE_SEPARATOR = re.compile('|'.join(re.escape(separator)
-                                      for separator in RANGE_SEPARATORS))
+# A run of range separators counts as one, as in split_string_range
+_ANY_SEPARATOR = '|'.join(re.escape(separator)
+                          for separator in RANGE_SEPARATORS)
+_RANGE_SEPARATOR = re.compile(f'(?:{_ANY_SEPARATOR})+')
 # Values of the main chain of sections, the only ones a range walks
 # through, in this order.
 _RANGE_CHAIN = (0, 1, 2, 3, 31)
