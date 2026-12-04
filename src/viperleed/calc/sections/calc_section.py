@@ -45,7 +45,6 @@ _PREFIX_NAME = re.compile(r'\w+')
 # Section numbers: only ASCII digits, no sign, white space or
 # underscores, unlike what int() accepts.
 _DIGITS = re.compile(r'[0-9]+')
-_OR = 'or'
 # A run of range separators counts as one, as in split_string_range
 _ANY_SEPARATOR = '|'.join(re.escape(separator)
                           for separator in RANGE_SEPARATORS)
@@ -256,16 +255,17 @@ class CalcSection(Enum):
             if starts == _RANGE_CHAIN:
                 rfactor_ends.append(rfactor)
                 continue
-            any_start = harvard_commas(*starts, sep=_OR)
+            any_start = harvard_commas(*starts, sep='or')
             rfactor_ends.append(f'{rfactor} (if it starts at {any_start})')
         side_sections = [section.value for section in cls
                          if section.value not in _RANGE_CHAIN
                          and section.value not in _RFACTOR_RANGE_STARTS]
+        any_end = harvard_commas(*rfactor_ends, sep='or')
         return (
             f'{cls.__name__}: Invalid range {string_!r}. A range '
             f'contains only the sections {harvard_commas(*_RANGE_CHAIN)}, '
             'in this order, and may end with '
-            f'{harvard_commas(*rfactor_ends, sep=_OR)}. List '
+            f'{any_end}. List '
             f'other sections (e.g., {harvard_commas(*side_sections)}) '
             'separated by spaces.'
             )
