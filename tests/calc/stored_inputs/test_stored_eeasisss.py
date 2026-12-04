@@ -34,41 +34,7 @@ from . import stored_eeasisss
 _FIXTURE = 'run_phaseshift'  # The fixture that uses the stored data
 _WINDOWS_EXECUTABLE = 'eeasisss.exe'  # What psgen runs on Windows
 _CASE_ID = 'poscar_fe3o4_001_cod'  # Of MOCKED_CASES, little stored data
-_ADDED_OUTPUT = 'PS.r.99.1'  # Not among the stored raw outputs
-_ENCODING = stored_eeasisss._ENCODING  # pylint: disable=protected-access
-_WRITTEN_NUMBER = '-10.33'  # First number of PHASESHIFTS and PS.r.*
-_EDITED_NUMBER = '-10.35'   # The same, beyond the tolerance
 _STORED_DATA = stored_eeasisss.STORED_PATH / _CASE_ID
-
-# Excerpts of the formats of PS.r.* files and of PHASESHIFTS
-_STORED = """\
- 17  -9.70   -2.99 PS.r.14.100   stored-input 260101-000000
-    20.0 -0.1947  0.2808  1.2E-05  0.0000
--0.6222-0.1719-0.1963 0.0150
-"""
-_WITHIN_TOLERANCE = {
-    'identical': _STORED,
-    'other whitespace': _STORED.replace('    20.0', ' 20.0'),
-    'one unit up': _STORED.replace('0.2808', '0.2809'),
-    'one unit down': _STORED.replace('0.2808', '0.2807'),
-    'one unit in packed fields': _STORED.replace('-0.1719', '-0.1720'),
-    'one unit with exponent': _STORED.replace('1.2E-05', '1.3E-05'),
-    'Fortran exponent': _STORED.replace('1.2E-05', '1.2D-05'),
-    'sign of zero': _STORED.replace(' 0.0000', '-0.0000'),
-    }
-_BEYOND_TOLERANCE = {
-    'two units': _STORED.replace('0.2808', '0.2810'),
-    'few units in packed fields': _STORED.replace('-0.1719', '-0.1722'),
-    'few units with exponent': _STORED.replace('1.2E-05', '1.5E-05'),
-    'other name': _STORED.replace('PS.r.14.100', 'PS.r.14.101'),
-    'other integer': _STORED.replace(' 17 ', ' 18 '),
-    'number for name': _STORED.replace('stored-input', '0.1234'),
-    'token missing': _STORED.replace(' 0.0150', ''),
-    'token added': _STORED.replace('0.0150', '0.0150 0.0000'),
-    'packed field missing': _STORED.replace('-0.1719-0.1963', '-0.1719'),
-    'fewer decimals': _STORED.replace('0.2808', '0.28'),
-    'more decimals': _STORED.replace('0.0150', '0.01509'),
-    }
 
 
 @pytest.mark.release
@@ -98,20 +64,52 @@ def test_tier_tables_list_mocked_cases():
     assert set(tiers.RELEASE_CASES[_FIXTURE]) == case_ids
 
 
-@parametrize('written',
-             _WITHIN_TOLERANCE.values(),
-             ids=tuple(_WITHIN_TOLERANCE))
-def test_mismatch_within_tolerance(written):
-    """Check that numbers off by one unit in the last digit match."""
-    assert stored_eeasisss.first_mismatch(_STORED, written) is None
+class TestFirstMismatch:
+    """Tests for the tolerance with which written data is compared."""
 
+    # Excerpts of the formats of PS.r.* files and of PHASESHIFTS
+    _stored = """\
+ 17  -9.70   -2.99 PS.r.14.100   stored-input 260101-000000
+    20.0 -0.1947  0.2808  1.2E-05  0.0000
+-0.6222-0.1719-0.1963 0.0150
+"""
+    _within_tolerance = {
+        'identical': _stored,
+        'other whitespace': _stored.replace('    20.0', ' 20.0'),
+        'one unit up': _stored.replace('0.2808', '0.2809'),
+        'one unit down': _stored.replace('0.2808', '0.2807'),
+        'one unit in packed fields': _stored.replace('-0.1719', '-0.1720'),
+        'one unit with exponent': _stored.replace('1.2E-05', '1.3E-05'),
+        'Fortran exponent': _stored.replace('1.2E-05', '1.2D-05'),
+        'sign of zero': _stored.replace(' 0.0000', '-0.0000'),
+        }
+    _beyond_tolerance = {
+        'two units': _stored.replace('0.2808', '0.2810'),
+        'few units in packed fields': _stored.replace('-0.1719', '-0.1722'),
+        'few units with exponent': _stored.replace('1.2E-05', '1.5E-05'),
+        'other name': _stored.replace('PS.r.14.100', 'PS.r.14.101'),
+        'other integer': _stored.replace(' 17 ', ' 18 '),
+        'number for name': _stored.replace('stored-input', '0.1234'),
+        'token missing': _stored.replace(' 0.0150', ''),
+        'token added': _stored.replace('0.0150', '0.0150 0.0000'),
+        'packed field missing': _stored.replace('-0.1719-0.1963', '-0.1719'),
+        'fewer decimals': _stored.replace('0.2808', '0.28'),
+        'more decimals': _stored.replace('0.0150', '0.01509'),
+        }
 
-@parametrize('written',
-             _BEYOND_TOLERANCE.values(),
-             ids=tuple(_BEYOND_TOLERANCE))
-def test_mismatch_beyond_tolerance(written):
-    """Check that larger or non-numeric differences are reported."""
-    assert stored_eeasisss.first_mismatch(_STORED, written)
+    @parametrize('written',
+                 _within_tolerance.values(),
+                 ids=tuple(_within_tolerance))
+    def test_mismatch_within_tolerance(self, written):
+        """Check that numbers off by one in the last digit match."""
+        assert stored_eeasisss.first_mismatch(self._stored, written) is None
+
+    @parametrize('written',
+                 _beyond_tolerance.values(),
+                 ids=tuple(_beyond_tolerance))
+    def test_mismatch_beyond_tolerance(self, written):
+        """Check that larger or non-numeric differences are reported."""
+        assert stored_eeasisss.first_mismatch(self._stored, written)
 
 
 def _archive_contents(folder):
@@ -123,14 +121,6 @@ def _archive_contents(folder):
     archive_path = folder / stored_eeasisss.RAW_OUTPUT_ARCHIVE
     with zipfile.ZipFile(archive_path) as archive:
         return [(name, archive.read(name)) for name in archive.namelist()]
-
-
-def _write_archive(folder, contents):
-    """Replace the raw-output archive with (name, bytes) `contents`."""
-    archive_path = folder / stored_eeasisss.RAW_OUTPUT_ARCHIVE
-    with zipfile.ZipFile(archive_path, 'w') as archive:
-        for name, file_contents in contents:
-            archive.writestr(name, file_contents)
 
 
 def _assert_same_data(written, stored):
@@ -165,107 +155,136 @@ def fixture_stored_copy(tmp_path, mocker):
     return copy
 
 
-def test_regenerate_in_place(fake_eeasisss,
-                             stored_copy,
-                             stub_eeasisss_tree):
-    """Check that regeneration overwrites the stored data of a case."""
-    shutil.rmtree(stored_copy)
-    stored_eeasisss.regenerate(_CASE_ID, stub_eeasisss_tree)
-    fake_eeasisss.assert_called_once()
-    _assert_same_data(stored_copy, _STORED_DATA)
+class TestRegenerate:
+    """Tests for the regeneration of the stored data."""
 
-
-def test_regenerate_eeasisss_fails(stub_eeasisss_tree, tmp_path, mocker):
-    """Check that regeneration stops if eeasisss fails."""
-    mocker.patch.object(
-        stored_eeasisss.subprocess,
-        'run',
-        return_value=subprocess.CompletedProcess('eeasisss', 1, '', 'boom'),
-        )
-    with pytest.raises(RuntimeError, match='eeasisss failed:\nboom'):
-        stored_eeasisss.regenerate(_CASE_ID,
-                                   stub_eeasisss_tree,
-                                   tmp_path / 'store')
-
-
-@parametrize(case_ids=((), (_CASE_ID,)))
-def test_main(case_ids, mocker):
-    """Check which cases the regeneration command regenerates."""
-    get_tree = mocker.patch.object(stored_eeasisss, 'get_tensorleed_path')
-    regenerate = mocker.patch.object(stored_eeasisss, 'regenerate')
-    stored_eeasisss.main(list(case_ids))
-    expected = case_ids or stored_eeasisss.MOCKED_CASES
-    assert regenerate.call_args_list == [
-        mocker.call(case_id, get_tree.return_value)
-        for case_id in expected
-        ]
-
-
-def test_check_stored_data(fake_eeasisss, stub_eeasisss_tree, tmp_path):
-    """Check that the release check passes if the data is the same."""
-    stored_eeasisss.check_stored_data(_CASE_ID, stub_eeasisss_tree, tmp_path)
-    fake_eeasisss.assert_called_once()
-    _assert_same_data(tmp_path / _CASE_ID, _STORED_DATA)
-
-
-def _edit_input(stored):
-    """Append a line to the stored eeasisss input."""
-    stored_input = stored / stored_eeasisss.INPUT_NAME
-    with stored_input.open('a', encoding=_ENCODING) as file:
-        file.write('edited\n')
-    return f'{stored_eeasisss.INPUT_NAME} differs from the stored one'
-
-
-def _edit_phaseshifts(stored):
-    """Change a number in the stored PHASESHIFTS beyond tolerance."""
-    phaseshifts = stored / stored_eeasisss.REFERENCE
-    text = phaseshifts.read_text(encoding=_ENCODING)
-    phaseshifts.write_text(text.replace(_WRITTEN_NUMBER, _EDITED_NUMBER, 1),
-                           encoding=_ENCODING)
-    return (f"{stored_eeasisss.REFERENCE}: line 1: '{_WRITTEN_NUMBER}' "
-            f"instead of '{_EDITED_NUMBER}'")
-
-
-def _edit_raw_output(stored):
-    """Change a number in the first raw output beyond tolerance."""
-    (name, contents), *kept = _archive_contents(stored)
-    edited = contents.decode(_ENCODING).replace(_WRITTEN_NUMBER,
-                                                _EDITED_NUMBER,
-                                                1)
-    _write_archive(stored, [(name, edited.encode(_ENCODING)), *kept])
-    return f"{name}: line 1: '{_WRITTEN_NUMBER}' instead of '{_EDITED_NUMBER}'"
-
-
-def _add_raw_output(stored):
-    """Add a raw output to the stored archive, which eeasisss lacks."""
-    archive_path = stored / stored_eeasisss.RAW_OUTPUT_ARCHIVE
-    with zipfile.ZipFile(archive_path, 'a') as archive:
-        archive.writestr(_ADDED_OUTPUT, '')
-    return f'{_ADDED_OUTPUT}: not written'
-
-
-def _remove_raw_output(stored):
-    """Remove the last raw output from the stored archive."""
-    *kept, (removed, _) = _archive_contents(stored)
-    _write_archive(stored, kept)
-    return f'{removed}: not among the stored files'
-
-
-@parametrize(edit=(_edit_input,
-                   _edit_phaseshifts,
-                   _edit_raw_output,
-                   _add_raw_output,
-                   _remove_raw_output))
-def test_check_stored_data_fails(edit,
+    def test_regenerate_in_place(self,
                                  fake_eeasisss,
                                  stored_copy,
-                                 stub_eeasisss_tree,
-                                 tmp_path):
-    """Check that the release check fails if the data differs."""
-    expected = edit(stored_copy)
-    with pytest.raises(pytest.fail.Exception) as exc_info:
+                                 stub_eeasisss_tree):
+        """Check that regeneration overwrites a case's stored data."""
+        shutil.rmtree(stored_copy)
+        stored_eeasisss.regenerate(_CASE_ID, stub_eeasisss_tree)
+        fake_eeasisss.assert_called_once()
+        _assert_same_data(stored_copy, _STORED_DATA)
+
+    def test_regenerate_eeasisss_fails(self,
+                                       stub_eeasisss_tree,
+                                       tmp_path,
+                                       mocker):
+        """Check that regeneration stops if eeasisss fails."""
+        mocker.patch.object(
+            stored_eeasisss.subprocess,
+            'run',
+            return_value=subprocess.CompletedProcess('eeasisss',
+                                                     1,
+                                                     '',
+                                                     'boom'),
+            )
+        with pytest.raises(RuntimeError, match='eeasisss failed:\nboom'):
+            stored_eeasisss.regenerate(_CASE_ID,
+                                       stub_eeasisss_tree,
+                                       tmp_path / 'store')
+
+    @parametrize(case_ids=((), (_CASE_ID,)))
+    def test_main(self, case_ids, mocker):
+        """Check which cases the regeneration command regenerates."""
+        get_tree = mocker.patch.object(stored_eeasisss, 'get_tensorleed_path')
+        regenerate = mocker.patch.object(stored_eeasisss, 'regenerate')
+        stored_eeasisss.main(list(case_ids))
+        expected = case_ids or stored_eeasisss.MOCKED_CASES
+        assert regenerate.call_args_list == [
+            mocker.call(case_id, get_tree.return_value)
+            for case_id in expected
+            ]
+
+
+class TestCheckStoredData:
+    """Tests for the release check of the stored data."""
+
+    _added_output = 'PS.r.99.1'  # Not among the stored raw outputs
+    _encoding = stored_eeasisss._ENCODING  # pylint: disable=protected-access
+    _written_number = '-10.33'  # First number of PHASESHIFTS and PS.r.*
+    _edited_number = '-10.35'   # The same, beyond the tolerance
+
+    @staticmethod
+    def _write_archive(folder, contents):
+        """Write (name, bytes) `contents` as the raw-output archive."""
+        archive_path = folder / stored_eeasisss.RAW_OUTPUT_ARCHIVE
+        with zipfile.ZipFile(archive_path, 'w') as archive:
+            for name, file_contents in contents:
+                archive.writestr(name, file_contents)
+
+    def _edit_input(self, stored):
+        """Append a line to the stored eeasisss input."""
+        stored_input = stored / stored_eeasisss.INPUT_NAME
+        with stored_input.open('a', encoding=self._encoding) as file:
+            file.write('edited\n')
+        return f'{stored_eeasisss.INPUT_NAME} differs from the stored one'
+
+    def _edit_phaseshifts(self, stored):
+        """Change a stored PHASESHIFTS number beyond tolerance."""
+        phaseshifts = stored / stored_eeasisss.REFERENCE
+        text = phaseshifts.read_text(encoding=self._encoding)
+        phaseshifts.write_text(text.replace(self._written_number,
+                                            self._edited_number,
+                                            1),
+                               encoding=self._encoding)
+        return (f"{stored_eeasisss.REFERENCE}: line 1: "
+                f"'{self._written_number}' instead of '{self._edited_number}'")
+
+    def _edit_raw_output(self, stored):
+        """Change a number in the first raw output beyond tolerance."""
+        (name, contents), *kept = _archive_contents(stored)
+        edited = contents.decode(self._encoding).replace(self._written_number,
+                                                         self._edited_number,
+                                                         1)
+        self._write_archive(stored,
+                            [(name, edited.encode(self._encoding)), *kept])
+        return (f"{name}: line 1: "
+                f"'{self._written_number}' instead of '{self._edited_number}'")
+
+    def _add_raw_output(self, stored):
+        """Add to the stored archive a raw output eeasisss lacks."""
+        archive_path = stored / stored_eeasisss.RAW_OUTPUT_ARCHIVE
+        with zipfile.ZipFile(archive_path, 'a') as archive:
+            archive.writestr(self._added_output, '')
+        return f'{self._added_output}: not written'
+
+    def _remove_raw_output(self, stored):
+        """Remove the last raw output from the stored archive."""
+        *kept, (removed, _) = _archive_contents(stored)
+        self._write_archive(stored, kept)
+        return f'{removed}: not among the stored files'
+
+    def test_check_stored_data(self,
+                               fake_eeasisss,
+                               stub_eeasisss_tree,
+                               tmp_path):
+        """Check that the release check passes for the same data."""
         stored_eeasisss.check_stored_data(_CASE_ID,
                                           stub_eeasisss_tree,
                                           tmp_path)
-    fake_eeasisss.assert_called_once()
-    assert expected in str(exc_info.value)
+        fake_eeasisss.assert_called_once()
+        _assert_same_data(tmp_path / _CASE_ID, _STORED_DATA)
+
+    # The edits are the functions defined above, called with self
+    @parametrize(edit=(_edit_input,
+                       _edit_phaseshifts,
+                       _edit_raw_output,
+                       _add_raw_output,
+                       _remove_raw_output))
+    def test_check_stored_data_fails(self,
+                                     edit,
+                                     fake_eeasisss,
+                                     stored_copy,
+                                     stub_eeasisss_tree,
+                                     tmp_path):
+        """Check that the release check fails if the data differs."""
+        expected = edit(self, stored_copy)
+        with pytest.raises(pytest.fail.Exception) as exc_info:
+            stored_eeasisss.check_stored_data(_CASE_ID,
+                                              stub_eeasisss_tree,
+                                              tmp_path)
+        fake_eeasisss.assert_called_once()
+        assert expected in str(exc_info.value)
