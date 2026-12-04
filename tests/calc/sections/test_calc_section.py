@@ -137,6 +137,11 @@ _CHAIN_RANGES = {
     '01-03': (1, 2, 3),
     '0-rfac_sup': (0, 1, 2, 3, 31, 12),
     'search:rfactor_sup': (3, 31, 12),
+    # Repeated separators count as one
+    '1--3': (1, 2, 3),
+    '1----3': (1, 2, 3),
+    '1::3': (1, 2, 3),
+    'ref--search': (1, 2, 3),
     }
 
 
@@ -208,8 +213,8 @@ def test_hyphen_hint(string_, hint):
 
 _INVALID_RANGES = ('super:pos', 'fd-opt-x', 'ref:search:x', 'x:search',
                    'search:superpos:', '1:2:3', '0-1-2', '1-2:3',
-                   'a:b:c', 'ref:del:search', '1-3-5', '1--3', '+1-3',
-                   '1-', '-1', '1 - 3', 'x-y', '1-:3', '1::3',
+                   'a:b:c', 'ref:del:search', '1-3-5', '+1-3',
+                   '1-', '-1', '1 - 3', 'x-y', '1-:3', '-1-3', '1-3-',
                    '\uff10-\uff13', '\u0660:\u0663', '1_1-3', '0-0_3',
                    # Hyphen inside a name, but the underscored
                    # string is no valid range either: no hint
