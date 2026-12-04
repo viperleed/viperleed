@@ -198,6 +198,7 @@ _HYPHEN_HINTS = {
     'fd-opt': "Use 'fd_opt': names contain no hyphen",
     'fd-optimization': "Use 'fd_optimization': names contain no hyphen",
     'ref-calc:search': "Use 'ref_calc:search': names contain no hyphen",
+    'ref-calc:r-fac': "Use 'ref_calc:r_fac': names contain no hyphen",
     'r-fac': "Use 'r_fac': names contain no hyphen",
     'rfac-super': "Use 'rfac_super': names contain no hyphen",
     'rfactor-refcalc': "Use 'rfactor_refcalc': names contain no hyphen",
@@ -218,7 +219,9 @@ _INVALID_RANGES = ('super:pos', 'fd-opt-x', 'ref:search:x', 'x:search',
                    '\uff10-\uff13', '\u0660:\u0663', '1_1-3', '0-0_3',
                    # Hyphen inside a name, but the underscored
                    # string is no valid range either: no hint
-                   'search:fd-opt', 'search:r-fac', 'ref-calc:fd-opt')
+                   'search:fd-opt', 'search:r-fac', 'ref-calc:fd-opt',
+                   # Underscoring all hyphens leaves no range
+                   'ref-calc-r-fac')
 
 
 @parametrize(string_=_INVALID_RANGES)
