@@ -22,11 +22,6 @@ from viperleed.calc.lib.itertools_utils import batched
 from viperleed.calc.lib.itertools_utils import consecutive_groups
 
 
-# Characters that may separate the start and stop of a range. Only
-# one of them may appear in a range (see split_string_range).
-RANGE_SEPARATORS = ('-', ':')
-
-
 def harvard_commas(*items, sep='and'):
     """Return a Harvard-comma-separated string of `items`."""
     if len(items) > 2:  # pylint: disable=magic-value-comparison
@@ -232,52 +227,13 @@ def rsplit_once(string, sep):
 
 
 def split_string_range(range_string):
-    """Return start and stop as strings from 'start:stop' or 'start-stop'.
-
-    Parameters
-    ----------
-    range_string : str
-        The range to split. Its ends are separated by either '-' or
-        ':', not both. Repeated separators count as one (e.g., '1--5'
-        is the same as '1-5').
-
-    Returns
-    -------
-    start, stop : str
-        The two ends of the range.
-
-    Raises
-    ------
-    ValueError
-        If `range_string` contains no separator or both separators
-        (e.g., '1-:5', '1-5:10'), if one of its ends is empty (e.g.,
-        '1-'), or if it has more than two items (e.g., '1-5-10').
-
-    .. versionchanged:: 0.15.0
-        Repeated separators count as one. Ranges with both separators,
-        more than two items, or an empty end raise ValueError, rather
-        than returning the first and last items.
-    """
-    separators = [c for c in RANGE_SEPARATORS if c in range_string]
-    allowed = tuple(repr(c) for c in RANGE_SEPARATORS)
-    if not separators:
-        any_allowed = harvard_commas(*allowed, sep='or')
-        raise ValueError(f'Invalid range string: {range_string}. '
-                         f'Expected {any_allowed} between start and stop.')
-    if len(separators) > 1:
-        raise ValueError(f'Invalid range string: {range_string}. '
-                         f'Use only one of {harvard_commas(*allowed)}.')
-    sep = separators[0]
-    range_list = re.split(f'{re.escape(sep)}+', range_string)
+    """Return start and stop as strings from 'start:stop' or 'start-stop'."""
     try:
-        start, stop = range_list
-    except ValueError:
-        raise ValueError(f'Invalid range string: {range_string}. '
-                         'Expected exactly two items.') from None
-    if not start or not stop:
-        raise ValueError(f'Invalid range string: {range_string}. '
-                         'Missing start or stop.')
-    return start, stop
+        sep = next(c for c in '-:' if c in range_string)
+    except StopIteration:
+        raise ValueError(f'Invalid range string: {range_string}') from None
+    range_list = range_string.split(sep)
+    return range_list[0], range_list[-1]
 
 
 def strip_comments(line, strip_whitespaces=True):

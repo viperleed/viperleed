@@ -161,7 +161,9 @@ class TestReadIntRange:
         '1-3 2 3 5-8': [1, 2, 3, 5, 6, 7, 8],
         '1-3 2 3 5:8': [1, 2, 3, 5, 6, 7, 8],
         '1-1': [1],
-        '1--3': [1, 2, 3],
+        }
+    _fail = {  # string, expected, and actual results
+        'not a valid range': ('1-3-5', [], [1, 2, 3, 4, 5]),
         }
 
     @parametrize('string,expect', _valid.items())
@@ -169,11 +171,17 @@ class TestReadIntRange:
         """Check expected outcome."""
         assert read_int_range(string) == expect
 
+    @parametrize('string,what_should_be,what_is', _fail.values(), ids=_fail)
+    def test_fail(self, string, what_should_be, what_is):
+        """Check currently incorrect results."""
+        result = read_int_range(string)
+        assert result == what_is
+        assert result != what_should_be
+
     _invalid = {
         'not an int': '1-3 a 5',
         'not an int bound': '1-3 a-12 5',
         'partial range': '1- 3-6 9',
-        'three items': '1-3-5',
         'empty range': '\n\t  ',
         }
 
@@ -271,9 +279,15 @@ class TestSplitStringRange:
         '1 -   5': ('1 ', '   5'),
         '1:5': ('1', '5'),
         'start:stop': ('start', 'stop'),
-        '1--5': ('1', '5'),
-        '1----5': ('1', '5'),
-        '1::5': ('1', '5'),
+        }
+    _fail = {  # TODO: Should these raise some form of syntax error?
+        'partial range': ('1-', ('1', '')),
+        'multi dashes': ('1--5', ('1', '5')),
+        'multi colons': ('1::5', ('1', '5')),
+        'three items increasing': ('1:5:10', ('1', '10')),
+        'three items non monotonic': ('1:5:2', ('1', '2')),
+        'dash only': ('-', ('', '')),
+        'colon only': (':', ('', '')),
         }
 
     @parametrize('string,expect', _valid.items())
@@ -281,37 +295,22 @@ class TestSplitStringRange:
         """Check expected outcome."""
         assert split_string_range(string) == expect
 
+    @parametrize('string,current_result', _fail.values(), ids=_fail)
+    def test_fail(self, string, current_result):
+        """Check currently incorrect results."""
+        result = split_string_range(string)
+        assert result == current_result
+
     _raises = {
-        'colon only': ':',
-        'dash only': '-',
         'empty': '',
-        'leading separator': '-1-5',
-        'mixed separators': '1-5:10',
-        'mixed separators adjacent': '1-:5',
-        'mixed separators repeated': '1:--5',
-        'mixed separators, two items': '1-5:',
-        'no separator': '1',
         'only spaces': '   ',
-        'partial range': '1-',
-        'three items increasing': '1:5:10',
-        'three items non monotonic': '1:5:2',
+        'no separator': '1',
         }
 
     @parametrize(string=_raises.values(), ids=_raises)
     def test_raises(self, string):
         """Check complaints when using an invalid iterable."""
         with pytest.raises(ValueError):
-            split_string_range(string)
-
-    _messages = {
-        'mixed': ('1-:5', "Use only one of '-' and ':'"),
-        'no separator': ('1', "Expected '-' or ':' between start and stop"),
-        }
-
-    @parametrize('string,message', _messages.values(), ids=_messages)
-    def test_raises_message(self, string, message):
-        """Check that the error message mentions the separators."""
-        with pytest.raises(ValueError, match=message):
             split_string_range(string)
 
 

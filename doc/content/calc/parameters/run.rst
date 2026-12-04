@@ -22,10 +22,9 @@ consist only of letters, digits and underscores. Spaces cannot be used
 inside a name, as they separate items in RUN. Names never contain hyphens:
 use ``ref_calc`` and ``fd_opt``, not ``ref-calc`` and ``fd-opt``.
 
-A range is written as ``start-stop`` or ``start:stop`` (see
-:ref:`conventions_ranges`), where each end is a number or a name (e.g.,
-``1-3``, ``ref-search``, ``1:search`` are all the same). Ranges contain
-only the sections of the main chain,
+A range is written as ``start-stop`` or ``start:stop``, where each end is
+a number or a name (e.g., ``1-3``, ``ref-search``, ``1:search`` are all
+the same). Ranges contain only the sections of the main chain,
 initialization, reference calculation, delta amplitudes, search and
 superpos (i.e., 0, 1, 2, 3 and 31), in this order: both ends must be on
 this chain, and the range contains the sections from ``start`` to
@@ -41,8 +40,8 @@ The other sections (domain calculation, error calculation and
 full-dynamic optimization, i.e., 4, 5 and 6) are listed separated by
 spaces (e.g., ``1-3 5``, not ``1-5``). Ranges with any other end (e.g.,
 ``1-5``, ``ref-opt``), ranges ending with 11 after a start past the
-reference calculation (e.g., ``2-11``), and reversed ranges (e.g.,
-``3-1``) are not valid.
+reference calculation (e.g., ``2-11``), reversed ranges (e.g., ``3-1``)
+and ranges with more than two ends (e.g., ``0-1-2``) are not valid.
 
 +-----+------------------------------------------------------------------------------------------+----------------------------------------------------+
 | RUN | Action                                                                                   | Aliases (examples)                                 |
@@ -95,8 +94,6 @@ reference calculation (e.g., ``2-11``), and reversed ranges (e.g.,
    its ends that is a section: ranges that reach any other section
    (e.g., ``1-5``, which was ``1 2 3 4 5``) now raise an error. List
    those sections separated by spaces instead (e.g., ``1-3 4 5``).
-   Ranges with more than two ends now raise an error (see
-   :ref:`conventions_ranges`).
 
 Syntax
 ------

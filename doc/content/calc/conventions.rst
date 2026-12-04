@@ -12,4 +12,3 @@ Conventions
     conventions/beam_indices
     conventions/comments
     conventions/element_names
-    conventions/ranges
