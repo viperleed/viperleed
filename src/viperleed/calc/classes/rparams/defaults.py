@@ -41,6 +41,7 @@ DEFAULTS = {
     # SEARCH_CONVERGENCE
     'GAUSSIAN_WIDTH' : 0.1,
     'GAUSSIAN_WIDTH_SCALING' : 0.5,
+    'LMAX_MIN' : 6,  # smallest LMAX if none is given by the user
     'LOG_LEVEL' : {
         NO_VALUE: logging.INFO,
         'debug': logging.DEBUG,
