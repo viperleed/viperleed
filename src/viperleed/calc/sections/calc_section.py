@@ -78,10 +78,7 @@ class CalcSection(Enum):
         value = value.lower()
         # See if value is a section number
         if _DIGITS.fullmatch(value):
-            try:
-                return cls(int(value))
-            except ValueError:
-                pass
+            return cls(int(value))
 
         # Try with the capitalized version of the string
         try:
