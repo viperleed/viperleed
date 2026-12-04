@@ -264,7 +264,12 @@ def run_delta(runtask):
                                    stderr=log,
                                    stdin=din_file,
                                    env=parallelization.blas_thread_env(),
-                                   check=False)
+                                   check=True)
+                except subprocess.CalledProcessError as exc:
+                    error = (f'{runtask.deltaname} failed with exit code '
+                             f'{exc.returncode}. See {workfolder / log_file}.')
+                    logger.error(error)
+                    return f'Error encountered by {runtask}: {error}'
                 except Exception:
                     logger.error('Error while executing delta-amplitudes '
                                  f'calculation for {runtask.name}. Also '
