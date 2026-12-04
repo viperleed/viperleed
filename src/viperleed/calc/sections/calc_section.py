@@ -228,7 +228,7 @@ class CalcSection(Enum):
 
     @classmethod
     def _range_ends(cls, string_):
-        """Return the values of the sections at the ends of `string_`."""
+        """Return the section values at the ends of range `string_`."""
         try:
             start, stop = split_string_range(string_)
         except ValueError:

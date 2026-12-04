@@ -25,59 +25,67 @@ use ``ref_calc`` and ``fd_opt``, not ``ref-calc`` and ``fd-opt``.
 A range is written as ``start-stop`` or ``start:stop`` (see
 :ref:`conventions_ranges`), where each end is a number or a name (e.g.,
 ``1-3``, ``ref-search``, ``1:search`` are all the same). Ranges contain
-only the sections of the main chain,
-initialization, reference calculation, delta amplitudes, search and
-superpos (i.e., 0, 1, 2, 3 and 31), in this order: both ends must be on
-this chain, and the range contains the sections from ``start`` to
-``stop`` (e.g., ``0-3`` is ``0 1 2 3``, ``search-superpos`` is
-``3 31``). A range may also end with an |R-factor| calculation:
-``11`` if it starts at 0 or 1, as the |R-factor| of the reference
-calculation (e.g., ``0-11`` is ``0 1 11``, ``ref-rfac`` is ``1 11``),
-and ``12`` from any start, as the |R-factor| of the superpos
-calculation, which the range then includes (e.g., ``3-12`` is
-``3 31 12``, ``0-12`` is ``0 1 2 3 31 12``). A range never adds 11 or
-12 by itself (``0-2`` is ``0 1 2``), and 11 and 12 never start a range.
-The other sections (domain calculation, error calculation and
-full-dynamic optimization, i.e., 4, 5 and 6) are listed separated by
+only the sections of the main chain, initialization, reference
+calculation, delta amplitudes, search and superpos (i.e., 0, 1, 2, 3 and
+31), in this order: both ends must be on this chain, and the range
+contains the sections from ``start`` to ``stop`` (e.g., ``0-3`` is
+``0 1 2 3``, ``search-superpos`` is ``3 31``). A range may also end with
+an |R-factor| calculation: ``11`` if it starts at 0 or 1, as the
+|R-factor| of the reference calculation (e.g., ``0-11`` is ``0 1 11``,
+``ref-rfac`` is ``1 11``), and ``12`` from any start, as the |R-factor|
+of the superpos calculation, which the range then includes (e.g.,
+``3-12`` is ``3 31 12``, ``0-12`` is ``0 1 2 3 31 12``). A range never
+adds 11 or 12 by itself (``0-2`` is ``0 1 2``), and 11 and 12 never
+start a range. The other sections (domain calculation, error calculation
+and full-dynamic optimization, i.e., 4, 5 and 6) are listed separated by
 spaces (e.g., ``1-3 5``, not ``1-5``). Ranges with any other end (e.g.,
 ``1-5``, ``ref-opt``), ranges ending with 11 after a start past the
 reference calculation (e.g., ``2-11``), and reversed ranges (e.g.,
 ``3-1``) are not valid.
 
-+-----+------------------------------------------------------------------------------------------+----------------------------------------------------+
-| RUN | Action                                                                                   | Aliases (examples)                                 |
-+=====+==========================================================================================+====================================================+
-| 0   | Initialization                                                                           | ``init``, ``ini``, ``initialize``,                 |
-|     |                                                                                          | ``initialization``                                 |
-+-----+------------------------------------------------------------------------------------------+----------------------------------------------------+
-| 1   | Reference calculation                                                                    | ``ref``, ``fd``, ``refcalc``,                      |
-|     |                                                                                          | ``reference_calculation``, ``full_dynamic``,       |
-|     |                                                                                          | ``fd_calc``                                        |
-+-----+------------------------------------------------------------------------------------------+----------------------------------------------------+
-| 11  | |R-Factor| calculation (automatically inserted after reference calculation,              | ``rfac``, ``rfactor``, ``r_factor``                |
-|     | if experimental beam file is found)                                                      |                                                    |
-+-----+------------------------------------------------------------------------------------------+----------------------------------------------------+
-| 12  | |R-Factor| calculation based on :ref:`Superpos<super_pos>` results                       | ``rfacsuper``, ``rfac_super``,                     |
-|     | (automatically inserted after superpos calculation,                                      | ``rfactor_superpos``, ``rfac_sup``                 |
-|     | if experimental beam file is found)                                                      |                                                    |
-+-----+------------------------------------------------------------------------------------------+----------------------------------------------------+
-| 2   | DeltaAmplitudes                                                                          | ``del``, ``delta``, ``deltas``,                    |
-|     |                                                                                          | ``delta_calculation``, ``deltaamplitudes``         |
-+-----+------------------------------------------------------------------------------------------+----------------------------------------------------+
-| 3   | Search                                                                                   | ``search``, ``structure_search``,                  |
-|     |                                                                                          | ``struct_search``                                  |
-+-----+------------------------------------------------------------------------------------------+----------------------------------------------------+
-| 31  | :ref:`Superpos<super_pos>`  calculation (automatically inserted after search)            | ``sup``, ``super``, ``superpos``                   |
-+-----+------------------------------------------------------------------------------------------+----------------------------------------------------+
-| 4   | :ref:`Domain calculation<domain_calculation>`                                            | ``dom``, ``domain``, ``domains``,                  |
-|     |                                                                                          | ``domain_calculation``                             |
-+-----+------------------------------------------------------------------------------------------+----------------------------------------------------+
-| 5   | :ref:`Error calculation<error_calculation>`                                              | ``err``, ``error``, ``errors``,                    |
-|     |                                                                                          | ``error_calculation``                              |
-+-----+------------------------------------------------------------------------------------------+----------------------------------------------------+
-| 6   | :ref:`Full-dynamic optimization<Fdoptimization>`                                         | ``opt``, ``optimize``, ``fdopt``, ``fd_opt``,      |
-|     |                                                                                          | ``full_dynamic_optimization``                      |
-+-----+------------------------------------------------------------------------------------------+----------------------------------------------------+
++-----+----------------------------------+-----------------------------------+
+| RUN | Action                           | Aliases (examples)                |
++=====+==================================+===================================+
+| 0   | Initialization                   | ``init``, ``ini``,                |
+|     |                                  | ``initialize``,                   |
+|     |                                  | ``initialization``                |
++-----+----------------------------------+-----------------------------------+
+| 1   | Reference calculation            | ``ref``, ``fd``, ``refcalc``,     |
+|     |                                  | ``reference_calculation``,        |
+|     |                                  | ``full_dynamic``, ``fd_calc``     |
++-----+----------------------------------+-----------------------------------+
+| 11  | |R-Factor| calculation           | ``rfac``, ``rfactor``,            |
+|     | (automatically inserted after    | ``r_factor``                      |
+|     | reference calculation, if        |                                   |
+|     | experimental beam file is found) |                                   |
++-----+----------------------------------+-----------------------------------+
+| 12  | |R-Factor| calculation based on  | ``rfacsuper``, ``rfac_super``,    |
+|     | :ref:`Superpos <super_pos>`      | ``rfactor_superpos``,             |
+|     | results (automatically inserted  | ``rfac_sup``                      |
+|     | after superpos calculation, if   |                                   |
+|     | experimental beam file is found) |                                   |
++-----+----------------------------------+-----------------------------------+
+| 2   | DeltaAmplitudes                  | ``del``, ``delta``, ``deltas``,   |
+|     |                                  | ``delta_calculation``,            |
+|     |                                  | ``deltaamplitudes``               |
++-----+----------------------------------+-----------------------------------+
+| 3   | Search                           | ``search``, ``structure_search``, |
+|     |                                  | ``struct_search``                 |
++-----+----------------------------------+-----------------------------------+
+| 31  | :ref:`Superpos <super_pos>`      | ``sup``, ``super``, ``superpos``  |
+|     | calculation (automatically       |                                   |
+|     | inserted after search)           |                                   |
++-----+----------------------------------+-----------------------------------+
+| 4   | :ref:`Domain calculation         | ``dom``, ``domain``, ``domains``, |
+|     | <domain_calculation>`            | ``domain_calculation``            |
++-----+----------------------------------+-----------------------------------+
+| 5   | :ref:`Error calculation          | ``err``, ``error``, ``errors``,   |
+|     | <error_calculation>`             | ``error_calculation``             |
++-----+----------------------------------+-----------------------------------+
+| 6   | :ref:`Full-dynamic optimization  | ``opt``, ``optimize``, ``fdopt``, |
+|     | <Fdoptimization>`                | ``fd_opt``,                       |
+|     |                                  | ``full_dynamic_optimization``     |
++-----+----------------------------------+-----------------------------------+
 
 .. versionchanged:: 0.15.0
    More aliases are accepted (e.g., ``fd_opt`` or ``structure_search``).

@@ -24,10 +24,9 @@ Edit>Data>Structure parameters, **not** the :term:`VESTA` number per type,
 i.e., not the number in 'Fe2', 'O16' etc.). The top(*N*) function selects
 the *N* topmost atoms of the given POSCAR element. ``4-10`` or ``4:10`` will
 select atoms 4 to 10, including 4 and 10 (see :ref:`conventions_ranges`).
-In the example, atoms 1 and 2 will
-get site type 'tet', atoms 4 through 10 and atom 12 will get site type 'oct',
-and the two topmost Fe atoms will get site type 'surf'. The two topmost O
-atoms will get site type 'surf'.
+In the example, atoms 1 and 2 will get site type 'tet', atoms 4 through 10 and
+atom 12 will get site type 'oct', and the two topmost Fe atoms will get site
+type 'surf'. The two topmost O atoms will get site type 'surf'.
 For atoms identified by number, the element label must match the element label
 specified in the POSCAR. Otherwise an error will be raised asking the user to
 check the input.
