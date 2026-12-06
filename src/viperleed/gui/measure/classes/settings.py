@@ -23,6 +23,7 @@ from configparser import DuplicateSectionError
 from configparser import MissingSectionHeaderError
 from configparser import NoOptionError
 from configparser import NoSectionError
+from configparser import ParsingError
 from configparser import SectionProxy
 from collections import defaultdict
 from collections.abc import Sequence
@@ -521,8 +522,8 @@ class ViPErLEEDSettings(AliasConfigParser):
                 if fname not in read_ok:
                     missing.append(fname)
             raise MissingSettingsFileError(
-                'Could not read the following settings file(s):'
-                ', '.join(missing)
+                'Could not read the following settings file(s): '
+                + ', '.join(missing)
                 )
         return read_ok
 
@@ -586,6 +587,37 @@ class ViPErLEEDSettings(AliasConfigParser):
             self.base_dir = self._last_file.parent
 
         super().write(fp, space_around_delimiters)
+
+    @staticmethod
+    def _add_parsing_error(err, fpname, lineno, line):
+        """Return a ParsingError for `fpname` that includes `line`.
+
+        This replaces RawConfigParser._handle_error, which _read used
+        to call, but which no longer exists from Python 3.13 on.
+
+        Parameters
+        ----------
+        err : ParsingError or None
+            The error collected so far while reading `fpname`, if any.
+        fpname : str or PathLike
+            The name of the file being read.
+        lineno : int
+            The number of the offending line.
+        line : str
+            The offending line.
+
+        Returns
+        -------
+        err : ParsingError
+            `err`, or a new ParsingError if `err` is None, with
+            `line` appended to its list of errors.
+        """
+        if err is None:
+            err = ParsingError(fpname)
+        # Before Python 3.13, ParsingError.append expects the repr of
+        # the offending line. From 3.13 on, it calls repr by itself.
+        err.append(lineno, line if sys.version_info >= (3, 13) else repr(line))
+        return err
 
     # pylint: disable=too-complex,too-many-locals
     # pylint: disable=too-many-branches,too-many-statements
@@ -654,7 +686,7 @@ class ViPErLEEDSettings(AliasConfigParser):
             if _match:
                 optname, optval = _match.group('option', 'value')
                 if not optname:
-                    err = self._handle_error(err, fpname, lineno, line)
+                    err = self._add_parsing_error(err, fpname, lineno, line)
                 optname = self.optionxform(optname.rstrip())
                 if (sectname, optname) in elements_added:
                     raise DuplicateOptionError(sectname, optname,
@@ -674,7 +706,7 @@ class ViPErLEEDSettings(AliasConfigParser):
             # exception but keep going. the exception will be
             # raised at the end of the file and will contain a
             # list of all bogus lines
-            err = self._handle_error(err, fpname, lineno, line)
+            err = self._add_parsing_error(err, fpname, lineno, line)
 
         self._join_multiline_values()
         # if any parsing errors occurred, raise an exception

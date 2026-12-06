@@ -306,7 +306,8 @@ class QObjectWithSettingsABC(QObjectWithError, metaclass=QMetaABC):
         directory : str or Path
             The location in which to look for configuration files.
             Settings files are searched in directory and all its
-            subfolders. If directory is the directory containing the
+            subfolders. Files that cannot be read as ViPErLEED settings
+            are skipped. If directory is the directory containing the
             default settings, is_matching_default_settings is used to
             determine whether a configuration file is appropriate. If it
             is a different folder, is_matching_user_settings is used
@@ -343,11 +344,19 @@ class QObjectWithSettingsABC(QObjectWithError, metaclass=QMetaABC):
         is_matching = (cls.is_matching_default_settings if default
                        else cls.is_matching_user_settings)
         for settings_file in settings_files:
+            # directory may contain .ini files that are not ViPErLEED
+            # settings at all (e.g., from other programs). Skip those.
             try:
                 config = ViPErLEEDSettings.from_settings(settings_file)
-            except configparser.MissingSectionHeaderError:
+            except (configparser.Error,   # Unreadable as ViPErLEED settings
+                    UnicodeDecodeError,   # Not in the expected encoding
+                    NoSettingsError):     # Not a readable file at all
                 continue
-            if not cls.is_settings_for_this_class(config):
+            try:
+                is_for_this_class = cls.is_settings_for_this_class(config)
+            except configparser.Error:  # e.g., a stray '%' in a value
+                continue
+            if not is_for_this_class:
                 continue
             score = is_matching(obj_info, config, match_exactly)
             if score:
