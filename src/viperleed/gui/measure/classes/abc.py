@@ -358,7 +358,10 @@ class QObjectWithSettingsABC(QObjectWithError, metaclass=QMetaABC):
                 continue
             if not is_for_this_class:
                 continue
-            score = is_matching(obj_info, config, match_exactly)
+            try:
+                score = is_matching(obj_info, config, match_exactly)
+            except (configparser.Error, ValueError):
+                continue
             if score:
                 files_and_scores.append((settings_file, score))
 
