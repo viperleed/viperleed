@@ -652,6 +652,13 @@ class ViPErLEEDSettings(AliasConfigParser):
                     cur_indent_level > indent_level):
                 # pylint: disable=unsubscriptable-object
                 # bug? cursect is subscriptable if we enter this
+                if cursect[optname] is None:
+                    # A key without value cannot be continued. Python
+                    # 3.13+ raises MultilineContinuationError, which
+                    # does not exist before. Collect it as a non-fatal
+                    # parsing error (see below) on all versions instead.
+                    err = self._add_parsing_error(err, fpname, lineno, line)
+                    continue
                 cursect[optname].append(value)
                 continue
 
