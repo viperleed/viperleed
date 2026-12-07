@@ -535,8 +535,11 @@ def case_double_bulk(bulk):
     param.BULK_REPEAT *= 2
     info.bulk.repeat = tuple(param.BULK_REPEAT)
 
-    # Propagate sublayer periods information
-    info.bulk.periods += [2*p for p in info.bulk.periods]
+    # Propagate sublayer periods information: the periods of the
+    # original slab, plus the whole original slab as a period
+    base_slab = copy.deepcopy(slab)
+    base_slab.create_sublayers(param.SYMMETRY_EPS.z)
+    info.bulk.periods += [base_slab.n_sublayers]
 
     # Propagate symmetry information by using duplicate atoms
     sym_info = info.symmetry
