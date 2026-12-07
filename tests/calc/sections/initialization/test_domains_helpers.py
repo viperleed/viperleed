@@ -14,6 +14,7 @@ import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
 
+from viperleed.calc.classes.rparams.defaults import NO_VALUE
 from viperleed.calc.classes.rparams.special.beam_incidence import (
     BeamIncidence,
     )
@@ -25,10 +26,10 @@ from viperleed.calc.sections.initialization import _inherit_from_main
 from viperleed.calc.sections.initialization import _make_domain_workdir
 from viperleed.calc.sections.initialization import _set_lmax_from_domains
 
-_MAIN_LMAX = {  # id: (main LMAX, expected (min, max))
-    'not given': (LMax(), (12, 12)),
-    'single value': (LMax(9), (9, 9)),
-    'range': (LMax(7, 10), (7, 10)),
+_MAIN_LMAX = {  # id: (main LMAX, expected LMAX)
+    'not given': (LMax(), LMax(NO_VALUE, 12)),  # Only the max is set
+    'single value': (LMax(9), LMax(9)),
+    'range': (LMax(7, 10), LMax(7, 10)),
     }
 _MODULE = 'viperleed.calc.sections.initialization'
 
@@ -352,10 +353,9 @@ class TestMakeDomainWork:
         assert work.name == f'Domain_{name}'
 
 
-@parametrize(case=_MAIN_LMAX.values(), ids=_MAIN_LMAX)
-def test_set_lmax_from_domains(case, mocker):
+@parametrize('main_lmax,expect', _MAIN_LMAX.values(), ids=_MAIN_LMAX)
+def test_set_lmax_from_domains(main_lmax, expect, mocker):
     """Check that only a missing main LMAX comes from the domains."""
-    main_lmax, expect = case
     main_lmax = deepcopy(main_lmax)  # Not to modify _MAIN_LMAX
     domains = [
         mocker.MagicMock(rpars=mocker.MagicMock(LMAX=LMax(6, lmax)))
@@ -363,4 +363,4 @@ def test_set_lmax_from_domains(case, mocker):
         ]
     rpars = mocker.MagicMock(LMAX=main_lmax, domainParams=domains)
     _set_lmax_from_domains(rpars)
-    assert (rpars.LMAX.min, rpars.LMAX.max) == expect
+    assert expect == rpars.LMAX
