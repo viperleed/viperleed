@@ -56,8 +56,6 @@ _RANGE_CHAIN = (0, 1, 2, 3, 31)
 # main chain that such a range may start from. The last start is the
 # chain section that the R-factor end follows.
 _RFACTOR_RANGE_STARTS = {11: (0, 1), 12: _RANGE_CHAIN}
-_RFACTOR_AFTER = {rfactor: starts[-1]
-                  for rfactor, starts in _RFACTOR_RANGE_STARTS.items()}
 
 
 class CalcSection(Enum):
@@ -158,7 +156,7 @@ class CalcSection(Enum):
 
         # May be a range
         first, last = cls._range_ends(string_)
-        chain_last = _RFACTOR_AFTER.get(last, last)
+        *_, chain_last = _RFACTOR_RANGE_STARTS.get(last, (last,))
         if (first not in _RANGE_CHAIN
                 or chain_last not in _RANGE_CHAIN
                 or (last in _RFACTOR_RANGE_STARTS
