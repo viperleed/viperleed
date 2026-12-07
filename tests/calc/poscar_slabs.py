@@ -512,7 +512,6 @@ class CaseBulkSlabs:
              55: {55, 73}, 57: {57, 85}, 61: {61, 69}},
             'pmm'
             )
-        info.bulk.plane_group = 'pmm'
         info.bulk.screw_orders = {4}  # {2, 4} would make more sense!
         info.bulk.n_glide_planes = 2
         info.bulk.periods = [3]
@@ -531,7 +530,6 @@ class CaseBulkSlabs:
         # her we make a "fresh" slab, using a SUPERLATTICE that
         # undoes the rotation. Hence, the group is p3m1.
         info.symmetry.hermann = 'p3m1'
-        info.bulk.plane_group = 'p3m1'
         info.bulk.screw_orders = {2}
         info.bulk.n_glide_planes = 3
         info.bulk.periods = [1]

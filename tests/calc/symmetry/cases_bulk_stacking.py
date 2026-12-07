@@ -2,9 +2,9 @@
 
 Defines pytest cases of hand-made bulk slabs made of stacked
 hexagonal layers. Each case returns a bulk slab, the Rparams to
-use for it, and a TestInfo with the expected bulk plane group
-(as found by a symmetry search with bulk=True), screw axes, and
-number of glide planes.
+use for it, and a TestInfo with the expected in-cell plane group
+(as found by a symmetry search with bulk=False), bulk plane group
+(bulk=True), screw axes, and number of glide planes.
 """
 
 __authors__ = (
@@ -98,12 +98,36 @@ class StackedBulk:
         return slab, rpars
 
 
-def _with_info(slab_and_rpars, plane_group, screws, n_glides):
-    """Return slab, rpars, and a TestInfo with the bulk group."""
+def _with_info(slab_and_rpars, in_cell_group, bulk_group, screws, n_glides):
+    """Return slab, rpars, and a TestInfo with the bulk group.
+
+    Parameters
+    ----------
+    slab_and_rpars : tuple
+        The BulkSlab and Rparams, as returned by StackedBulk.build.
+    in_cell_group : str
+        Plane group of the layers in one bulk cell, i.e., of a
+        symmetry search without bulk=True.
+    bulk_group : str
+        Plane group of the 3D bulk, i.e., of a symmetry search
+        with bulk=True. Stored as BulkInfo.plane_group only if
+        it differs from in_cell_group.
+    screws : Sequence
+        Rotation orders of the bulk screw axes.
+    n_glides : int
+        Number of bulk glide planes.
+
+    Returns
+    -------
+    slab : BulkSlab
+    rpars : Rparams
+    info : TestInfo
+    """
     info = TestInfo()
-    info.bulk.set(plane_group=plane_group,
-                  screw_orders=set(screws),
-                  n_glide_planes=n_glides)
+    info.symmetry.hermann = in_cell_group
+    info.bulk.set(screw_orders=set(screws), n_glide_planes=n_glides)
+    if bulk_group != in_cell_group:
+        info.bulk.plane_group = bulk_group
     return (*slab_and_rpars, info)
 
 
@@ -119,14 +143,14 @@ class CaseStackedBulks:
         """One atom per layer, ABC (fcc(111)): doubled before search."""
         stack = StackedBulk(_ABC_SHIFT)
         stack.add_layer(('Ni', _A_SITE))
-        return _with_info(stack.build(), 'p3m1', (), 0)
+        return _with_info(stack.build(), 'p6m', 'p3m1', (), 0)
 
     def case_hcp0001(self):
         """AB (hcp(0001)), vertical c: two layers per cell."""
         stack = StackedBulk()
         stack.add_layer(('Ni', _A_SITE))
         stack.add_layer(('Ni', _B_SITE))
-        return _with_info(stack.build(), 'p3m1', (2,), 3)
+        return _with_info(stack.build(), 'p3m1', 'p3m1', (2,), 3)
 
     def case_ni3al111(self):
         """One 2x2 Ni3Al layer per cell, ABC (as Al2O3/NiAl(111))."""
@@ -134,14 +158,14 @@ class CaseStackedBulks:
         # of the next layer to another site of the 2x2 cell
         stack = StackedBulk(_ABC_SHIFT + (1, 0), n_cell=2)
         stack.add_layer(*_NI3AL_LAYER)
-        return _with_info(stack.build(), 'p3m1', (), 0)
+        return _with_info(stack.build(), 'p6m', 'p3m1', (), 0)
 
     def case_two_layers_abc(self):
         """Two layers on the same site per cell, ABC."""
         stack = StackedBulk(_ABC_SHIFT)
         stack.add_layer(('Ni', _A_SITE))
         stack.add_layer(('Al', _A_SITE))
-        return _with_info(stack.build(), 'p3m1', (), 0)
+        return _with_info(stack.build(), 'p6m', 'p3m1', (), 0)
 
     def case_three_layers_abc(self):
         """Three layers on the same site per cell, ABC."""
@@ -149,4 +173,4 @@ class CaseStackedBulks:
         stack.add_layer(('Ni', _A_SITE))
         stack.add_layer(('Al', _A_SITE))
         stack.add_layer(('Ni', _A_SITE))
-        return _with_info(stack.build(), 'p3m1', (), 0)
+        return _with_info(stack.build(), 'p6m', 'p3m1', (), 0)

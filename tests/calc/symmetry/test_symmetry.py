@@ -634,7 +634,7 @@ class TestBulkGroup:
         """Check the bulk group of hand-made and POSCAR-based bulks."""
         slab, rpars, info = args
         group, screws, glides = self.find_bulk_group(slab, rpars)
-        assert group == info.bulk.plane_group
+        assert group == (info.bulk.plane_group or info.symmetry.hermann)
         assert set(screws) == info.bulk.screw_orders
         assert glides == info.bulk.n_glide_planes
 
