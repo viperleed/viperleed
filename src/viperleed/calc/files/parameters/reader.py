@@ -13,7 +13,7 @@ a PARAMETERS file.
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-10-16'
 __license__ = 'GPLv3+'
 
@@ -68,8 +68,6 @@ class ParametersReader(InputFileReader):
 
     def _read_one_line(self, line):
         """Return a parameter and other custom information from one line."""
-        line = strip_comments(line)
-
         # We treat STOP differently, as its presence, even without
         # an equal sign, is interpreted as 'please, stop right now'
         if self._stop_requested(line):
@@ -157,7 +155,7 @@ class RawLineParametersReader(ParametersReader):
             The whole raw line, exactly as read from file.
         """
         try:
-            param, assignment = super()._read_one_line(line)
+            param, assignment = super()._read_one_line(strip_comments(line))
         except ShouldSkipLineError:
             param, assignment = '', None
         return param, assignment, line

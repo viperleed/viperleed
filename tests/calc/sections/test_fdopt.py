@@ -2,6 +2,7 @@
 
 __authors__ = (
     'Michele Riva (@michele-riva)',
+    'Florian Kraushofer (@fkraushofer)',
     )
 __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-03-25'
@@ -10,6 +11,7 @@ __license__ = 'GPLv3+'
 import logging
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
@@ -18,15 +20,30 @@ from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.classes.rparams.special.beam_incidence import (
     BeamIncidence,
     )
+from viperleed.calc.classes.rparams.special.energy_range import (
+    TheoEnergies,
+    )
 from viperleed.calc.files.parameters import ParameterInterpreter
 from viperleed.calc.files.parameters.utils import Assignment
 from viperleed.calc.files.parameters.write import ModifiedParameterValue
 from viperleed.calc.lib.context import execute_in_dir
+from viperleed.calc.sections.fd_optimization import (
+    FullDynamicScalingSymmetryError,
+    )
 from viperleed.calc.sections.fd_optimization import _replace_incidence_angle
 from viperleed.calc.sections.fd_optimization import fd_optimization
 from viperleed.calc.sections.fd_optimization import get_fd_r
 
 _MODULE = 'viperleed.calc.sections.fd_optimization'
+
+
+def _run_fd_optimization(slab, rpars, mocker, workdir):
+    """Run fd_optimization in `workdir` without compiling or writing."""
+    rpars.FORTRAN_COMP = ['gfortran', '']
+    rpars.N_CORES = 1
+    mocker.patch(f'{_MODULE}.iofdopt')
+    with execute_in_dir(workdir):
+        fd_optimization(slab, rpars)
 
 
 class TestReplaceIncidenceAngle:
@@ -170,11 +187,8 @@ class TestOptimizeIncidence:
                 Assignment(incidence, 'BEAM_INCIDENCE')
                 )
             rpars.OPTIMIZE['which'] = which
-            rpars.FORTRAN_COMP = ['gfortran', '']
-            rpars.N_CORES = 1
             rpars.fake_minimum = minimum
             mocker.patch(f'{_MODULE}.get_fd_r', side_effect=_fake_r)
-            mocker.patch(f'{_MODULE}.iofdopt')
             written = []
 
             def _store_written(rpars, param, **_):
@@ -184,8 +198,7 @@ class TestOptimizeIncidence:
             mocker.patch(f'{_MODULE}.parameters.modify',
                          side_effect=_store_written)
             slab = SimpleNamespace(check_atom_collisions=lambda *_: None)
-            with execute_in_dir(tmp_path):
-                fd_optimization(slab, rpars)
+            _run_fd_optimization(slab, rpars, mocker, tmp_path)
             return written
 
         return _run
@@ -221,3 +234,188 @@ class TestOptimizeIncidence:
         clipped_msg = 'beyond grazing incidence'
         assert (clipped_msg in caplog.text) is bool(logged)
         assert all(value in caplog.text for value in logged)
+
+
+class _TrialStartedError(Exception):
+    """Raised instead of running the first full-dynamic trial."""
+
+
+_CELLS = {  # a and b as columns, as in Slab.ab_cell
+    'square': np.eye(2),
+    'rectangular': np.array([[1.0, 0.0], [0.0, 1.5]]),
+    'hexagonal': np.array([[1.0, -0.5], [0.0, np.sqrt(3) / 2]]),
+    }
+
+
+def _direction(direction):
+    """Return the direction of a mirror from the end of a group name."""
+    if not direction:
+        return None
+    (direction,) = direction
+    return np.array([int(i) for i in direction.rstrip(']').split()])
+
+
+class TestOptimizeScaling:
+    """Tests for fd_optimization of the unit-cell size."""
+
+    @fixture(name='optimize')
+    def fixture_optimize(self, mocker, tmp_path):
+        """Return a function that starts optimizing the cell size."""
+        def _run(which, cell, group, **bulk_kwargs):
+            # cell is the shape of the bulk cell. bulk_kwargs may give
+            # bulk_group, symmetry_bulk and superlattice.
+            bulk_group = bulk_kwargs.pop('bulk_group', None)
+            symmetry_bulk = bulk_kwargs.pop('symmetry_bulk', None)
+            superlattice = np.array(bulk_kwargs.pop('superlattice', np.eye(2)),
+                                    dtype=float)
+            assert not bulk_kwargs, f'Unknown keys: {bulk_kwargs}'
+            rpars = Rparams()
+            rpars.OPTIMIZE['which'] = which
+            rpars.SUPERLATTICE = superlattice
+            rpars.THEO_ENERGIES = TheoEnergies(20, 100, 2)
+            if symmetry_bulk:
+                rpars.SYMMETRY_BULK = {'group': symmetry_bulk}
+            bulk = SimpleNamespace(foundplanegroup=bulk_group or group,
+                                   celltype=cell,
+                                   get_bulk_3d_str=lambda: 'None')
+            hermann, *direction = group.split('[')
+            slab = SimpleNamespace(
+                ab_cell=_CELLS[cell].dot(superlattice.T),
+                planegroup=hermann,
+                orisymplane=SimpleNamespace(par=_direction(direction)),
+                bulkslab=bulk,
+                check_atom_collisions=lambda *_: None,
+                )
+            mocker.patch(f'{_MODULE}.apply_scaling')
+            # The first trial raises _TrialStartedError
+            mocker.patch(f'{_MODULE}.get_fd_r', side_effect=_TrialStartedError)
+            _run_fd_optimization(slab, rpars, mocker, tmp_path)
+
+        return _run
+
+    _c2x2 = ((1, 1), (-1, 1))
+    _both = ('SYMMETRY_FIX', 'SYMMETRY_BULK')
+    _fix = ('SYMMETRY_FIX',)
+    _bulk = ('SYMMETRY_BULK',)
+    _refused = {
+        'a, p4m': ({'which': 'a', 'cell': 'square', 'group': 'p4m'}, _both),
+        'b, p4m': ({'which': 'b', 'cell': 'square', 'group': 'p4m'}, _both),
+        'a, p3m1': (
+            {'which': 'a', 'cell': 'hexagonal', 'group': 'p3m1'},
+            _both,
+            ),
+        'b, p3m1': (
+            {'which': 'b', 'cell': 'hexagonal', 'group': 'p3m1'},
+            _both,
+            ),
+        'a, p6m': ({'which': 'a', 'cell': 'hexagonal', 'group': 'p6m'}, _both),
+        'b, p6m': ({'which': 'b', 'cell': 'hexagonal', 'group': 'p6m'}, _both),
+        'bulk lowered': (
+            {'which': 'a', 'cell': 'square', 'group': 'p4m',
+             'bulk_group': 'pmm'},
+            _fix,
+            ),
+        'surface lowered': (
+            {'which': 'a', 'cell': 'square', 'group': 'pmm',
+             'bulk_group': 'p4m'},
+            _bulk,
+            ),
+        'square cm[1 1], bulk pmm': (
+            {'which': 'a', 'cell': 'square', 'group': 'cm[1 1]',
+             'bulk_group': 'pmm'},
+            _fix,
+            ),
+        'square cm[1 1], SYMMETRY_BULK pmm': (
+            {'which': 'b', 'cell': 'square', 'group': 'cm[1 1]',
+             'bulk_group': 'p4m', 'symmetry_bulk': 'pmm'},
+            _fix,
+            ),
+        'SYMMETRY_BULK cm[1 1]': (
+            {'which': 'a', 'cell': 'square', 'group': 'pmm',
+             'bulk_group': 'p4m', 'symmetry_bulk': 'cm[1 1]'},
+            _bulk,
+            ),
+        'hexagonal cm[1 1], bulk p2': (
+            {'which': 'b', 'cell': 'hexagonal', 'group': 'cm[1 1]',
+             'bulk_group': 'p2'},
+            _fix,
+            ),
+        'hexagonal cm[1 1], SYMMETRY_BULK cm[1 1]': (
+            {'which': 'a', 'cell': 'hexagonal', 'group': 'cm[1 1]',
+             'bulk_group': 'p6m', 'symmetry_bulk': 'cm[1 1]'},
+            _both,
+            ),
+        'c(2x2), SYMMETRY_BULK pmm': (
+            {'which': 'a', 'cell': 'square', 'group': 'pmm',
+             'bulk_group': 'p4m', 'symmetry_bulk': 'pmm',
+             'superlattice': _c2x2},
+            _bulk,
+            ),
+        'SYMMETRY_BULK not fitting, found group breaks': (
+            {'which': 'a', 'cell': 'hexagonal', 'group': 'p2',
+             'bulk_group': 'p6m', 'symmetry_bulk': 'p4m'},
+            _bulk,
+            ),
+        }
+
+    @parametrize('kwargs,params', _refused.values(), ids=_refused)
+    def test_refused(self, kwargs, params, optimize):
+        """Check that a scaling breaking a group is refused early."""
+        # Raising FullDynamicScalingSymmetryError, rather than
+        # _TrialStartedError, means that no trial ran.
+        with pytest.raises(FullDynamicScalingSymmetryError) as exc_info:
+            optimize(**kwargs)
+        msg = str(exc_info.value)
+        assert 'OPTIMIZE ab' in msg
+        for param in self._both:
+            assert (param in msg) is (param in params)
+
+    _allowed = {
+        'a, pmm': {'which': 'a', 'cell': 'rectangular', 'group': 'pmm'},
+        'b, pmm': {'which': 'b', 'cell': 'rectangular', 'group': 'pmm'},
+        'a, pm[1 0]': {
+            'which': 'a', 'cell': 'rectangular', 'group': 'pm[1 0]',
+            'bulk_group': 'pmm',
+            },
+        'b, pmg[0 1]': {
+            'which': 'b', 'cell': 'rectangular', 'group': 'pmg[0 1]',
+            'bulk_group': 'pmm',
+            },
+        'a, p2': {'which': 'a', 'cell': 'hexagonal', 'group': 'p2'},
+        'a, p4m lowered': {
+            'which': 'a', 'cell': 'square', 'group': 'pmm',
+            'symmetry_bulk': 'pmm',
+            },
+        'a, pm[1 0] lowered': {
+            'which': 'a', 'cell': 'square', 'group': 'pm[1 0]',
+            'bulk_group': 'p4m', 'symmetry_bulk': 'pmm',
+            },
+        'c(2x2), SYMMETRY_BULK cm[1 1]': {
+            'which': 'a', 'cell': 'square', 'group': 'pmm',
+            'bulk_group': 'p4m', 'symmetry_bulk': 'cm[1 1]',
+            'superlattice': _c2x2,
+            },
+        'a, unknown group': {
+            'which': 'a', 'cell': 'square', 'group': 'unknown',
+            'bulk_group': 'unknown',
+            },
+        'ab, p4m': {'which': 'ab', 'cell': 'square', 'group': 'p4m'},
+        'abc, p4m': {'which': 'abc', 'cell': 'square', 'group': 'p4m'},
+        'c, p4m': {'which': 'c', 'cell': 'square', 'group': 'p4m'},
+        'ab, p6m': {'which': 'ab', 'cell': 'hexagonal', 'group': 'p6m'},
+        'ab, square cm[1 1]': {
+            'which': 'ab', 'cell': 'square', 'group': 'cm[1 1]',
+            },
+        }
+
+    @parametrize(kwargs=_allowed.values(), ids=_allowed)
+    def test_allowed(self, kwargs, optimize):
+        """Check that scalings keeping the plane group start trials."""
+        with pytest.raises(_TrialStartedError):
+            optimize(**kwargs)
+
+    def test_superstructure_bulk_shape(self, optimize):
+        """Check the shape of the bulk scaled under a c(2x2) slab."""
+        with pytest.raises(FullDynamicScalingSymmetryError) as exc_info:
+            optimize(**self._refused['c(2x2), SYMMETRY_BULK pmm'][0])
+        assert 'scaled bulk cell is rhombic' in str(exc_info.value)

@@ -4,7 +4,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2024 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2024-11-06'
 __license__ = 'GPLv3+'
 
@@ -86,6 +86,17 @@ class TestInputFileReader:
         with MockInputFileReader(test_file) as reader:
             lines = tuple(reader)
         assert lines == expect
+
+    @parametrize('comment_char', '!#%')
+    def test_comments_stripped(self, comment_char, tmp_path):
+        """Check that subclasses receive lines without comments."""
+        file = tmp_path / 'test.txt'
+        file.write_text(f'  line1 {comment_char} comment\n'
+                        f'{comment_char} only comment\n'
+                        f'line3\n')
+        with MockInputFileReader(file) as reader:
+            lines = tuple(reader)
+        assert lines == ('line1', '', 'line3')
 
     def test_exit_before_enter(self, tmp_path):
         """Check that exiting before entering a context does not complain."""
