@@ -1069,45 +1069,6 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
             raise ParameterUnknownFlagError(param, f'{flag!r}') from None
         self.rpars.OPTIMIZE[flag] = numeric
 
-    def interpret_parabola_fit(self, assignment):                               # TODO: Issue #137
-        """Assign parameter PARABOLA_FIT."""
-        if assignment.values_str.lower() == 'off':
-            self.rpars.PARABOLA_FIT['type'] = 'none'
-            return
-        for flag_value_pair in assignment.values_str.split(','):
-            self._interpret_parabola_fit_flag_value_pair(flag_value_pair)
-
-    def _interpret_parabola_fit_flag_value_pair(self, flag_value_pair):
-        """Interpret one 'flag value' pair for PARABOLA_FIT."""
-        param = 'PARABOLA_FIT'
-        flag, value = self._get_flag_value_from_pair(param, flag_value_pair)
-        if flag == 'localise':
-            flag = 'localize'
-        value_error = (f'Invalid value {value} for flag {flag}. '
-                       'Value will be ignored')
-        if flag not in ('type', 'alpha', 'mincurv', 'localize'):
-            self.rpars.setHaltingLevel(1)
-            raise ParameterValueError(param, f'Unknown flag={flag!r}')
-        if flag == 'type' and value not in ('linear', 'linearregression',
-                                            'lasso', 'ridge', 'elasticnet',
-                                            'none'):
-            self.rpars.setHaltingLevel(1)
-            raise ParameterValueError(param, value_error)
-        if flag == 'type':
-            self.rpars.PARABOLA_FIT[flag] = value
-            return
-        try:
-            value_float = float(value)
-        except ValueError:
-            self.rpars.setHaltingLevel(1)
-            raise ParameterFloatConversionError(param, value) from None
-        if value_float >= 0:
-            self.rpars.PARABOLA_FIT[flag] = value_float
-            return
-        self.rpars.setHaltingLevel(1)
-        raise ParameterRangeError(param,
-                                  message=f'{flag} value must be non-negative')
-
     def interpret_phaseshift_eps(self, assignment):
         """Assign parameter PHASESHIFT_EPS."""
         param = 'PHASESHIFT_EPS'
