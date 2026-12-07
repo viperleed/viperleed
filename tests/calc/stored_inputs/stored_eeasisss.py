@@ -60,7 +60,6 @@ from ...helpers import TEST_DATA
 from ...helpers import private_random
 from ...harness.reference_files import fail_with_diff
 from ..poscar_slabs import CasePOSCARSlabs as POSCARSlabs
-from ..poscar_slabs import POSCARS_WITH_LITTLE_SYMMETRY_INFO
 
 STORED_PATH = TEST_DATA / 'stored_inputs/eeasisss_output'
 ENERGIES = 20, 30, 10  # THEO_ENERGIES of the stored runs
@@ -99,7 +98,7 @@ _NUMBERS = re.compile(f'(?:{_NUMBER.pattern})+')
 # MOCKED_SUFFIX appended, so that they differ in every '-'-separated
 # part (see tests/harness/tiers.py) from the ids of the real runs.
 MOCKED_SUFFIX = '_mocked'
-_AL2O3 = 'poscar-Al2O3_NiAl(111)_cHole_20061025'
+_AL2O3 = 'poscar_al2o3_nial111'
 _FE3O4 = 'poscar_fe3o4_001_cod'
 _SB_SI = 'poscar_sb_si_111'
 _STO = 'poscar_sto110_4x1'
@@ -113,17 +112,9 @@ MockedSlab = namedtuple(  # noqa: PYI024  # As the other test tuples
 MockedSlab.__doc__ = 'A slab whose eeasisss outputs are in `stored`.'
 
 
-def _al2o3_case():
-    """Return a slab, an Rparams and a TestInfo for Al2O3/NiAl(111)."""
-    poscar_name = 'POSCAR_' + _AL2O3.split('-', 1)[1]
-    info = next(info for info in POSCARS_WITH_LITTLE_SYMMETRY_INFO
-                if info.poscar.name == poscar_name)
-    return POSCARSlabs().case_poscar(info)
-
-
 # How to make the slab, Rparams and TestInfo of each case
 _MAKE_CASE = {
-    _AL2O3: _al2o3_case,
+    _AL2O3: POSCARSlabs().case_poscar_al2o3_nial111,
     _FE3O4: POSCARSlabs().case_poscar_fe3o4_001_cod,
     _SB_SI: POSCARSlabs().case_poscar_sb_si_111,
     _STO: POSCARSlabs().case_poscar_sto110_4x1,

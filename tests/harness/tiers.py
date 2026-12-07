@@ -54,7 +54,7 @@ TENSORLEED_FIXTURES = frozenset((
 # RELEASE_CASES.
 MOCKED_CASES = {
     'run_phaseshift': (
-        'poscar-Al2O3_NiAl(111)_cHole_20061025_mocked',
+        'poscar_al2o3_nial111_mocked',
         'poscar_fe3o4_001_cod_mocked',
         'poscar_sb_si_111_mocked',
         'poscar_sto110_4x1_mocked',
