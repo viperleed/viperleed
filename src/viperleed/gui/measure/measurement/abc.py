@@ -1043,16 +1043,19 @@ class MeasurementABC(QObjectWithSettingsABC):                                   
             # Disconnect all devices and their signals
             self._disconnect_devices()
             if self.current_energy == 0:
+                # set_leed_energy would skip setting the same energy,
+                # so _cleanup_and_end would never be called.
                 self._cleanup_and_end()
-                return
-
-            # Keep only the primary controller connected, so we can
-            # set the LEED energy to zero (and detect it has been set)
-            primary = self.primary_controller
-            primary.connect_()
-            primary.busy_changed.connect(self._cleanup_and_end, type=_UNIQUE)
-            self.current_energy = 0
-            self.set_leed_energy(self.current_energy, 50, trigger_meas=False)
+            else:
+                # Keep only the primary controller connected, so we can
+                # set the LEED energy to zero (and detect it has been set)
+                primary = self.primary_controller
+                primary.connect_()
+                primary.busy_changed.connect(self._cleanup_and_end,
+                                             type=_UNIQUE)
+                self.current_energy = 0
+                self.set_leed_energy(self.current_energy, 50,
+                                     trigger_meas=False)
 
     def _get_device_settings(self, configname):
         """Return a ViPErLEEDSettings for a device given its path.
