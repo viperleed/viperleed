@@ -358,7 +358,7 @@ class CasePOSCARSlabs:
                                 {'Ni': 402, 'Al': 134+132+188, 'O': 188+213},
                                 'p3')
         # calc's default bulk detection (BULK_LIKE_BELOW) finds no
-        # repeat vector here because of issue #<O-54>, so BULK_REPEAT
+        # repeat vector here because of issue #653, so BULK_REPEAT
         # is given: the ABC in-plane shift and the spacing of the
         # Ni3Al(111) layers.
         info.param_presets = {
