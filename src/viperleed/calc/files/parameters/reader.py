@@ -19,6 +19,7 @@ __license__ = 'GPLv3+'
 
 import re
 
+from viperleed import __version__
 from viperleed.calc.files.input_reader import InputFileReader
 from viperleed.calc.files.input_reader import ShouldSkipLineError
 from viperleed.calc.lib.string_utils import strip_comments
@@ -26,8 +27,10 @@ from viperleed.calc.lib.string_utils import strip_comments
 from .errors import MissingEqualsError
 from .errors import ParameterHasNoValueError
 from .errors import ParameterNotRecognizedError
+from .errors import ParameterRemovedError
 from .known_parameters import did_you_mean
 from .known_parameters import from_alias
+from .known_parameters import raise_if_removed
 from .utils import Assignment
 
 
@@ -36,6 +39,28 @@ from .utils import Assignment
 # pylint: disable-next=too-few-public-methods
 class ParametersReader(InputFileReader):
     """A context manager that iterates the contents of a PARAMETERS file."""
+
+    def __init__(self, filename, noisy=True, *, skip_removed=False):
+        """Initialize instance.
+
+        Parameters
+        ----------
+        filename : str or Path
+            Path to the file to be read.
+        noisy : bool, optional
+            Whether the reader will emit logging messages and raise
+            errors if unknown or malformed lines are encountered.
+        skip_removed : bool, optional
+            Whether lines with a parameter that was removed from
+            ViPErLEED are skipped. If False, such lines raise a
+            ParameterRemovedError. Default is False.
+
+        Returns
+        -------
+        None.
+        """
+        super().__init__(filename, noisy=noisy)
+        self._skip_removed = skip_removed
 
     def _complain_about_line_parse_errors(self, line, exc):
         """Re-raise an exception occurred while line was being parsed."""
@@ -92,6 +117,12 @@ class ParametersReader(InputFileReader):
         param, flags, values_str = self._tokenize_line(line)
         if not param:
             return '', None
+        try:
+            raise_if_removed(param, __version__)
+        except ParameterRemovedError:
+            if not self._skip_removed:
+                raise
+            raise ShouldSkipLineError from None
         param = from_alias(param)
         values_str = values_str.strip()
         if not values_str:
