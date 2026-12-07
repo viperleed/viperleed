@@ -23,16 +23,14 @@ from pytest_cases import fixture, parametrize, parametrize_with_cases
 from pytest_cases.filters import id_has_suffix
 
 from viperleed.calc import symmetry
-from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.classes.rparams.special.beam_incidence import (
     BeamIncidence,
     )
-from viperleed.calc.files import poscar
 from viperleed.calc.lib.math_utils import angle as angle_radians
 
-from ...helpers import POSCAR_PATH
 from ...helpers import check_draws
 from ...helpers import duplicate_all
+from .. import poscar_slabs
 from ..poscar_slabs import make_poscar_ids
 from ..tags import CaseTag
 from . import cases_bulk_stacking
@@ -627,37 +625,16 @@ class TestBulkStacking:
         symmetry.findBulkSymmetry(slab, rpars)
         return slab.foundplanegroup, slab.bulk_screws, len(slab.bulk_glides)
 
-    @parametrize_with_cases('args', cases=cases_bulk_stacking)
-    def test_stacked_layers(self, args):
-        """Check the bulk group of hand-made stacked hexagonal layers."""
+    @parametrize_with_cases('args', cases=(cases_bulk_stacking,
+                                           poscar_slabs.CaseBulkSlabs,
+                                           poscar_slabs.case_double_bulk))
+    def test_bulk_group(self, args):
+        """Check the bulk group of hand-made and POSCAR-based bulks."""
         slab, rpars, info = args
         group, screws, glides = self.find_bulk_group(slab, rpars)
         assert group == info.bulk.plane_group
         assert sorted(screws) == sorted(info.bulk.screw_orders)
         assert glides == info.bulk.n_glide_planes
-
-    def test_al2o3_nial111(self):
-        """Check the bulk group of the Al2O3/NiAl(111) POSCAR.
-
-        The bulk is one Ni3Al(111) layer per cell, ABC-stacked.
-        An independent check of the 3D bulk (all in-plane
-        operations of the hexagonal lattice, with and without
-        translations along the bulk repeat vector) gives 3m,
-        with mirrors perpendicular to the in-plane unit vectors,
-        i.e., p3m1.
-        """
-        name = 'POSCAR_Al2O3_NiAl(111)_cHole_20061025'
-        slab = poscar.read(POSCAR_PATH / name)
-        rpars = Rparams()
-        # BULK_REPEAT as found by calc's INITIALIZATION for this
-        # POSCAR when PARAMETERS does not give it
-        rpars.BULK_REPEAT = np.array((-2.535, 1.46358, 2.06982))
-        slab.full_update(rpars)
-        slab.create_layers(rpars)
-        slab.make_bulk_slab(rpars)
-        slab.ensure_minimal_bulk_ab_cell(rpars)
-        bulk_group = self.find_bulk_group(slab.bulkslab, rpars)
-        assert bulk_group == ('p3m1', [], 0)
 
 
 class TestSymmetryReduction:

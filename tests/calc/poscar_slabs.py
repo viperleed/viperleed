@@ -500,6 +500,7 @@ class CaseBulkSlabs:
              55: {55, 73}, 57: {57, 85}, 61: {61, 69}},
             'pmm'
             )
+        info.bulk.plane_group = 'pmm'
         info.bulk.screw_orders = {4}  # {2, 4} would make more sense!
         info.bulk.n_glide_planes = 2
         info.bulk.periods = [3]
@@ -518,10 +519,42 @@ class CaseBulkSlabs:
         # her we make a "fresh" slab, using a SUPERLATTICE that
         # undoes the rotation. Hence, the group is p3m1.
         info.symmetry.hermann = 'p3m1'
+        info.bulk.plane_group = 'p3m1'
         info.bulk.screw_orders = {2}
         info.bulk.n_glide_planes = 3
         info.bulk.periods = [1]
         return slab, param, info
+
+    @case(tags=Tag.BULK)
+    def case_al2o3_nial111_bulk(self):
+        """Return the bulk of the Al2O3/NiAl(111) POSCAR.
+
+        The bulk is one Ni3Al(111) layer per cell, ABC-stacked.
+        An independent check of the 3D bulk (all in-plane
+        operations of the hexagonal lattice, with and without
+        translations along the bulk repeat vector) gives 3m,
+        with mirrors perpendicular to the in-plane unit vectors,
+        i.e., p3m1. The layer itself is p6m: the group of the
+        bulk is lower because of the stacking.
+        """
+        info, = duplicate_all(get_info_by_name('Al2O3'))
+        # BULK_REPEAT as found by calc's INITIALIZATION for this
+        # POSCAR when PARAMETERS does not give it
+        info.param_presets = {
+            'BULK_REPEAT': np.array((-2.535, 1.46358, 2.06982)),
+            }
+        surf, param, info = CasePOSCARSlabs().case_poscar(info)
+        surf.create_layers(param)
+        surf.make_bulk_slab(param)
+        surf.ensure_minimal_bulk_ab_cell(param)
+        # The in-cell group is p6m for this bulk, but p3m1 for the
+        # double_bulk variant: do not propagate it
+        info.symmetry.hermann = ''
+        info.bulk.plane_group = 'p3m1'
+        info.bulk.screw_orders = set()
+        info.bulk.n_glide_planes = 0
+        info.bulk.periods = []  # Ni and Al sublayers differ
+        return surf.bulkslab, param, info
 
 
 @parametrize(bulk=CaseBulkSlabs.all_slabs(), ids=make_poscar_ids('thick_bulk'))
