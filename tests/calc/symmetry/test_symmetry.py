@@ -609,12 +609,14 @@ class TestBulkSymmetry:
         assert 'could be reduced' in caplog.text
 
 
-class TestBulkStacking:
-    """Tests for the bulk plane group of stacked hexagonal layers.
+class TestBulkGroup:
+    """Tests for the plane group, screws and glides of bulk slabs.
 
-    The bulk plane group must account for the 3D stacking of
-    the layers, i.e., for the in-plane component of the bulk
-    repeat vector, not only for the layers in one bulk cell.
+    The bulks are hand-made stacks of hexagonal layers and the
+    bulks of POSCAR cases. The bulk plane group must account
+    for the 3D stacking of the layers, i.e., for the in-plane
+    component of the bulk repeat vector, not only for the
+    layers in one bulk cell.
     """
 
     @staticmethod
@@ -633,7 +635,7 @@ class TestBulkStacking:
         slab, rpars, info = args
         group, screws, glides = self.find_bulk_group(slab, rpars)
         assert group == info.bulk.plane_group
-        assert sorted(screws) == sorted(info.bulk.screw_orders)
+        assert set(screws) == info.bulk.screw_orders
         assert glides == info.bulk.n_glide_planes
 
 

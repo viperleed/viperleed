@@ -28,8 +28,9 @@ _HEX_CELL = 2.5 * np.array(((1, 0), (-0.5, 3**0.5 / 2)))
 _LAYER_DIST = 2.0
 _A_SITE = (0, 0)
 _B_SITE = (1/3, 2/3)
-# Fractional shift of c that makes the stacking ABC
-_ABC_SHIFT = _B_SITE
+# In-plane component of c that makes the stacking ABC, in
+# fractions of the primitive hexagonal cell
+_ABC_SHIFT = np.array(_B_SITE)
 _NI3AL_LAYER = (
     ('Al', (0, 0)),
     ('Ni', (0.5, 0)),
@@ -47,8 +48,8 @@ class StackedBulk:
         Parameters
         ----------
         c_shift : Sequence, optional
-            Fractional in-plane component of the c vector.
-            Default is (0, 0).
+            In-plane component of the c vector, in fractions
+            of the primitive hexagonal cell. Default is (0, 0).
         n_cell : int, optional
             Size of the in-plane cell, in units of the primitive
             one. Default is 1.
@@ -75,7 +76,7 @@ class StackedBulk:
 
     def build(self):
         """Return a BulkSlab and Rparams for the layers added."""
-        c_vec = np.array([*np.dot(self._c_shift, self._ab_cell),
+        c_vec = np.array([*np.dot(self._c_shift, _HEX_CELL),
                           _LAYER_DIST * len(self._layers)])
         slab = BulkSlab()
         slab.ucell = np.column_stack(
@@ -98,7 +99,7 @@ class StackedBulk:
 
 
 def _with_info(slab_and_rpars, plane_group, screws, n_glides):
-    """Return slab, rpars, and a TestInfo with the expected bulk group."""
+    """Return slab, rpars, and a TestInfo with the bulk group."""
     info = TestInfo()
     info.bulk.set(plane_group=plane_group,
                   screw_orders=set(screws),
@@ -129,7 +130,9 @@ class CaseStackedBulks:
 
     def case_ni3al111(self):
         """One 2x2 Ni3Al layer per cell, ABC (as Al2O3/NiAl(111))."""
-        stack = StackedBulk((2/3, 1/3), n_cell=2)
+        # ABC, plus one primitive vector: this moves the Al atom
+        # of the next layer to another site of the 2x2 cell
+        stack = StackedBulk(_ABC_SHIFT + (1, 0), n_cell=2)
         stack.add_layer(*_NI3AL_LAYER)
         return _with_info(stack.build(), 'p3m1', (), 0)
 

@@ -31,7 +31,7 @@ class BulkInfo(InfoBase):
     n_glide_planes: int = None       # Number of 3D glide planes
     repeat: (float,)*3 = None        # Repeat vector
     periods: list = None             # Candidate periods
-    plane_group: str = ''            # H-M plane group (bulk=True search)
+    plane_group: str = None          # H-M group, bulk=True search
 
 
 @dataclass(repr=False)

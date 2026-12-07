@@ -538,8 +538,9 @@ class CaseBulkSlabs:
         bulk is lower because of the stacking.
         """
         info, = duplicate_all(get_info_by_name('Al2O3'))
-        # BULK_REPEAT as found by calc's INITIALIZATION for this
-        # POSCAR when PARAMETERS does not give it
+        # Bulk detection finds no repeat vector for this POSCAR,
+        # so BULK_REPEAT is preset: the ABC in-plane shift and
+        # the spacing of the Ni3Al(111) layers
         info.param_presets = {
             'BULK_REPEAT': np.array((-2.535, 1.46358, 2.06982)),
             }
