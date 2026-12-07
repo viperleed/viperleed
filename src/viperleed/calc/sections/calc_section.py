@@ -73,14 +73,6 @@ class CalcSection(Enum):
     ERRORCALC = 5
     FD_OPTIMIZATION = 6
 
-    def __lt__(self, other):
-        """Return whether self comes before other."""
-        try:
-            other = self.__class__(other)
-        except ValueError:
-            return NotImplemented
-        return _SECTION_ORDERING[self] < _SECTION_ORDERING[other]
-
     @classmethod
     def _missing_(cls, value):  # Used only with __call__ in EnumMeta!
         """Attempt returning an element from its aliases."""
@@ -115,6 +107,14 @@ class CalcSection(Enum):
     def long_name(self):
         """Return a descriptive name for self."""
         return _LONG_NAMES[self]
+
+    def __lt__(self, other):
+        """Return whether self comes before other."""
+        try:
+            other = self.__class__(other)
+        except ValueError:
+            return NotImplemented
+        return _SECTION_ORDERING[self] < _SECTION_ORDERING[other]
 
     @classmethod
     def sequence_from_string(cls, string_):
