@@ -26,6 +26,7 @@ import configparser
 from contextlib import contextmanager
 from dataclasses import dataclass
 from dataclasses import field
+import logging
 from operator import itemgetter
 from pathlib import Path
 
@@ -40,6 +41,7 @@ from viperleed.gui.measure.classes.settings import ViPErLEEDSettings
 from viperleed.gui.measure.dialogs.settingsdialog import SettingsHandler
 
 
+_LOGGER = logging.getLogger(__name__)
 _UNIQUE = qtc.Qt.UniqueConnection
 
 NO_HARDWARE_INTERFACE = object()
@@ -306,11 +308,12 @@ class QObjectWithSettingsABC(QObjectWithError, metaclass=QMetaABC):
         directory : str or Path
             The location in which to look for configuration files.
             Settings files are searched in directory and all its
-            subfolders. If directory is the directory containing the
-            default settings, is_matching_default_settings is used to
-            determine whether a configuration file is appropriate. If it
-            is a different folder, is_matching_user_settings is used
-            instead.
+            subfolders. Files that cannot be read as ViPErLEED settings,
+            or whose values cannot be checked, are skipped. If directory
+            is the directory containing the default settings,
+            is_matching_default_settings is used to determine whether
+            a configuration file is appropriate. If it is a different
+            folder, is_matching_user_settings is used instead.
         match_exactly : bool
             Whether obj_info should be matched exactly.
         obj_info : SettingsInfo, optional
@@ -343,13 +346,8 @@ class QObjectWithSettingsABC(QObjectWithError, metaclass=QMetaABC):
         is_matching = (cls.is_matching_default_settings if default
                        else cls.is_matching_user_settings)
         for settings_file in settings_files:
-            try:
-                config = ViPErLEEDSettings.from_settings(settings_file)
-            except configparser.MissingSectionHeaderError:
-                continue
-            if not cls.is_settings_for_this_class(config):
-                continue
-            score = is_matching(obj_info, config, match_exactly)
+            score = cls._score_settings_file(settings_file, is_matching,
+                                             obj_info, match_exactly)
             if score:
                 files_and_scores.append((settings_file, score))
 
@@ -580,6 +578,61 @@ class QObjectWithSettingsABC(QObjectWithError, metaclass=QMetaABC):
 
         self._settings = new_settings
         return True
+
+    @classmethod
+    def _score_settings_file(cls, settings_file, is_matching,
+                             obj_info, match_exactly):
+        """Return how well `settings_file` matches `obj_info`.
+
+        Parameters
+        ----------
+        settings_file : Path
+            The path to the .ini file to score.
+        is_matching : callable
+            Either is_matching_default_settings or
+            is_matching_user_settings. Used to score the
+            settings read from `settings_file`.
+        obj_info : SettingsInfo or None
+            The information passed on to `is_matching`.
+        match_exactly : bool
+            Whether obj_info should be matched exactly.
+
+        Returns
+        -------
+        sorting_info : tuple
+            The score returned by `is_matching`. An empty tuple if
+            `settings_file` cannot be read as ViPErLEED settings,
+            if it is not meant for this class, or if it cannot be
+            scored because some of its values are invalid.
+        """
+        # settings_file may be an .ini file that does not contain
+        # ViPErLEED settings at all (e.g., from other programs).
+        try:
+            config = ViPErLEEDSettings.from_settings(settings_file)
+        except (configparser.Error,   # Unreadable as ViPErLEED settings
+                UnicodeDecodeError,   # Not in the expected encoding
+                NoSettingsError) as exc:  # Not a readable file at all
+            _LOGGER.debug(f'Skipping {settings_file}: cannot read it '
+                          f'as ViPErLEED settings. {exc}')
+            return ()
+        try:
+            is_for_this_class = cls.is_settings_for_this_class(config)
+        except configparser.Error as exc:  # e.g., a stray '%' in a value
+            _LOGGER.debug(f'Skipping {settings_file}: cannot determine '
+                          f'whether it is for {cls.__name__}. {exc}')
+            return ()
+        if not is_for_this_class:
+            return ()
+        try:
+            score = is_matching(obj_info, config, match_exactly)
+        # configparser.Error: e.g., a stray '%' in a value.
+        # ValueError: from base.Version in ViPErinoController._get_version
+        # if the firmware_version in the file is not a valid version.
+        except (configparser.Error, ValueError) as exc:
+            _LOGGER.debug(f'Skipping {settings_file}: cannot check whether '
+                          f'it matches {cls.__name__}. {exc}')
+            return ()
+        return score
 
 
 # DISABLE: seems a bug in pylint. This is also an ABC.
