@@ -23,12 +23,10 @@ from pytest_cases import fixture, parametrize, parametrize_with_cases
 from pytest_cases.filters import id_has_suffix
 
 from viperleed.calc import symmetry
-from viperleed.calc.classes.atom import Atom
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.classes.rparams.special.beam_incidence import (
     BeamIncidence,
     )
-from viperleed.calc.classes.slab import BulkSlab
 from viperleed.calc.files import poscar
 from viperleed.calc.lib.math_utils import angle as angle_radians
 
@@ -37,6 +35,7 @@ from ...helpers import check_draws
 from ...helpers import duplicate_all
 from ..poscar_slabs import make_poscar_ids
 from ..tags import CaseTag
+from . import cases_bulk_stacking
 from . import simple_slabs
 from .conftest import get_cases
 
@@ -612,54 +611,6 @@ class TestBulkSymmetry:
         assert 'could be reduced' in caplog.text
 
 
-_HEX_CELL = 2.5 * np.array(((1, 0), (-0.5, 3**0.5 / 2)))
-_LAYER_DIST = 2.0
-_B_SITE = (1/3, 2/3)
-_NI3AL_LAYER = (0, (('Al', (0, 0)), ('Ni', (0.5, 0)),
-                    ('Ni', (0, 0.5)), ('Ni', (0.5, 0.5))))
-
-
-def _make_stacked_bulk(layers, c_shift, n_cell=1):
-    """Return a hexagonal BulkSlab and Rparams from stacked layers.
-
-    Parameters
-    ----------
-    layers : Sequence
-        Items are (z, sites), with z the Cartesian height of the
-        layer, and sites a sequence of (element, fractional_ab)
-        pairs.
-    c_shift : Sequence
-        Fractional in-plane component of the c vector.
-    n_cell : int, optional
-        Size of the in-plane cell, in units of the primitive one.
-        Default is 1.
-
-    Returns
-    -------
-    slab : BulkSlab
-        The bulk slab, with c the repeat vector of the stacking.
-    rpars : Rparams
-        The parameters, with BULK_REPEAT equal to c.
-    """
-    ab_cell = _HEX_CELL * n_cell
-    c_vec = np.array([*np.dot(c_shift, ab_cell), _LAYER_DIST * len(layers)])
-    slab = BulkSlab()
-    slab.ucell = np.column_stack(((*ab_cell[0], 0), (*ab_cell[1], 0), c_vec))
-    slab.ucell_ori = slab.ucell.copy()
-    atoms = []
-    for z_pos, sites in layers:
-        for element, frac_ab in sites:
-            cart = (*np.dot(frac_ab, ab_cell), z_pos)
-            frac = np.linalg.solve(slab.ucell, cart)
-            atoms.append(Atom(element, frac, len(atoms) + 1, slab))
-    slab.atlist.extend(atoms)
-    slab.update_element_count()
-    rpars = Rparams()
-    rpars.BULK_REPEAT = c_vec.copy()
-    slab.full_update(rpars)
-    return slab, rpars
-
-
 class TestBulkStacking:
     """Tests for the bulk plane group of stacked hexagonal layers.
 
@@ -676,34 +627,14 @@ class TestBulkStacking:
         symmetry.findBulkSymmetry(slab, rpars)
         return slab.foundplanegroup, slab.bulk_screws, len(slab.bulk_glides)
 
-    @parametrize(
-        'layers,c_shift,n_cell,expected',
-        (
-            # One atom per layer, ABC (fcc(111)): doubled before search
-            (((0, (('Ni', (0, 0)),)),), _B_SITE, 1, ('p3m1', [], 0)),
-            # AB (hcp(0001)), vertical c: two layers per cell
-            (((0, (('Ni', (0, 0)),)),
-              (_LAYER_DIST, (('Ni', _B_SITE),))),
-             (0, 0), 1, ('p3m1', [2], 3)),
-            # One 2x2 Ni3Al layer per cell, ABC (as Al2O3/NiAl(111))
-            ((_NI3AL_LAYER,), (2/3, 1/3), 2, ('p3m1', [], 0)),
-            # Two layers on the same site per cell, ABC
-            (((0, (('Ni', (0, 0)),)),
-              (_LAYER_DIST, (('Al', (0, 0)),))),
-             _B_SITE, 1, ('p3m1', [], 0)),
-            # Three layers on the same site per cell, ABC
-            (((0, (('Ni', (0, 0)),)),
-              (_LAYER_DIST, (('Al', (0, 0)),)),
-              (2 * _LAYER_DIST, (('Ni', (0, 0)),))),
-             _B_SITE, 1, ('p3m1', [], 0)),
-            ),
-        ids=('fcc111', 'hcp0001', 'ni3al111',
-             'two_layers_abc', 'three_layers_abc'),
-        )
-    def test_stacked_layers(self, layers, c_shift, n_cell, expected):
+    @parametrize_with_cases('args', cases=cases_bulk_stacking)
+    def test_stacked_layers(self, args):
         """Check the bulk group of hand-made stacked hexagonal layers."""
-        slab, rpars = _make_stacked_bulk(layers, c_shift, n_cell)
-        assert self.find_bulk_group(slab, rpars) == expected
+        slab, rpars, info = args
+        group, screws, glides = self.find_bulk_group(slab, rpars)
+        assert group == info.bulk.plane_group
+        assert sorted(screws) == sorted(info.bulk.screw_orders)
+        assert glides == info.bulk.n_glide_planes
 
     def test_al2o3_nial111(self):
         """Check the bulk group of the Al2O3/NiAl(111) POSCAR.
