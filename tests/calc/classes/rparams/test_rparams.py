@@ -222,7 +222,7 @@ def test_update_derived_lmax(case, tmp_path, caplog):
     rpars.paths.tensorleed = tmp_path
     rpars.V0_REAL = [1.0, 2.0, 3.0, 4.0]
     rpars.fileLoaded['PHASESHIFTS'] = True
-    phases = [0.5]*inferred + [0.0]*(19 - inferred)  # Needs `inferred`
+    phases = [0.5]*(inferred+1) + [0.0]*(18 - inferred)  # L = 0..18
     rpars.phaseshifts = [(1.0, [phases]), (10.0, [phases])]
     caplog.set_level(logging.DEBUG)
     rpars.updateDerivedParams()

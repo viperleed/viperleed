@@ -12,26 +12,21 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2026-11-11'
 __license__ = 'GPLv3+'
 
-import os
-
 import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize_with_cases
 
 from viperleed.calc import psgen
 from viperleed.calc.lib.context import execute_in_dir
-from viperleed.calc.lib.periodic_table import PERIODIC_TABLE
 from viperleed.calc.lib.time_utils import DateTimeFormat
 
 from ...helpers import CustomTestException
 from ...helpers import PSGEN_SEED
 from ...helpers import private_random
 from ..poscar_slabs import CasePOSCARSlabs as POSCARSlabs
-from .conftest import SYSTEM_NAME
-
-INPUT_NAME = 'eeasisss-input'
-POSIX_SEP = '/'  # Path separator in the references
-WINDOWS = 'nt'  # Value of os.name on Windows, as psgen checks it
+from .stored_eeasisss import INPUT_NAME
+from .stored_eeasisss import SYSTEM_NAME
+from .stored_eeasisss import use_forward_slashes
 
 # Cases of POSCARSlabs that carry parameters (presets or mixed sites).
 # Unlike the other stored-input tests, these need only a slab and its
@@ -47,26 +42,11 @@ CASES = (
     )
 
 
-@fixture(name='stub_tree')
-def fixture_stub_tree(tmp_path):
-    """Return a fake TensErLEED directory with stub eeasisss/data."""
-    tree = tmp_path / 'TensErLEED'
-    tree.mkdir()
-    executable = 'eeasisss.exe' if os.name == WINDOWS else 'eeasisss'
-    (tree / executable).touch()
-    (tree / 'seSernelius').touch()
-    for element in PERIODIC_TABLE:
-        element_dir = tree / 'atom_density_files' / element
-        element_dir.mkdir(parents=True)
-        (element_dir / f'chgden{element}').touch()
-    return tree
-
-
 @fixture(name='written_input')
-def fixture_written_input(stub_tree, tmp_path, mocker):
+def fixture_written_input(stub_eeasisss_tree, tmp_path, mocker):
     """Return a function that writes the eeasisss input for a slab."""
     def _write(slab, rpars):
-        rpars.paths.tensorleed = stub_tree
+        rpars.paths.tensorleed = stub_eeasisss_tree
         rpars.systemName = SYSTEM_NAME
         rpars.timestamp = DateTimeFormat.FILE_SUFFIX.now()
         rpars.initTheoEnergies()
@@ -79,26 +59,9 @@ def fixture_written_input(stub_tree, tmp_path, mocker):
                 pytest.raises(CustomTestException):
             psgen.runPhaseshiftGen_old(slab, rpars)
         written = work / INPUT_NAME
-        _use_forward_slashes(written)
+        use_forward_slashes(written)
         return written
     return _write
-
-
-def _use_forward_slashes(written):
-    """Replace OS-native path separators in `written` with '/'.
-
-    psgen writes the paths of the charge-density files with the
-    separators of the OS (backslashes on Windows, where eeasisss
-    accepts them). The references use forward slashes, so that the
-    same reference holds on every OS.
-
-    Parameters
-    ----------
-    written : Path
-        The file to edit in place.
-    """
-    text = written.read_text(encoding='utf-8')
-    written.write_text(text.replace(os.sep, POSIX_SEP), encoding='utf-8')
 
 
 @parametrize_with_cases('args', cases=CASES)

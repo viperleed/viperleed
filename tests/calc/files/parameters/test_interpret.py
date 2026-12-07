@@ -140,9 +140,14 @@ class _TestInterpretBase:
         attr = self.rpars_value(interpreter)
         assert expected == pytest.approx(attr)
 
-    def check_raises(self, interpreter, value_str, exc, **kwargs):
-        """Assert that an attempt to interpret raises an exc."""
-        with pytest.raises(exc):
+    def check_raises(self, interpreter, value_str, exc,
+                     exc_match=None, **kwargs):
+        """Assert that an attempt to interpret raises an exc.
+
+        If `exc_match` is given, also check that the message of the
+        exception matches it, as in pytest.raises.
+        """
+        with pytest.raises(exc, match=exc_match):
             self.interpret(interpreter, value_str, **kwargs)
 
     def rpars_value(self, interpreter):
@@ -1125,21 +1130,50 @@ class TestRun(_TestInterpretBase):
         'single': ('1', [0, 1]),
         'multiple': ('1 2 3', [0, 1, 2, 3]),
         'range': ('1-3', [0, 1, 2, 3]),
+        'colon range': ('ref:search', [0, 1, 2, 3]),
+        'colon number': ('1:search', [0, 1, 2, 3]),
+        'colon superpos': ('search:superpos', [0, 3, 31]),
+        'hyphen names': ('ref-search', [0, 1, 2, 3]),
+        'hyphen name number': ('init-3', [0, 1, 2, 3]),
+        'rfactor end': ('0-11', [0, 1, 11]),
+        'side section apart': ('1-3 5', [0, 1, 2, 3, 5]),
+        'underscore calc': ('ref_calc delta_amplitudes', [0, 1, 2]),
         }
-    invalid = {'section': ('invalid', err.ParameterValueError),
-               'empty': ('', err.ParameterHasNoValueError),
-               'syntax underscore': ('1 _ 2', err.ParameterValueError),
-               'syntax section': ('1, x', err.ParameterValueError)}
+    invalid = {
+        'section': ('invalid', err.ParameterValueError, None),
+        'empty': ('', err.ParameterHasNoValueError, None),
+        'syntax underscore': ('1 _ 2', err.ParameterValueError, None),
+        'syntax section': ('1, x', err.ParameterValueError, None),
+        'colon in name': ('super:pos', err.ParameterValueError,
+                          'CalcSection'),
+        'three-part range': ('ref:search:x', err.ParameterValueError,
+                             'CalcSection'),
+        'reversed range': ('search:ref', err.ParameterValueError,
+                           'CalcSection'),
+        'side section end': ('2-err', err.ParameterValueError,
+                             'List other sections'),
+        'side section number': ('1-5', err.ParameterValueError,
+                                'List other sections'),
+        'rfactor start': ('11-3', err.ParameterValueError,
+                          'List other sections'),
+        'hyphen calc': ('ref-calc', err.ParameterValueError,
+                        "Use 'ref_calc'"),
+        'hyphen amplitudes': ('delta-amplitudes', err.ParameterValueError,
+                              "Use 'delta_amplitudes'"),
+        'hyphen opt': ('fd-opt', err.ParameterValueError, "Use 'fd_opt'"),
+        'hyphen in range': ('ref-calc:search', err.ParameterValueError,
+                            "Use 'ref_calc:search'"),
+        }
 
     @parametrize('val,expect', valid.values(), ids=valid)
     def test_interpret_valid(self, val, expect, interpreter):
         """Check correct interpretation of valid RUN."""
         self.check_assigned(interpreter, val, expect)
 
-    @parametrize('val,exc', invalid.values(), ids=invalid)
-    def test_interpret_invalid(self, val, exc, interpreter):
+    @parametrize('val,exc,match', invalid.values(), ids=invalid)
+    def test_interpret_invalid(self, val, exc, match, interpreter):
         """Ensure invalid RUN raises exceptions."""
-        self.check_raises(interpreter, val, exc)
+        self.check_raises(interpreter, val, exc, exc_match=match)
 
 
 class TestSearchBeams(_TestInterpretBase):
