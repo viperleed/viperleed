@@ -1014,7 +1014,10 @@ def _set_lmax_from_domains(main_rpars):
     """Use the largest LMAX of all domains if LMAX is not given.
 
     A single LMAX value given in the main PARAMETERS is kept: it is
-    used at all energies, like in a single-domain calculation.
+    used at all energies, like in a single-domain calculation. The
+    calculations of each domain use the LMAX of that domain. The main
+    LMAX matters only for TL_VERSION <= 1.6.0, and then only via its
+    maximum, which all domains must share. Its minimum is never used.
 
     Parameters
     ----------
