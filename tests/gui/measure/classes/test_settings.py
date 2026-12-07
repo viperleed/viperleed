@@ -452,6 +452,19 @@ class TestViPErLEEDSettings:
         assert "[line  4]: ': neither\\n'" in message
         # pylint: enable=magic-value-comparison
 
+    def test_read_continued_option_without_value_raises(self, tmp_path):
+        """Check that a key without value cannot have continuation lines."""
+        settings_file = tmp_path / 'bad.ini'
+        settings_file.write_text('[Sec]\nkey\n  more\n  even more\n')
+        parser = ViPErLEEDSettings()
+        with pytest.raises(ParsingError) as exc_info:
+            parser.read(settings_file)
+        message = str(exc_info.value)
+        # pylint: disable=magic-value-comparison
+        assert "[line  3]: '  more\\n'" in message
+        assert "[line  4]: '  even more\\n'" in message
+        # pylint: enable=magic-value-comparison
+
     @parametrize('line,expected', [
         ('# This is a comment', True),
         ('; This is also a comment', True),
