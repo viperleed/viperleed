@@ -18,6 +18,7 @@ from ... import poscar_slabs
 with_info = parametrize_with_cases(
     'test_case',
     cases=(poscar_slabs.CasePOSCARSlabs.case_poscar,
+           poscar_slabs.CasePOSCARSlabs.case_poscar_al2o3_nial111,
            poscar_slabs.CasePOSCARSlabs.case_poscar_tio2_supercell),
     )
 

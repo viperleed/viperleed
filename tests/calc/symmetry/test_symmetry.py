@@ -458,7 +458,7 @@ class TestSlabSymmetrization:
         'hex_cmm_01': 'Known invalid plane group p2. May be correct cmm here',
         'square_cm_11': 'Seeded rattling gives pm instead of cm',
         'square_cm_1m1': 'Seeded rattling gives pm instead of cm',
-        'poscar-Al2O3_NiAl(111)_cHole_20061025': (
+        'poscar_al2o3_nial111': (
             'Seeded rattling gives p1 instead of p3'
             ),
         'poscar-Cu2O(111)_1x1_surplus_oxygen': (
