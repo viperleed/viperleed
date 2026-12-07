@@ -7,6 +7,7 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2026-11-23'
 __license__ = 'GPLv3+'
 
+import copy
 import logging
 
 import numpy as np
@@ -40,11 +41,18 @@ _LMAX_LOGS = {
     }
 _LMAX_MIN = DEFAULTS['LMAX_MIN']
 _INFERRED_LMAX = {  # id: (inferred, given, expect, log)
-    'below default min': (3, None, (_LMAX_MIN, _LMAX_MIN), _LMAX_LOGS['min']),
-    'small above default min': (7, None, (_LMAX_MIN, 7), _LMAX_LOGS['small']),
-    'above default min': (10, None, (_LMAX_MIN, 10), None),
-    'given above inferred': (5, 9, (9, 9), None),
-    'given below inferred': (12, 9, (9, 9), _LMAX_LOGS['ignored']),
+    'below default min': (3,
+                          LMax(),
+                          LMax(_LMAX_MIN, _LMAX_MIN),
+                          _LMAX_LOGS['min']),
+    'small above default min': (7,
+                                LMax(),
+                                LMax(_LMAX_MIN, 7),
+                                _LMAX_LOGS['small']),
+    'above default min': (10, LMax(), LMax(_LMAX_MIN, 10), None),
+    'given above inferred': (5, LMax(9), LMax(9, 9), None),
+    'given below inferred': (12, LMax(9), LMax(9, 9), _LMAX_LOGS['ignored']),
+    'given min and max': (9, LMax(7, 11), LMax(7, 11), None),
     }
 _MODULE = 'viperleed.calc.classes.rparams.rparams'
 _OPENBLAS_POST = '-lopenblas -fbacktrace'
@@ -208,8 +216,7 @@ def test_update_derived_lmax(case, tmp_path, caplog):
     """Check the LMAX that updateDerivedParams sets, given or not."""
     inferred, given, expect, log = case
     rpars = Rparams()
-    if given is not None:
-        rpars.LMAX = LMax(given)
+    rpars.LMAX = copy.copy(given)  # Cases are shared: don't modify
     rpars.TENSOR_INDEX = 1
     rpars.TL_VERSION = Version('2.0.0')
     rpars.paths.tensorleed = tmp_path
@@ -219,6 +226,6 @@ def test_update_derived_lmax(case, tmp_path, caplog):
     rpars.phaseshifts = [(1.0, [phases]), (10.0, [phases])]
     caplog.set_level(logging.DEBUG)
     rpars.updateDerivedParams()
-    assert (rpars.LMAX.min, rpars.LMAX.max) == expect
+    assert expect == rpars.LMAX
     for phrase in _LMAX_LOGS.values():
         assert (phrase in caplog.text) == (phrase == log)
