@@ -9,7 +9,8 @@ entry_points.txt) and fake plugin modules in a temporary folder that
 is prepended to sys.path. A fake 'viperleed' distribution there hides
 the real one (and its built-in extensions), and provides the built-in
 extensions of the tests, if any. All the other distributions that are
-installed in the environment, i.e., any real plugin, are hidden too.
+installed in the environment, i.e., any real plugin, are hidden from
+all tests by the hide_installed_plugins fixture of conftest.py.
 """
 
 __authors__ = (
@@ -19,7 +20,6 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2026-12-08'
 __license__ = 'GPLv3+'
 
-import importlib
 import logging
 import sys
 from types import SimpleNamespace
@@ -35,120 +35,26 @@ from viperleed.plugins.api import DistributionInfo
 from viperleed.plugins.api import Extension
 from viperleed.plugins.api import PluginLoadError
 
-_BASE_MODULE = (
-    'class Base:\n'
-    '    pass\n'
-    )
-_FAKE_MARKER = 'VIPERLEED_TEST_FAKE'  # A file in each fake dist-info
-_MODULE_PREFIX = 'fake_viperleed_plugin_'
+from ..helpers import FakePluginEnvironment
+
+_BASE_MODULE = FakePluginEnvironment.base_source
+_MODULE_PREFIX = FakePluginEnvironment.module_prefix
 _PLUGIN = 'fake-plugin'
 _OTHER_PLUGIN = 'other-fake-plugin'
 
 
-class _FakeEnvironment:
-    """Fake installed distributions and plugin modules in a folder."""
-
-    def __init__(self, path):
-        """Initialize an environment in `path`, which is on sys.path."""
-        self.path = path
-
-    def add_distribution(self, name, entry_points, version='1.0', *,
-                         clear_cache=True, **meta):
-        """Write a dist-info folder for distribution `name`.
-
-        An existing distribution with the same name and version
-        is replaced.
-
-        Parameters
-        ----------
-        name : str
-            Name of the distribution.
-        entry_points : dict
-            Keys are the names of entry points in the viperleed.plugins
-            group, values their targets ('module:attribute').
-        version : str, optional
-            Version of the distribution. Default is '1.0'.
-        clear_cache : bool, optional
-            Whether the cache of discovered extensions should be
-            cleared. Default is True.
-        **meta : str
-            Other metadata. Keys are tags, with underscores in place
-            of dashes. Values may also be a sequence for tags that
-            appear multiple times.
-
-        Returns
-        -------
-        None.
-        """
-        folder_name = name.replace('-', '_')
-        dist_info = self.path / f'{folder_name}-{version}.dist-info'
-        dist_info.mkdir(exist_ok=True)  # Replace an existing one
-        metadata = ['Metadata-Version: 2.1',
-                    f'Name: {name}',
-                    f'Version: {version}']
-        for raw_tag, value in meta.items():
-            tag = raw_tag.replace('_', '-')
-            values = (value,) if isinstance(value, str) else value
-            metadata.extend(f'{tag}: {v}' for v in values)
-        (dist_info / 'METADATA').write_text('\n'.join(metadata) + '\n',
-                                            encoding='utf-8')
-        (dist_info / _FAKE_MARKER).write_text('', encoding='utf-8')
-        eps = (f'{key} = {value}' for key, value in entry_points.items())
-        (dist_info / 'entry_points.txt').write_text(
-            f'[{plugins_api.GROUP}]\n' + '\n'.join(eps) + '\n',
-            encoding='utf-8',
-            )
-        importlib.invalidate_caches()
-        if clear_cache:
-            plugins_api.clear_cache()
-
-    def add_module(self, name, source=_BASE_MODULE):
-        """Write a fake plugin module and return its importable name."""
-        module = _MODULE_PREFIX + name
-        (self.path / f'{module}.py').write_text(source, encoding='utf-8')
-        self._invalidate()
-        return module
-
-    @staticmethod
-    def _invalidate():
-        """Make the changes visible to importlib and to plugins."""
-        importlib.invalidate_caches()
-        plugins_api.clear_cache()
-
-
 @fixture(name='env')
-def fixture_env(tmp_path, monkeypatch):
-    """Return an empty fake environment on sys.path, then clean up.
-
-    Only the fake distributions of the environment are discovered.
-    """
-    real_entry_points = _registry.entry_points
-
-    def _fake_entry_points(**kwargs):
-        return [ep for ep in real_entry_points(**kwargs)
-                if ep.dist is not None
-                and ep.dist.read_text(_FAKE_MARKER) is not None]
-
-    monkeypatch.setattr(_registry, 'entry_points', _fake_entry_points)
-    monkeypatch.syspath_prepend(str(tmp_path))
-    plugins_api.set_third_party_enabled(True)
-    plugins_api.clear_cache()
-    env = _FakeEnvironment(tmp_path)
-    env.add_distribution('viperleed', {}, version='0.0.0')  # Hide real one
-    yield env
-    plugins_api.set_third_party_enabled(True)
-    plugins_api.clear_cache()
-    for module in [m for m in sys.modules if m.startswith(_MODULE_PREFIX)]:
-        del sys.modules[module]
-    importlib.invalidate_caches()
+def fixture_env(fake_plugins):
+    """Return an empty fake environment hiding the real viperleed."""
+    fake_plugins.add_builtin({})  # Hide the real one
+    return fake_plugins
 
 
 @fixture(name='builtin_env')
 def fixture_builtin_env(env):
     """Return an environment with a built-in and a third-party one."""
     module = env.add_module('builtin')
-    env.add_distribution('viperleed', {'gui.window.builtin': f'{module}:Base'},
-                         version='0.0.0')
+    env.add_builtin({'gui.window.builtin': f'{module}:Base'})
     module = env.add_module('third')
     env.add_distribution(_PLUGIN, {'gui.window.third': f'{module}:Base'})
     return env
