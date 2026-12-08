@@ -157,7 +157,9 @@ class TestInheritFromMain:
         'THEO_ENERGIES',
         'BEAM_INCIDENCE',
         'N_CORES',
+        'beamlist',
         'ivbeams',
+        'ivbeams_sorted',
         )
 
     @fixture(name='main_rpars')
@@ -178,6 +180,7 @@ class TestInheritFromMain:
             domain.rpars = mocker.MagicMock()
             domain.rpars.readParams = {'THEO_ENERGIES'}
             domain.rpars.LMAX.max = 0
+            domain.rpars.fileLoaded = {'BEAMLIST': False, 'IVBEAMS': False}
             return domain
         return _make
 
@@ -193,6 +196,16 @@ class TestInheritFromMain:
             'execute_in_dir': mock_execute,
             }
 
+    def test_files_copied(self, mocks, mocker, make_domain, main_rpars):
+        """Check that BEAMLIST and IVBEAMS come from the main work."""
+        domain = make_domain('domain')
+        _inherit_from_main([domain], main_rpars, {domain: []})
+        expect_calls = [mocker.call(file, domain.workdir)
+                        for file in ('BEAMLIST', 'IVBEAMS')]
+        assert len(mocks['copy'].mock_calls) == len(expect_calls)
+        mocks['copy'].assert_has_calls(expect_calls, any_order=True)
+        assert domain.rpars.fileLoaded == {'BEAMLIST': True, 'IVBEAMS': True}
+
     def test_inherit_lmax(self, mocks, mocker, make_domain, main_rpars):
         """Check inheritance of LMAX.max for early TL_VERSION."""
         domain = make_domain('domain')
@@ -205,8 +218,9 @@ class TestInheritFromMain:
         args, _ = domain.rpars.inherit_from.call_args
         assert all(inherited in args for inherited in self.expect_inherited)
 
-        # copy2 called once per domain
-        mocks['copy'].assert_called_once_with('IVBEAMS', domain.workdir)
+        # copy2 called for BEAMLIST and IVBEAMS
+        mocks['copy'].assert_any_call('BEAMLIST', domain.workdir)
+        mocks['copy'].assert_any_call('IVBEAMS', domain.workdir)
 
         # LMAX updated for TL_VERSION <= 1.6.0
         assert domain.rpars.LMAX.max == main_rpars.LMAX.max
@@ -237,8 +251,9 @@ class TestInheritFromMain:
         # LMAX should NOT be updated (since TL_VERSION > 1.6.0)
         assert domain.rpars.LMAX.max != main_rpars.LMAX.max
 
-        # IVBEAMS copied
-        mocks['copy'].assert_called_once_with('IVBEAMS', domain.workdir)
+        # BEAMLIST and IVBEAMS copied
+        mocks['copy'].assert_any_call('BEAMLIST', domain.workdir)
+        mocks['copy'].assert_any_call('IVBEAMS', domain.workdir)
         # But no parameters modified
         mocks['modify'].assert_not_called()  # All consistent
         mocks['execute_in_dir'].assert_called_once_with(domain.workdir)
@@ -263,7 +278,8 @@ class TestInheritFromMain:
         # Each domain's inherit_from called separately
         for domain in domains:
             domain.rpars.inherit_from.assert_called_once()
-        assert mocks['copy'].call_count == len(domains)
+        n_files = 2  # BEAMLIST and IVBEAMS
+        assert mocks['copy'].call_count == n_files * len(domains)
         assert mocks['execute_in_dir'].call_count == len(domains)
 
         expect_calls = [
