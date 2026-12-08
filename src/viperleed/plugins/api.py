@@ -22,9 +22,9 @@ load_extensions).
 
 Besides the functions and the NO_PLUGINS_ARG constant defined here, the
 public API comprises the constants EXTENSION_POINTS and GROUP, and the
-classes DistributionInfo, Extension, and PluginLoadError. They are
-defined in the private module _registry: always import them from this
-module.
+classes DistributionInfo, Extension, PluginLoadError, and
+SkippedExtension. They are defined in the private module _registry:
+always import them from this module.
 """
 
 __authors__ = (
@@ -41,9 +41,11 @@ __all__ = (
     'DistributionInfo',
     'Extension',
     'PluginLoadError',
+    'SkippedExtension',
     'clear_cache',
     'get_extension',
     'iter_extensions',
+    'iter_skipped_extensions',
     'load_extensions',
     'set_third_party_enabled',
     'third_party_enabled',
@@ -57,6 +59,7 @@ from viperleed.plugins._registry import GROUP
 from viperleed.plugins._registry import DistributionInfo
 from viperleed.plugins._registry import Extension
 from viperleed.plugins._registry import PluginLoadError
+from viperleed.plugins._registry import SkippedExtension
 
 LOGGER = logging.getLogger(__name__)
 
@@ -78,6 +81,7 @@ def clear_cache():
     None.
     """
     _REGISTRY.extensions = None
+    _REGISTRY.skipped = None
 
 
 def get_extension(key):
@@ -129,6 +133,34 @@ def iter_extensions(prefix=''):
     for key, extension in _REGISTRY.get_extensions().items():
         if not prefix or key == prefix or key.startswith(f'{prefix}.'):
             yield extension
+
+
+def iter_skipped_extensions(prefix=''):
+    """Yield the extensions that were found, but cannot be used.
+
+    Extensions are skipped if their key is invalid, if their key
+    clashes with the one of another extension, or if they come from
+    a third-party plugin when third-party plugins are disabled. Each
+    skipped extension is reported only here: it is not available
+    via get_extension, iter_extensions, or load_extensions.
+
+    Parameters
+    ----------
+    prefix : str, optional
+        Which skipped extensions to yield. See iter_extensions.
+        Default is an empty string, i.e., yield all of them.
+
+    Yields
+    ------
+    skipped : SkippedExtension
+        The selected skipped extensions, and the reason why they
+        were skipped, sorted by key.
+    """
+    prefix = prefix.rstrip('.')
+    for skipped in _REGISTRY.get_skipped():
+        key = skipped.extension.key
+        if not prefix or key == prefix or key.startswith(f'{prefix}.'):
+            yield skipped
 
 
 def load_extensions(prefix='', base=None):

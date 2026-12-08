@@ -47,6 +47,45 @@ command-line tool. For example
 
 The functionality that comes with ViPErLEED itself is always available.
 
+
+.. _list_plugins:
+
+Listing the installed plugins
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+To see which extensions ViPErLEED finds, which package provides them, and
+which ones are skipped (and why), run
+
+.. code-block:: bash
+
+    viperleed plugins
+
+For example
+
+.. code-block:: console
+
+    $ viperleed plugins --load --prefix gui
+    Extensions:
+        gui.window.editor = some_plugin.gui:Editor
+            from some-plugin 1.0 (third-party)
+            loaded
+        gui.window.plotter = some_plugin.gui:Plotter
+            from some-plugin 1.0 (third-party)
+            load failed: ModuleNotFoundError: No module named 'pyqtgraph'
+    Skipped extensions:
+        gui.window.Viewer = other_plugin.gui:Viewer
+            from other-plugin 2.0 (third-party)
+            skipped: keys differ only in case: 'gui.window.Viewer', 'gui.window.viewer'
+        gui.window.viewer = some_plugin.gui:Viewer
+            from some-plugin 1.0 (third-party)
+            skipped: keys differ only in case: 'gui.window.Viewer', 'gui.window.viewer'
+
+Pass ``--prefix`` to list only some of the extensions (e.g.,
+``--prefix calc.backend``), ``--load`` to also import each extension and
+report those that cannot be loaded, and ``--no-plugins`` to see what is
+available without third-party plugins. The same is available as
+``python -m viperleed.plugins``. See also :ref:`cli_plugins`.
+
 .. note::
     Plugins are developed independently of ViPErLEED. Please report problems
     with a plugin to its authors, not to the ViPErLEED developers.
@@ -156,6 +195,8 @@ Its main functions are:
 - ``get_extension(key)``: return the handle of the extension with ``key``;
 - ``load_extensions(prefix, base=None)``: load all the extensions selected by
   ``prefix``, skipping those that fail;
+- ``iter_skipped_extensions(prefix)``: yield the extensions that were found
+  but are skipped (e.g., because of a clash), each with the reason;
 - ``set_third_party_enabled(enabled)`` and ``third_party_enabled()``: the
   programmatic equivalent of ``--no-plugins``. Pass ``NO_PLUGINS_ARG`` on
   the command line of ViPErLEED subprocesses when ``third_party_enabled()``

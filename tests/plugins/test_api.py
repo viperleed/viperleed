@@ -256,6 +256,67 @@ class TestIterExtensions:
         assert _fake_keys(prefix) == expect
 
 
+class TestIterSkippedExtensions:
+    """Tests for the iter_skipped_extensions function."""
+
+    @fixture(name='skipping_env')
+    def fixture_skipping_env(self, builtin_env):
+        """Return an environment with some skipped extensions."""
+        module = builtin_env.add_module('skipped')
+        builtin_env.add_distribution(_OTHER_PLUGIN, {
+            'calc.backend.search.Fake': f'{module}:Base',
+            'calc.backend.search.fake': f'{module}:Base',
+            'gui.window.Builtin': f'{module}:Base',
+            'gui.window.third': f'{module}:Base',
+            'invalid': f'{module}:Base',
+            })
+        return builtin_env
+
+    @staticmethod
+    def _skipped(prefix=''):
+        """Return a list of (key, distribution name, reason) tuples."""
+        return [(s.extension.key, s.extension.distribution.name, s.reason)
+                for s in plugins_api.iter_skipped_extensions(prefix)]
+
+    @pytest.mark.usefixtures('skipping_env')
+    def test_reasons(self):
+        """Check the reasons why extensions were skipped."""
+        case = "keys differ only in case: 'calc.backend.search.Fake', "
+        case += "'calc.backend.search.fake'"
+        multiple = (f'provided by more than one plugin: {_PLUGIN} 1.0, '
+                    f'{_OTHER_PLUGIN} 1.0')
+        assert self._skipped() == [
+            ('calc.backend.search.Fake', _OTHER_PLUGIN, case),
+            ('calc.backend.search.fake', _OTHER_PLUGIN, case),
+            ('gui.window.Builtin', _OTHER_PLUGIN,
+             "clashes with built-in 'gui.window.builtin'"),
+            ('gui.window.third', _PLUGIN, multiple),
+            ('gui.window.third', _OTHER_PLUGIN, multiple),
+            ('invalid', _OTHER_PLUGIN, 'invalid key'),
+            ]
+        assert _fake_keys() == ['gui.window.builtin']
+
+    @pytest.mark.usefixtures('skipping_env')
+    def test_prefix(self):
+        """Check selection of skipped extensions by prefix."""
+        skipped_keys = [key for key, *_ in self._skipped('calc.backend')]
+        assert skipped_keys == ['calc.backend.search.Fake',
+                                'calc.backend.search.fake']
+
+    @pytest.mark.usefixtures('builtin_env')
+    def test_third_party_disabled(self):
+        """Check that disabled third-party extensions are reported."""
+        plugins_api.set_third_party_enabled(False)
+        assert self._skipped() == [
+            ('gui.window.third', _PLUGIN, 'third-party plugins are disabled'),
+            ]
+
+    @pytest.mark.usefixtures('builtin_env')
+    def test_valid_only(self):
+        """Check that nothing is skipped if all extensions are valid."""
+        assert not self._skipped()
+
+
 class TestLoadExtensions:
     """Tests for the load_extensions function."""
 
@@ -480,6 +541,8 @@ class TestExtension:
                                  rf'1\.5.*{match}') as exc_info:
             extension.load()
         assert exc_info.value.__cause__ is not None
+        assert match in exc_info.value.reason
+        assert _PLUGIN not in exc_info.value.reason
 
     def test_load_keyboard_interrupt(self, make_extension):
         """Check that a keyboard interrupt during import propagates."""
@@ -490,8 +553,10 @@ class TestExtension:
     def test_load_wrong_base(self, make_extension):
         """Check complaints when the target does not subclass base."""
         extension = make_extension()
-        with pytest.raises(PluginLoadError, match='not a subclass of int'):
+        with pytest.raises(PluginLoadError,
+                           match='not a subclass of int') as exc_info:
             extension.load(base=int)
+        assert exc_info.value.reason.startswith('<class ')
 
     def test_no_distribution(self):
         """Check an extension whose entry point has no distribution."""

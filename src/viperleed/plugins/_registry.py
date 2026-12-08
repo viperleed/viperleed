@@ -1,10 +1,10 @@
 """Module _registry of viperleed.plugins.
 
 Discovery of extensions to ViPErLEED, and its state in the current
-process: the extensions found, and whether third-party plugins are
-enabled. This module is private: the plugin API is module api of
-this package, which makes available the public classes and
-constants defined here.
+process: the extensions found, those skipped, and whether
+third-party plugins are enabled. This module is private: the plugin
+API is module api of this package, which makes available the public
+classes and constants defined here.
 
 Module api imports from this module, never the other way round: do
 not import api here, to prevent cyclic imports.
@@ -59,6 +59,20 @@ _KEY_PATTERN = re.compile(r'[\w-]+(\.[\w-]+)+')
 
 class PluginLoadError(Exception):
     """An extension could not be loaded."""
+
+    def __init__(self, message, reason=''):
+        """Initialize the exception.
+
+        Parameters
+        ----------
+        message : str
+            The full message, naming the extension and the reason.
+        reason : str, optional
+            Only why the extension could not be loaded. If not given,
+            `message` is used. Default is an empty string.
+        """
+        super().__init__(message)
+        self.reason = reason or message
 
 
 @dataclass(frozen=True)
@@ -229,8 +243,25 @@ class Extension:
         """Raise PluginLoadError for this extension, giving `reason`."""
         raise PluginLoadError(
             f'Cannot load extension {self.key!r} ({self.value}) '
-            f'from {self.distribution}. {reason}'
+            f'from {self.distribution}. {reason}',
+            reason=reason,
             ) from cause
+
+
+@dataclass(frozen=True)
+class SkippedExtension:
+    """An extension that was found, but cannot be used.
+
+    Attributes
+    ----------
+    extension : Extension
+        The extension skipped. Its target is not loaded.
+    reason : str
+        Why the extension was skipped.
+    """
+
+    extension: Extension
+    reason: str
 
 
 def _is_subclass(obj, base):
@@ -243,28 +274,54 @@ def _normalize(dist_name):
     return re.sub(r'[-_.]+', '-', dist_name).lower()
 
 
-# Just a container of process-wide state, with discovery logic
-# pylint: disable-next=too-few-public-methods
+def _skipped_sort_key(skipped):
+    """Return a key for sorting SkippedExtension objects."""
+    extension = skipped.extension
+    return extension.key, _normalize(extension.distribution.name)
+
+
 class _Registry:
     """The extensions of the current process, and their discovery."""
 
     def __init__(self):
         """Initialize an empty registry with third-party plugins on."""
         self.extensions = None
+        self.skipped = None
         self.third_party_enabled = True
 
     def get_extensions(self):
         """Return a sorted {key: Extension} dict of valid extensions."""
-        if self.extensions is None:
-            self.extensions = self._discover()
+        if self.extensions is None or self.skipped is None:
+            self.extensions, skipped = self._discover()
+            self.skipped = sorted(skipped, key=_skipped_sort_key)
         return self.extensions
 
+    def get_skipped(self):
+        """Return a list of SkippedExtension sorted by key."""
+        self.get_extensions()
+        return self.skipped
+
     def _discover(self):
-        """Return a {key: Extension} dict of the extensions found."""
+        """Return the extensions found.
+
+        Returns
+        -------
+        extensions : dict
+            Keys are the keys of the valid extensions, values the
+            corresponding Extension objects. Sorted by key.
+        skipped : list
+            SkippedExtension objects for the extensions found that
+            cannot be used.
+        """
         candidates = defaultdict(list)  # Keys that differ only in case
+        skipped = []
         for entry_point in entry_points(group=GROUP):
             extension = Extension(entry_point)
             if not self.third_party_enabled and not extension.is_builtin:
+                skipped.append(SkippedExtension(
+                    extension,
+                    'third-party plugins are disabled'
+                    ))
                 continue
             if not _KEY_PATTERN.fullmatch(extension.key):
                 LOGGER.warning(
@@ -272,11 +329,13 @@ class _Registry:
                     f'{extension.distribution}: invalid key. Keys must be '
                     'of the form <component>.<extension point>.<name>.'
                     )
+                skipped.append(SkippedExtension(extension, 'invalid key'))
                 continue
             candidates[extension.key.casefold()].append(extension)
         extensions = {}
         for _, clashing in sorted(candidates.items()):
-            extension = self._resolve_clash(clashing)
+            extension, skipped_here = self._resolve_clash(clashing)
+            skipped.extend(skipped_here)
             if not extension:
                 continue
             key = extension.key
@@ -287,11 +346,11 @@ class _Registry:
                              'extension point. It may be used by a newer '
                              'version of ViPErLEED or by another plugin.')
             extensions[key] = extension
-        return dict(sorted(extensions.items()))
+        return dict(sorted(extensions.items())), skipped
 
     @staticmethod
     def _resolve_clash(extensions):
-        """Return the one extension to be used, or None.
+        """Return the one extension to be used, and the skipped ones.
 
         Parameters
         ----------
@@ -305,12 +364,18 @@ class _Registry:
             only third-party extension. None if there are more
             third-party extensions, from different distributions
             or with keys that differ in case.
+        skipped : list
+            SkippedExtension objects for all the other extensions.
         """
         builtins = sorted((e for e in extensions if e.is_builtin),
                           key=attrgetter('key'))
         third_party = [e for e in extensions if not e.is_builtin]
         if builtins:
-            builtin = builtins[0]
+            builtin, *other_builtins = builtins
+            skipped = [
+                SkippedExtension(e, f'clashes with built-in {builtin.key!r}')
+                for e in (*other_builtins, *third_party)
+                ]
             for extension in third_party:
                 same_key = (
                     'this key' if extension.key == builtin.key
@@ -321,27 +386,29 @@ class _Registry:
                     f'{extension.distribution}: {same_key} is used by a '
                     'built-in extension.'
                     )
-            return builtin
+            return builtin, skipped
         providers = {_normalize(e.distribution.name): str(e.distribution)
                      for e in third_party}
         provided_by = ', '.join(providers.values())
         keys = sorted({e.key for e in third_party})
         if len(keys) > 1:
             clashing = ', '.join(repr(k) for k in keys)
+            reason = f'keys differ only in case: {clashing}'
             LOGGER.warning(
                 f'Skipping extensions {clashing} from {provided_by}: their '
                 'keys differ only in case. Keys must be unique, ignoring '
                 'case.'
                 )
-            return None
+            return None, [SkippedExtension(e, reason) for e in third_party]
         if len(providers) > 1:
+            reason = f'provided by more than one plugin: {provided_by}'
             LOGGER.warning(
                 f'Skipping extension {keys[0]!r}: it is provided by more '
                 f'than one plugin ({provided_by}). Uninstall all but one of '
                 'them to use it.'
                 )
-            return None
-        return third_party[0]
+            return None, [SkippedExtension(e, reason) for e in third_party]
+        return third_party[0], []
 
 
 _REGISTRY = _Registry()
