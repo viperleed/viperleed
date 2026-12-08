@@ -172,6 +172,7 @@ class TestViPErLEEDSelectPlugin:
         window = selector._open_modules['third']
         qtbot.waitExposed(window)
         assert window.extension is selector._windows['third'].extension
+        assert not window.is_core
         closed = selector.close()
         assert closed
         assert selector._open_modules['third'] is None
