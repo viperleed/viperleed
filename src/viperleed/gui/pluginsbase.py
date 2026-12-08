@@ -11,9 +11,11 @@ that is present on all subclasses of ViPErLEEDPluginBase.
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2021-06-29'
 __license__ = 'GPLv3+'
+
+import sys
 
 from PyQt5 import QtCore as qtc
 from PyQt5 import QtGui as qtg
@@ -22,6 +24,13 @@ from PyQt5 import QtWidgets as qtw
 from viperleed.gui.constants import LOGO
 from viperleed.gui.helpers import resources_path
 from viperleed.gui.widgets.lib import AllGUIFonts
+
+if sys.version_info >= (3, 10):
+    import importlib.resources as importlib_resources
+else:
+    # The backport handles also packages on sys.path, and namespace
+    # packages. See also viperleed.calc.lib.matplotlib_utils.
+    import importlib_resources
 
 
 def logo_one_line():
@@ -43,7 +52,29 @@ def logo_one_line():
 # __path__ of the __module__ that defines the plug-in class.
 
 class ViPErLEEDPluginBase(qtw.QMainWindow):
-    """Base class for the main window of a ViPErLEED plug-in."""
+    """Base class for the main window of a ViPErLEED plug-in.
+
+    Windows are registered as extensions with key 'gui.window.<name>'
+    (see viperleed.plugins), and can then be opened from the window
+    selector of ViPErLEED (see viperleed.gui.selectplugin).
+
+    Attributes
+    ----------
+    extension : Extension or None
+        The viperleed.plugins.api.Extension from which this
+        window was loaded. Set by the window selector after the window
+        has been created. None if the window was created otherwise.
+    selector_icon : str
+        Class attribute. Path to the image shown on the button that
+        opens this window in the window selector, relative to the
+        top-level package of the module that defines the class
+        (e.g., 'icons/my_window.png' for an image in folder 'icons'
+        of package 'my_plugin', if the class is in module
+        'my_plugin.window'). The image should be about 200x122
+        pixels. If empty, the button shows the name of the window.
+    """
+
+    selector_icon = ''
 
     module_closed = qtc.pyqtSignal(object)  # The class being destroyed
 
@@ -72,6 +103,7 @@ class ViPErLEEDPluginBase(qtw.QMainWindow):
         """
         super().__init__(parent)
         self.name = name
+        self.extension = None
         self.about_action = qtw.QAction("About")
         self.__about = AboutViPErLEED(module_name=name,
                                       module_description=description)
@@ -129,6 +161,23 @@ class ViPErLEEDPluginBase(qtw.QMainWindow):
         if self.new_screen != self.old_screen:
             self.screen_changed.emit(self.old_screen, self.new_screen)
             self.old_screen = self.new_screen
+
+    @classmethod
+    def selector_icon_path(cls):
+        """Return the absolute path to the selector_icon of this class.
+
+        Returns
+        -------
+        path : str
+            The path to the image file referenced by selector_icon,
+            relative to the top-level package of the module of this
+            class. The file may not exist. An empty string if no
+            selector_icon is given.
+        """
+        if not cls.selector_icon:
+            return ''
+        package = cls.__module__.partition('.')[0]
+        return str(importlib_resources.files(package) / cls.selector_icon)
 
     # TODO: check that it works nicely with multiple
     # monitors and different DPIs & scaling!

@@ -49,6 +49,7 @@ from viperleed.gui.widgets.lib import AllGUIFonts
 @broadcast_mouse
 class LEEDPatternSimulator(ViPErLEEDPluginBase):
 
+    selector_icon = 'gui/icons/pattern_simulator.png'
     version = __version__
 
     extStr = default_input_file_extensions()

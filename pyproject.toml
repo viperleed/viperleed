@@ -89,6 +89,12 @@ classifiers = [
 
     # TODO: add [project.gui_scripts]
 
+    # Built-in extensions. They are registered in the same way as those
+    # of third-party plugins. See viperleed.plugins and the "Plugins"
+    # page of the documentation. Re-install after changing them.
+    [project.entry-points.'viperleed.plugins']
+    'gui.window.pattern_simulator' = 'viperleed.gui.leedsim.mainwindow_old:LEEDPatternSimulator'
+
     [project.optional-dependencies]
     GUI = [
         'PyQt5>=5.15',  # As MIN_VERSIONS in gui.qt_compat.binding
