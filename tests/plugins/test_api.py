@@ -7,7 +7,9 @@ The tests use the real discovery mechanism: they write fake installed
 distributions (a <name>-<version>.dist-info folder with METADATA and
 entry_points.txt) and fake plugin modules in a temporary folder that
 is prepended to sys.path. A fake 'viperleed' distribution there hides
-the real one, and provides the built-in extensions.
+the real one (and its built-in extensions), and provides the built-in
+extensions of the tests, if any. All the other distributions that are
+installed in the environment, i.e., any real plugin, are hidden too.
 """
 
 __authors__ = (
@@ -37,6 +39,7 @@ _BASE_MODULE = (
     'class Base:\n'
     '    pass\n'
     )
+_FAKE_MARKER = 'VIPERLEED_TEST_FAKE'  # A file in each fake dist-info
 _MODULE_PREFIX = 'fake_viperleed_plugin_'
 _PLUGIN = 'fake-plugin'
 _OTHER_PLUGIN = 'other-fake-plugin'
@@ -52,6 +55,9 @@ class _FakeEnvironment:
     def add_distribution(self, name, entry_points, version='1.0', *,
                          clear_cache=True, **meta):
         """Write a dist-info folder for distribution `name`.
+
+        An existing distribution with the same name and version
+        is replaced.
 
         Parameters
         ----------
@@ -76,7 +82,7 @@ class _FakeEnvironment:
         """
         folder_name = name.replace('-', '_')
         dist_info = self.path / f'{folder_name}-{version}.dist-info'
-        dist_info.mkdir()
+        dist_info.mkdir(exist_ok=True)  # Replace an existing one
         metadata = ['Metadata-Version: 2.1',
                     f'Name: {name}',
                     f'Version: {version}']
@@ -86,6 +92,7 @@ class _FakeEnvironment:
             metadata.extend(f'{tag}: {v}' for v in values)
         (dist_info / 'METADATA').write_text('\n'.join(metadata) + '\n',
                                             encoding='utf-8')
+        (dist_info / _FAKE_MARKER).write_text('', encoding='utf-8')
         eps = (f'{key} = {value}' for key, value in entry_points.items())
         (dist_info / 'entry_points.txt').write_text(
             f'[{plugins_api.GROUP}]\n' + '\n'.join(eps) + '\n',
@@ -111,11 +118,24 @@ class _FakeEnvironment:
 
 @fixture(name='env')
 def fixture_env(tmp_path, monkeypatch):
-    """Return an empty fake environment on sys.path, then clean up."""
+    """Return an empty fake environment on sys.path, then clean up.
+
+    Only the fake distributions of the environment are discovered.
+    """
+    real_entry_points = _registry.entry_points
+
+    def _fake_entry_points(**kwargs):
+        return [ep for ep in real_entry_points(**kwargs)
+                if ep.dist is not None
+                and ep.dist.read_text(_FAKE_MARKER) is not None]
+
+    monkeypatch.setattr(_registry, 'entry_points', _fake_entry_points)
     monkeypatch.syspath_prepend(str(tmp_path))
     plugins_api.set_third_party_enabled(True)
     plugins_api.clear_cache()
-    yield _FakeEnvironment(tmp_path)
+    env = _FakeEnvironment(tmp_path)
+    env.add_distribution('viperleed', {}, version='0.0.0')  # Hide real one
+    yield env
     plugins_api.set_third_party_enabled(True)
     plugins_api.clear_cache()
     for module in [m for m in sys.modules if m.startswith(_MODULE_PREFIX)]:
