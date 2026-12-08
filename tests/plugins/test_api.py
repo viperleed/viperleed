@@ -26,6 +26,7 @@ import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
 
+from viperleed.cli_base import ViPErLEEDCLI
 from viperleed.plugins import _registry
 from viperleed.plugins import api as plugins_api
 from viperleed.plugins.api import DistributionInfo
@@ -275,6 +276,35 @@ class TestLoadExtensions:
 
 class TestThirdPartyEnabled:
     """Tests for disabling third-party plugins."""
+
+    _cli_args = {
+        'parent': [plugins_api.NO_PLUGINS_ARG, 'child'],
+        'child': ['child', plugins_api.NO_PLUGINS_ARG],
+        }
+
+    @fixture(name='cli')
+    def fixture_cli(self):
+        """Return a parent CLI with one child."""
+        parent = type('ParentCLI', (ViPErLEEDCLI,), {})
+        child = type('ChildCLI', (ViPErLEEDCLI,), {}, cli_name='child')
+        parent.register_child(child)
+        return parent()
+
+    @pytest.mark.usefixtures('builtin_env')
+    @parametrize(args=_cli_args.values(), ids=_cli_args)
+    def test_cli(self, args, cli):
+        """Check that --no-plugins disables third-party plugins."""
+        assert _fake_keys() == ['gui.window.builtin', 'gui.window.third']
+        cli.parse_cli_args(args)
+        assert not plugins_api.third_party_enabled()
+        assert _fake_keys() == ['gui.window.builtin']
+
+    @pytest.mark.usefixtures('builtin_env')
+    def test_cli_not_given(self, cli):
+        """Check that plugins stay enabled without --no-plugins."""
+        args = cli.parse_cli_args(['child'])
+        assert not hasattr(args, 'no_plugins')
+        assert plugins_api.third_party_enabled()
 
     def test_no_clash_when_disabled(self, builtin_env, caplog):
         """Check that disabled third-party plugins cause no warnings."""

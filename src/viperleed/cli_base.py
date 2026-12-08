@@ -8,7 +8,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2024-03-26'
 __license__ = 'GPLv3+'
 
@@ -26,6 +26,7 @@ import sys
 from viperleed import __version__
 from viperleed.calc.lib.string_utils import harvard_commas
 from viperleed.calc.lib.string_utils import parent_name
+from viperleed.plugins import api as plugins_api
 
 
 # Default name of the submodules of package utilities
@@ -497,6 +498,13 @@ class ViPErLEEDCLI:
                             help='print version number',
                             action='version',
                             version=msg)
+        # SUPPRESS: subparsers must not override with their default
+        # (False) the value given to a parent parser. This way, the
+        # attribute is there only if the argument is given anywhere.
+        parser.add_argument(plugins_api.NO_PLUGINS_ARG,
+                            help='do not load third-party plugins',
+                            action='store_true',
+                            default=argparse.SUPPRESS)
 
     def add_parser_arguments(self, parser):
         """Add CLI arguments for this utility to `parser`.
@@ -586,10 +594,18 @@ class ViPErLEEDCLI:
         Returns
         -------
         parsed_args : argparse.Namespace
+
+        Notes
+        -----
+        If the global --no-plugins argument was given, this method
+        also disables third-party plugins for the current process.
         """
-        if isinstance(args, argparse.Namespace):
-            return args  # Parsed already by someone else
-        return self.parser.parse_args(args)
+        if not isinstance(args, argparse.Namespace):
+            args = self.parser.parse_args(args)
+        # else: Parsed already by someone else
+        if getattr(args, 'no_plugins', False):
+            plugins_api.set_third_party_enabled(False)
+        return args
 
 
 class ViPErLEEDCLIWithAutoChildren(ViPErLEEDCLI):
