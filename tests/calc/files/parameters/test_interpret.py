@@ -35,6 +35,7 @@ from viperleed.calc.files.parameters.checker import ParametersChecker
 from viperleed.calc.files.parameters.known_parameters import is_deprecated
 from viperleed.calc.files.parameters.utils import Assignment
 from viperleed.calc.files.parameters.utils import NumericBounds as Bounds
+from viperleed.calc.lib import fortran_utils
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
 
@@ -139,9 +140,14 @@ class _TestInterpretBase:
         attr = self.rpars_value(interpreter)
         assert expected == pytest.approx(attr)
 
-    def check_raises(self, interpreter, value_str, exc, **kwargs):
-        """Assert that an attempt to interpret raises an exc."""
-        with pytest.raises(exc):
+    def check_raises(self, interpreter, value_str, exc,
+                     exc_match=None, **kwargs):
+        """Assert that an attempt to interpret raises an exc.
+
+        If `exc_match` is given, also check that the message of the
+        exception matches it, as in pytest.raises.
+        """
+        with pytest.raises(exc, match=exc_match):
             self.interpret(interpreter, value_str, **kwargs)
 
     def rpars_value(self, interpreter):
@@ -159,10 +165,12 @@ class TestNumericalParameter(_TestInterpretBase):
         'int at bound': ('100', Bounds(type_=int, range_=(0, 100)), 100),
         'float at bound': ('-0.5', Bounds(range_=(-0.5, 1)), -0.5),
         'float modulo': ('2.5',
-                         Bounds(range_=(0, 2), out_of_range_event='modulo'),
+                         Bounds(range_=(0, 2), accept_limits=(True, False),
+                                out_of_range_event='modulo'),
                          0.5),
         'int modulo': ('12',
                        Bounds(type_=int, range_=(0, 10),
+                              accept_limits=(True, False),
                               out_of_range_event='modulo'),
                        2),
         }
@@ -234,7 +242,8 @@ class TestAverageBeams(_TestInterpretBase):
     param = 'AVERAGE_BEAMS'
     valid = {'off': ('off', False),
              'all': ('all', (0.0, 0.0)),
-             'custom': ('45.0 60', (45.0, 60.0)), }
+             'custom': ('45.0 60', (45.0, 60.0)),
+             'negative theta': ('-30 30', (30.0, 210.0)), }
     invalid = {
         'invalid input': ('invalid input', err.ParameterFloatConversionError),
         }
@@ -259,6 +268,10 @@ class TestBeamIncidence(_TestInterpretBase):
         'negative theta': ('-30 30', (30.0, 210.0)),
         'comma': ('THETA 19.3, PHI 138', (19.3, 138)),
         'comma swap': ('phi 37, THETA 21', (21.0, 37.0)),
+        'phi 360': ('20 360', (20.0, 0.0)),
+        'phi comma 360': ('THETA 20, PHI 360', (20.0, 0.0)),
+        'phi above 360': ('20 725', (20.0, 5.0)),
+        'phi negative': ('20 -10', (20.0, 350.0)),
         }
     invalid = {
         'not float': ('invalid input', '', err.ParameterFloatConversionError),
@@ -283,10 +296,11 @@ class TestBeamIncidence(_TestInterpretBase):
 
     @parametrize('val,expect', valid.values(), ids=valid)
     def test_interpret_valid(self, val, expect, interpreter):
-        """Check interpretation of valid BEAM_INCIDENCE into THETA and PHI."""
+        """Check interpretation of valid BEAM_INCIDENCE."""
         self.interpret(interpreter, val)
         rpars = interpreter.rpars
-        assert (rpars.THETA, rpars.PHI) == expect
+        incidence = rpars.BEAM_INCIDENCE
+        assert (incidence.theta, incidence.phi) == expect
 
     @parametrize('val,flag,exc', invalid.values(), ids=invalid)
     def test_interpret_invalid(self, val, flag, exc, interpreter):
@@ -613,6 +627,9 @@ class TestFortranComp(_TestInterpretBase):
         if os.name == 'nt' and val == 'ifort':
             self._check_default_ifort_on_windows(*compiler)
             return
+        if os.name == 'nt' and val == 'gfortran':
+            self._check_default_gfortran_on_windows(*compiler)
+            return
         if pre is not None:
             with subtests.test('Check pre'):
                 assert pre in compiler[0]
@@ -642,6 +659,14 @@ class TestFortranComp(_TestInterpretBase):
         compiler, post = rpars.FORTRAN_COMP_MPI
         assert compiler == expect
         assert not post
+
+    @staticmethod
+    def _check_default_gfortran_on_windows(pre, post):
+        """Check the default flags for gfortran on Windows."""
+        blas = ('-lopenblas' if fortran_utils.gfortran_finds_openblas()
+                else '-llapack -lpthread -lblas')
+        assert pre == 'gfortran -O2'
+        assert post == f'{blas} -fbacktrace'
 
     def _check_default_ifort_on_windows(self, pre, post):
         """Check the default flags for ifort on Windows."""
@@ -1105,21 +1130,50 @@ class TestRun(_TestInterpretBase):
         'single': ('1', [0, 1]),
         'multiple': ('1 2 3', [0, 1, 2, 3]),
         'range': ('1-3', [0, 1, 2, 3]),
+        'colon range': ('ref:search', [0, 1, 2, 3]),
+        'colon number': ('1:search', [0, 1, 2, 3]),
+        'colon superpos': ('search:superpos', [0, 3, 31]),
+        'hyphen names': ('ref-search', [0, 1, 2, 3]),
+        'hyphen name number': ('init-3', [0, 1, 2, 3]),
+        'rfactor end': ('0-11', [0, 1, 11]),
+        'side section apart': ('1-3 5', [0, 1, 2, 3, 5]),
+        'underscore calc': ('ref_calc delta_amplitudes', [0, 1, 2]),
         }
-    invalid = {'section': ('invalid', err.ParameterValueError),
-               'empty': ('', err.ParameterHasNoValueError),
-               'syntax underscore': ('1 _ 2', err.ParameterValueError),
-               'syntax section': ('1, x', err.ParameterValueError)}
+    invalid = {
+        'section': ('invalid', err.ParameterValueError, None),
+        'empty': ('', err.ParameterHasNoValueError, None),
+        'syntax underscore': ('1 _ 2', err.ParameterValueError, None),
+        'syntax section': ('1, x', err.ParameterValueError, None),
+        'colon in name': ('super:pos', err.ParameterValueError,
+                          'CalcSection'),
+        'three-part range': ('ref:search:x', err.ParameterValueError,
+                             'CalcSection'),
+        'reversed range': ('search:ref', err.ParameterValueError,
+                           'CalcSection'),
+        'side section end': ('2-err', err.ParameterValueError,
+                             'List other sections'),
+        'side section number': ('1-5', err.ParameterValueError,
+                                'List other sections'),
+        'rfactor start': ('11-3', err.ParameterValueError,
+                          'List other sections'),
+        'hyphen calc': ('ref-calc', err.ParameterValueError,
+                        "Use 'ref_calc'"),
+        'hyphen amplitudes': ('delta-amplitudes', err.ParameterValueError,
+                              "Use 'delta_amplitudes'"),
+        'hyphen opt': ('fd-opt', err.ParameterValueError, "Use 'fd_opt'"),
+        'hyphen in range': ('ref-calc:search', err.ParameterValueError,
+                            "Use 'ref_calc:search'"),
+        }
 
     @parametrize('val,expect', valid.values(), ids=valid)
     def test_interpret_valid(self, val, expect, interpreter):
         """Check correct interpretation of valid RUN."""
         self.check_assigned(interpreter, val, expect)
 
-    @parametrize('val,exc', invalid.values(), ids=invalid)
-    def test_interpret_invalid(self, val, exc, interpreter):
+    @parametrize('val,exc,match', invalid.values(), ids=invalid)
+    def test_interpret_invalid(self, val, exc, match, interpreter):
         """Ensure invalid RUN raises exceptions."""
-        self.check_raises(interpreter, val, exc)
+        self.check_raises(interpreter, val, exc, exc_match=match)
 
 
 class TestSearchBeams(_TestInterpretBase):

@@ -135,9 +135,6 @@ _PRESETS = {
 POSCARS_WITH_LITTLE_SYMMETRY_INFO = (
     _get_poscar_info('POSCAR_Fe3O4_SCV', 83, 'cmm', (51, False),
                      _PRESETS['Fe3O4']),
-    _get_poscar_info('POSCAR_Al2O3_NiAl(111)_cHole_20061025',
-                     {'Ni': 402, 'Al': 134+132+188, 'O': 188+213},
-                     'p3'),
     _get_poscar_info('POSCAR_Cu2O(111)_1x1_surplus_oxygen', 66, 'p3m1'),
     _get_poscar_info('POSCAR_SiC_H', 17, 'p3m1',),
     )
@@ -355,6 +352,21 @@ class CasePOSCARSlabs:
             )
         return self.case_poscar(info)
 
+    def case_poscar_al2o3_nial111(self):
+        """Return an Al2O3/NiAl(111) slab, with its bulk repeat vector."""
+        info = _get_poscar_info('POSCAR_Al2O3_NiAl(111)_cHole_20061025',
+                                {'Ni': 402, 'Al': 134+132+188, 'O': 188+213},
+                                'p3')
+        # calc's default bulk detection (BULK_LIKE_BELOW) finds no
+        # repeat vector here because of issue #653, so BULK_REPEAT
+        # is given: the ABC in-plane shift and the spacing of the
+        # Ni3Al(111) layers.
+        info.param_presets = {
+            'BULK_REPEAT': np.array((-2.535, 1.46358, 2.06982)),
+            }
+        info.bulk.repeat = tuple(info.param_presets['BULK_REPEAT'])
+        return self.case_poscar(info)
+
     @case(tags=Tag.NON_MINIMAL_CELL)
     def case_poscar_ir111_2rt3(self):
         """Return a non-minimal (2sqrt3 x 2sqrt3)R30 slab of fcc(111)."""
@@ -523,6 +535,30 @@ class CaseBulkSlabs:
         info.bulk.periods = [1]
         return slab, param, info
 
+    @case(tags=Tag.BULK)
+    def case_al2o3_nial111_bulk(self):
+        """Return the bulk of the Al2O3/NiAl(111) POSCAR.
+
+        The bulk is one Ni3Al(111) layer per cell, ABC-stacked.
+        An independent check of the 3D bulk (all in-plane
+        operations of the hexagonal lattice, with and without
+        translations along the bulk repeat vector) gives 3m,
+        with mirrors perpendicular to the in-plane unit vectors,
+        i.e., p3m1. The layer itself is p6m: the group of the
+        bulk is lower because of the stacking.
+        """
+        surf, param, info = CasePOSCARSlabs().case_poscar_al2o3_nial111()
+        surf.make_bulk_slab(param)
+        surf.ensure_minimal_bulk_ab_cell(param)
+        # The in-cell group is p6m for this bulk, but p3m1 for the
+        # double_bulk variant: do not propagate it
+        info.symmetry.hermann = ''
+        info.bulk.plane_group = 'p3m1'
+        info.bulk.screw_orders = set()
+        info.bulk.n_glide_planes = 0
+        info.bulk.periods = []  # Ni and Al sublayers differ
+        return surf.bulkslab, param, info
+
 
 @parametrize(bulk=CaseBulkSlabs.all_slabs(), ids=make_poscar_ids('thick_bulk'))
 @case(tags=(Tag.BULK, Tag.THICK_BULK))
@@ -535,8 +571,10 @@ def case_double_bulk(bulk):
     param.BULK_REPEAT *= 2
     info.bulk.repeat = tuple(param.BULK_REPEAT)
 
-    # Propagate sublayer periods information
-    info.bulk.periods += [2*p for p in info.bulk.periods]
+    # Propagate sublayer periods information: the periods of the
+    # original slab, plus the whole original slab as a period
+    slab.create_sublayers(param.SYMMETRY_EPS.z)
+    info.bulk.periods += [slab.n_sublayers]
 
     # Propagate symmetry information by using duplicate atoms
     sym_info = info.symmetry

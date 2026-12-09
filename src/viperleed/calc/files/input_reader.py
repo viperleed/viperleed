@@ -12,7 +12,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2024-10-03'
 __license__ = 'GPLv3+'
 
@@ -25,6 +25,7 @@ import logging
 from pathlib import Path
 
 from viperleed.calc.constants import LOG_VERY_VERBOSE
+from viperleed.calc.lib.string_utils import strip_comments
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ class InputReader(Iterator):
         for line in self.stream:
             self._current_line += 1
             try:
-                return self._read_one_line(line)
+                return self._read_one_line(strip_comments(line))
             except ShouldSkipLineError:
                 line = line.rstrip('\n')
                 if self.noisy and line:
@@ -85,7 +86,9 @@ class InputReader(Iterator):
         Parameters
         -------------
         line : str
-            A single line read from `self.stream.`
+            A single line read from `self.stream`, stripped of
+            comments (starting with '!', '#', or '%') as well as
+            of leading and trailing white space. May be empty.
 
         Returns
         --------
