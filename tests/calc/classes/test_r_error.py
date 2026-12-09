@@ -77,7 +77,7 @@ def test_error_estimates_with_var_r(r_type):
     """Check var(R) and error bounds of the Pendry and smooth R."""
     error = _make_geo_error(r_type)
     assert error.var_r == pytest.approx(_VAR_R)
-    assert error.get_error_estimates == pytest.approx(_BOUNDS)
+    assert error.error_estimates == pytest.approx(_BOUNDS)
     var_r_info = ioerrorcalc.extract_var_r([error])
     assert var_r_info == {'geo': error.var_r, 'vib': None, 'occ': None}
 
@@ -87,7 +87,7 @@ def test_no_error_estimates_without_var_r(r_type):
     """Check that R2 and ZJ give no var(R) and no error bounds."""
     error = _make_geo_error(r_type)
     assert error.var_r is None
-    assert error.get_error_estimates == (None, None)
+    assert error.error_estimates == (None, None)
     assert not any(ioerrorcalc.extract_var_r([error]).values())
     with pytest.raises(ValueError, match='Pendry or the smooth'):
         error.calc_var_r(_V0I, _E_RANGE)
