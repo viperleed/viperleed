@@ -141,7 +141,7 @@ class TestDeprecatedParameter:
         """Check that interpreting a deprecated parameter warns."""
         with caplog.at_level(logging.WARNING):
             rpars = self._interpret_fake(mocker, ('0.0.1', None))
-        assert 'PARAMETER fakedeprecated is deprecated' in caplog.text
+        assert 'PARAMETER FAKEDEPRECATED is deprecated' in caplog.text
         assert rpars.halt >= 3
 
     def test_not_deprecated_yet(self, mocker, caplog):

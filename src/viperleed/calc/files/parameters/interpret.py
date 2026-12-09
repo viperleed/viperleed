@@ -158,11 +158,11 @@ def interpret(rpars, slab=None, silent=False):
 def _with_dynamic_methods(cls):
     """Attach dynamically generated methods to the ParameterInterpreter cls."""
 
-    def _interpret_deprecated(interpreter_method, param):
+    def _interpret_deprecated(interpreter_method):
         """Interpret a deprecated PARAMETER."""
         @wraps(interpreter_method)
         def _wrapper_method(self, assignment, **kwargs):
-            if warn_if_deprecated(param, __version__):
+            if warn_if_deprecated(assignment.parameter, __version__):
                 self.rpars.setHaltingLevel(3)
             interpreter_method(self, assignment, **kwargs)
         return _wrapper_method
@@ -181,7 +181,7 @@ def _with_dynamic_methods(cls):
         *_, param = method_name.split('interpret_')
         if not is_deprecated(param, __version__):
             continue
-        setattr(cls, method_name, _interpret_deprecated(method, param))
+        setattr(cls, method_name, _interpret_deprecated(method))
     return cls
 
 
