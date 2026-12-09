@@ -14,6 +14,7 @@ from viperleed.calc.classes.rparams.special.energy_range import IVShiftRange
 from viperleed.calc.classes.rparams.special.r_factor_type import RFactorType
 from viperleed.calc.files import iorfactor
 from viperleed.calc.files.beams import readOUTBEAMS
+from viperleed.calc.sections import errorcalc
 from viperleed.calc.sections import rfactor as rfactor_section
 
 from .conftest import make_rparams
@@ -146,3 +147,46 @@ def test_for_error_leaves_rparams_untouched(r_type, error_setup,
     assert rpars.stored_R['superpos'] == (0.5, 0.4, 0.6)
     assert not pdf_calls
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize('r_type', _TYPES)
+def test_errorcalc_gets_r_per_displacement_step(r_type, error_setup,
+                                                mocker, monkeypatch,
+                                                tmp_path):
+    """Check that errorcalc builds R_Error with one R per step."""
+    monkeypatch.chdir(tmp_path)
+    rpars, _ = error_setup(r_type)
+    steps = [-0.15, -0.05, 0.05, 0.15]
+    assert len(steps) == _N_VARIATIONS
+    atom = mocker.MagicMock(num=1, el='O', disp_geo={'all': steps})
+    atom.displist[0].disp_labels = {'geo': 'z'}
+    atom.displist[0].disp_lin_steps = {'geo': steps}
+    rpars.search_atlist = [atom]
+    rpars.searchpars = [mocker.MagicMock(atom=atom,
+                                         steps=len(steps),
+                                         el='O',
+                                         mode='geo')]
+    rpars.disp_blocks = [None]
+    rpars.search_index = 0
+    monkeypatch.setattr(rpars, 'generateSearchPars', mocker.MagicMock())
+    mocker.patch.object(rpars, 'total_energy_range', return_value=100.0)
+    # The superpos output is already in rpars.superpos_specout
+    module = 'viperleed.calc.sections.errorcalc'
+    mocker.patch(f'{module}.section_deltas')
+    mocker.patch(f'{module}.section_superpos')
+    mocker.patch(f'{module}.readDISPLACEMENTS_block',
+                 side_effect=lambda *_, only_mode: only_mode == 'geo')
+    generate_csv = mocker.patch(f'{module}.ioerrorcalc.generate_errors_csv',
+                                return_value=('', {}))
+    for name in ('write_errors_archive',
+                 'write_errors_summary_csv',
+                 'make_errors_figs',
+                 'write_errors_pdf'):
+        mocker.patch(f'{module}.ioerrorcalc.{name}')
+
+    errorcalc.errorcalc(mocker.MagicMock(), rpars)
+
+    (errors,), _ = generate_csv.call_args  # .args needs Python 3.8
+    assert len(errors) == 1
+    assert len(errors[0].rfacs) == _N_VARIATIONS
+    assert len(set(errors[0].rfacs)) == _N_VARIATIONS
