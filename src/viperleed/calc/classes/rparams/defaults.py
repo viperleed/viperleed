@@ -41,6 +41,7 @@ DEFAULTS = {
     # SEARCH_CONVERGENCE
     'GAUSSIAN_WIDTH' : 0.1,
     'GAUSSIAN_WIDTH_SCALING' : 0.5,
+    'LMAX_MIN' : 6,  # smallest LMAX if none is given by the user
     'LOG_LEVEL' : {
         NO_VALUE: logging.INFO,
         'debug': logging.DEBUG,
@@ -65,12 +66,11 @@ DEFAULTS = {
     'SEARCH_EVAL_TIME': 60,  # time interval between reads of SD.TL,            # TODO: should be dynamic?
     'SEARCH_MAX_DGEN': {'all': 0, 'best': 0, 'dec': 100},
     'SYMMETRY_FIX': '',
-    'THETA': 0,   # perpendicular incidence
     'TL_VERSION': None,
-    'PHI': 0,     # not needed in case of perpendicular incidence
     'ZIP_COMPRESSION_LEVEL': 2,
 
     # SPECIAL PARAMETERS
+    'BEAM_INCIDENCE': (0, 0),  # (THETA, PHI): perpendicular incidence
     'IV_SHIFT_RANGE': (-3, 3, NO_VALUE),  # NO_VALUE step: from data
     'LAYER_CUTS': 'dz(1.2)',
     'LMAX': (NO_VALUE, NO_VALUE),

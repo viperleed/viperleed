@@ -7,6 +7,8 @@ plugins (tier_marks, check_slow and release).
 
 Fixtures
 --------
+mocked_cases
+    An empty dict in place of tiers.MOCKED_CASES.
 release_cases
     An empty dict in place of tiers.RELEASE_CASES.
 run (factory)
@@ -36,6 +38,7 @@ import pytest
 from pytest_cases import fixture
 
 from ... import conftest as root_conftest
+from .. import qt
 from .. import tiers
 
 # The markers of the test suite, for the ini file of sample tests
@@ -47,6 +50,13 @@ markers =
     release
 """
 MODULE = 'test_sample.py::'  # Node-id prefix of the sample tests
+# Options of the nested pytest runs (see run_pytest). The cache is
+# disabled, unless a test needs it (e.g., for --last-failed). The qt
+# plugin of the harness is always loaded: otherwise, pytest-qt (if
+# installed) is loaded automatically, and aborts the run if PyQt5 is
+# not installed.
+PYTESTER_NO_CACHE = ('-p', 'no:cacheprovider')
+PYTESTER_PLUGINS = ('-p', qt.__name__)
 XDIST_ARGS = ('-n', '2')
 # Extra arguments of runs without and with pytest-xdist, keyed by id,
 # for parametrize. The runs with pytest-xdist are slow.
@@ -73,6 +83,14 @@ def test_other():
 _SAMPLE_FILES = {'test_sample': _TEST_FILE, 'test_unrelated': _OTHER_FILE}
 
 
+@fixture(name='mocked_cases')
+def fixture_mocked_cases(monkeypatch):
+    """Replace tiers.MOCKED_CASES with a dict that tests can fill."""
+    cases = {}
+    monkeypatch.setattr(tiers, 'MOCKED_CASES', cases)
+    return cases
+
+
 @fixture(name='release_cases')
 def fixture_release_cases(monkeypatch):
     """Replace tiers.RELEASE_CASES with a dict that tests can fill."""
@@ -82,20 +100,24 @@ def fixture_release_cases(monkeypatch):
 
 
 @fixture(name='run')
-def fixture_run(pytester, slow_cases, release_cases):
+def fixture_run(pytester, slow_cases, release_cases, mocked_cases):
     """Return a function that runs sample tests with the tier options.
 
     The function takes the command-line arguments, the `slow` cases
     to put in tiers.SLOW_CASES, the `release` cases to put in
-    tiers.RELEASE_CASES, the `files` to write (default: the
-    sample tests), and the `cache` and `own_process` arguments of
-    run_pytest. A separate process gets `slow` and `release` handed
-    over with a plugin.
+    tiers.RELEASE_CASES, the `mocked` cases to put in
+    tiers.MOCKED_CASES, the `files` to write (default: the sample
+    tests), and the `cache` and `own_process` arguments of
+    run_pytest. A separate process gets the tables handed over with
+    a plugin.
     """
-    def _run(*args, slow=None, release=None, files=None, cache=False,
-             own_process=False):
+    # One keyword per tier table, as the tests name them
+    # pylint: disable-next=too-many-arguments
+    def _run(*args, slow=None, release=None, mocked=None,  # noqa: PLR0913
+             files=None, cache=False, own_process=False):
         slow_cases.update(slow or {})
         release_cases.update(release or {})
+        mocked_cases.update(mocked or {})
         pytester.makeini(INI)
         pytester.makepyfile(**(files or _SAMPLE_FILES))
         options = list(args)
@@ -107,7 +129,8 @@ def fixture_run(pytester, slow_cases, release_cases):
                 _SLOW_PLUGIN:
                     'from tests.harness import tiers\n'
                     f'tiers.SLOW_CASES.update({slow_cases!r})\n'
-                    f'tiers.RELEASE_CASES.update({release_cases!r})\n',
+                    f'tiers.RELEASE_CASES.update({release_cases!r})\n'
+                    f'tiers.MOCKED_CASES.update({mocked_cases!r})\n',
                 })
             options.extend(('-p', _SLOW_PLUGIN))
         return run_pytest(pytester, *options, cache=cache,
@@ -149,7 +172,8 @@ def run_pytest(pytester, *args, plugin=root_conftest, cache=False,
         Command-line arguments.
     plugin : module, optional
         The plugin to load. Default is tests/conftest.py, which loads
-        all the plugins of the test suite.
+        all the plugins of the test suite. The qt plugin of the harness
+        is loaded in any case (see PYTESTER_PLUGINS).
     cache : bool, optional
         Whether to keep the cache (e.g., for --lf). Default is False.
     own_process : bool, optional
@@ -163,9 +187,9 @@ def run_pytest(pytester, *args, plugin=root_conftest, cache=False,
     result : pytest.RunResult
         The outcome of the run.
     """
-    options = list(args)
+    options = [*args, *PYTESTER_PLUGINS]
     if not cache:
-        options.extend(('-p', 'no:cacheprovider'))
+        options.extend(PYTESTER_NO_CACHE)
     if _in_own_process(args, own_process):
         return pytester.runpytest_subprocess(*options, '-p', plugin.__name__)
     return pytester.runpytest_inprocess(*options, plugins=[plugin])

@@ -13,6 +13,7 @@ from pytest_cases import parametrize
 
 from viperleed.calc.classes.rparams.special.r_factor_type import RFactorType
 from viperleed.calc.files import iosearch
+from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
 
 
@@ -61,3 +62,26 @@ def test_r_factor_type_line_unsupported(name, tl_version, match):
     """Check that the search refuses R-factor types it cannot run."""
     with pytest.raises(ValueError, match=match):
         _format_line(name, 'I5', tl_version)
+
+
+class _StopError(Exception):
+    """Raised by a fake generateSearchPars to stop the search input."""
+
+
+class TestGenerateSearchInput:
+    """Tests for the generateSearchInput function."""
+
+    def test_search_pars_first(self, tmp_path, mocker):
+        """Check that search parameters come before writing anything.
+
+        generateSearchInput relies on generateSearchPars to merge the
+        VIBROCC and DISPLACEMENTS offsets of every search atom (via
+        checkDelta, see #602), so it must call it before using them.
+        """
+        rpars = mocker.MagicMock()
+        rpars.generateSearchPars.side_effect = _StopError
+        slab = mocker.MagicMock()
+        with execute_in_dir(tmp_path), pytest.raises(_StopError):
+            iosearch.generateSearchInput(slab, rpars)
+        rpars.generateSearchPars.assert_called_once_with(slab)
+        assert not any(tmp_path.iterdir())

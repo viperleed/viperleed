@@ -16,13 +16,22 @@ import shutil
 import numpy as np
 from numpy.polynomial import Polynomial
 
+from viperleed.calc.classes.rparams.special.beam_incidence import (
+    BeamIncidence,
+    )
+from viperleed.calc.classes.rparams.special.beam_incidence import (
+    MAX_THETA,
+    )
 from viperleed.calc.files import iofdopt
 from viperleed.calc.files import parameters
 from viperleed.calc.files import poscar
 from viperleed.calc.lib.context import execute_in_dir
+from viperleed.calc.lib.leedbase import getLEEDdict
 from viperleed.calc.sections.initialization import make_compile_logs_dir
 from viperleed.calc.sections.refcalc import refcalc as section_refcalc
 from viperleed.calc.sections.rfactor import rfactor as section_rfactor
+from viperleed.gui.classes.lattice2d import Lattice2D
+from viperleed.gui.classes.planegroup import PlaneGroup
 
 
 _FD_COMMON_INPUT_FILES = (
@@ -32,6 +41,15 @@ _FD_COMMON_INPUT_FILES = (
     'BEAMLIST',
     'PHASESHIFTS',
     )
+_CELL_VECTORS = 'abc'
+_INCIDENCE_ANGLES = {'phi', 'theta'}
+_IN_PLANE_VECTORS = _CELL_VECTORS[:2]
+_OUT_OF_PLANE_VECTOR = _CELL_VECTORS[2]
+# Factor used to find out whether scaling one in-plane unit-cell
+# vector breaks the plane group. Any value away from 1 does: the
+# shape of the cell changes for all factors but a few special ones,
+# and these give a cell of higher symmetry.
+_SHAPE_TEST_SCALING = 1.1
 logger = logging.getLogger(__name__)
 
 
@@ -41,6 +59,10 @@ class FullDynamicCalculationError(Exception):
 
 class FullDynamicOptimizationOutOfBoundsError(FullDynamicCalculationError):
     """Raised when the optimization is out of bounds."""
+
+
+class FullDynamicScalingSymmetryError(FullDynamicCalculationError):
+    """Raised when scaling the unit cell breaks the plane group."""
 
 
 def get_fd_r(slab, rpars, workdir):
@@ -65,12 +87,6 @@ def get_fd_r(slab, rpars, workdir):
         R-factor for each individual beam.
     """
     rpars.TENSOR_OUTPUT = [0]
-    # internally transform theta, phi to within range
-    if rpars.THETA < 0:
-        rpars.THETA = abs(rpars.THETA)
-        rpars.PHI += 180
-    rpars.THETA = min(rpars.THETA, 90.)
-    rpars.PHI = rpars.PHI % 360
     main_work = Path.cwd()
     with execute_in_dir(workdir, mkdir=True):
         make_compile_logs_dir(rpars)
@@ -96,7 +112,7 @@ def get_fd_r(slab, rpars, workdir):
 
 
 def apply_scaling(sl, rp, which, scale):
-    scaling = (scale if char in which else 1 for char in 'abc')
+    scaling = (scale if char in which else 1 for char in _CELL_VECTORS)
     sl.update_fractional_from_cartesian()                                       # TODO: needed?
     sl.bulkslab.update_fractional_from_cartesian()                              # TODO: needed?
     sl.apply_scaling(*scaling)
@@ -126,6 +142,7 @@ def fd_optimization(sl, rp):
                      "in the PARAMETERS file to define behaviour.")
         rp.setHaltingLevel(2)
         return
+    _check_scaling_keeps_plane_groups(sl, rp, which)
     logger.info(f"Starting optimization of {rp.OPTIMIZE['which']}")
     # make sure there's a compiler ready, and we know the number of cores:
     if rp.FORTRAN_COMP[0] == "":
@@ -159,9 +176,9 @@ def fd_optimization(sl, rp):
     if which == "v0i":
         x0 = rp.V0_IMAG
     elif which == "theta":
-        x0 = rp.THETA
+        x0 = rp.BEAM_INCIDENCE.theta
     elif which == "phi":
-        x0 = rp.PHI
+        x0 = rp.BEAM_INCIDENCE.phi
     else:
         x0 = 1.   # geometry: x is a scaling factor
 
@@ -217,7 +234,7 @@ def fd_optimization(sl, rp):
                 x = max(x, current_scope[0] - rp.OPTIMIZE["maxstep"])
                 if which == "v0i":
                     x = max(0, x)
-                if which in "abc":
+                if which in _CELL_VECTORS:
                     x = max(0.1, x)   # shouldn't happen, just in case
                 # check whether we're close to point that is already known
                 if any(abs(v - x) < rp.OPTIMIZE["convergence"]
@@ -277,10 +294,8 @@ def fd_optimization(sl, rp):
         if which == "v0i":
             x = max(0, x)
             trp.V0_IMAG = x
-        elif which == "theta":
-            trp.THETA = x
-        elif which == "phi":
-            trp.PHI = x
+        elif which in _INCIDENCE_ANGLES:
+            trp.BEAM_INCIDENCE = _replace_incidence_angle(trp, which, x)
         else:       # geometry: x is a scaling factor for the unit cell
             x = max(0.1, x)
             apply_scaling(tsl, trp, which, x)
@@ -335,16 +350,15 @@ def fd_optimization(sl, rp):
     if which == "v0i":
         rp.V0_IMAG = new_min
         parameters.modify(rp, "V0_IMAG", comment=comment)
-    elif which in ("theta", "phi"):
-        setattr(rp, which.upper(), new_min)
-        if rp.THETA < 0:
-            rp.THETA = abs(rp.THETA)
-            rp.PHI += 180
-        rp.PHI = rp.PHI % 360
+    elif which in _INCIDENCE_ANGLES:
+        rp.BEAM_INCIDENCE = _replace_incidence_angle(rp, which, new_min)
+        if which == 'theta' and abs(new_min) > MAX_THETA:
+            _warn_clipped_theta(new_min, rp.BEAM_INCIDENCE)
         parameters.modify(rp, "BEAM_INCIDENCE", comment=comment)
     else:       # geometry: x is a scaling factor for the unit cell
         apply_scaling(sl, rp, which, new_min)
-        if not isinstance(rp.BULK_REPEAT, float) or "c" in which:
+        if (not isinstance(rp.BULK_REPEAT, float)
+                or _OUT_OF_PLANE_VECTOR in which):
             parameters.modify(rp, "BULK_REPEAT", comment=comment)
         poscar.write(sl, filename='POSCAR', comments='all')
         rp.files_to_out.add('POSCAR')
@@ -364,3 +378,116 @@ def fd_optimization(sl, rp):
     #     except Exception as e:
     #         logger.warning("Failed to delete temporary directory {}: "
     #                        .format(path) + str(e))
+
+
+def _check_scaling_keeps_plane_groups(slab, rpars, which):
+    """Raise if scaling the `which` unit-cell vectors breaks symmetry.
+
+    Scaling only one of the in-plane unit-cell vectors changes the
+    shape of the cell (e.g., square to rectangular). The plane groups
+    of the slab and of its bulk are not recomputed for the scaled
+    trial structures. When the scaled cell cannot carry them, the
+    full-dynamic optimization would fail at the first scaled trial.
+
+    Parameters
+    ----------
+    slab : Slab
+        The slab whose unit cell is optimized. Its plane groups
+        are taken, with their directions, as for the LEED pattern.
+    rpars : Rparams
+        The run parameters. SUPERLATTICE gives the bulk cell, and
+        SYMMETRY_BULK, if it has a 'group' that fits the bulk cell,
+        replaces the plane group found for the bulk.
+    which : str
+        Which parameter is optimized (the 'which' of OPTIMIZE).
+
+    Raises
+    ------
+    FullDynamicScalingSymmetryError
+        If the in-plane unit cell scaled along `which` cannot carry
+        the plane group of the slab or that of its bulk.
+    """
+    if not set(which) <= set(_CELL_VECTORS):
+        return  # Not a unit-cell scaling
+    if len(set(which) & set(_IN_PLANE_VECTORS)) != 1:
+        return  # Shape of the in-plane cell does not change
+    leed_dict = getLEEDdict(slab, rpars)
+    if leed_dict is None:
+        return  # Invalid SUPERLATTICE, reported by getLEEDdict
+    scaling = np.diag([_SHAPE_TEST_SCALING if char in which else 1
+                       for char in _IN_PLANE_VECTORS])
+    surf_basis = leed_dict['surfBasis']  # a, b as rows
+    scaled_basis = scaling.dot(surf_basis)
+    # The trials scale the slab and keep SUPERLATTICE: the scaled
+    # bulk derives from the scaled slab, not from scaling the bulk
+    to_bulk = np.linalg.inv(leed_dict['SUPERLATTICE'])
+    to_check = (
+        ('slab', leed_dict['surfGroup'],
+         surf_basis, scaled_basis, 'SYMMETRY_FIX'),
+        ('bulk', leed_dict['bulkGroup'],
+         to_bulk.dot(surf_basis), to_bulk.dot(scaled_basis), 'SYMMETRY_BULK'),
+        )
+    problems = []
+    params = []
+    for name, group, basis, scaled, param in to_check:
+        if not PlaneGroup.is_valid_group(group, Lattice2D(basis).cell_shape):
+            # Not a group of the unscaled cell, e.g., 'unknown'.
+            # Scaling is not to blame: leave it to the LEED code.
+            continue
+        shape = Lattice2D(scaled).cell_shape
+        if PlaneGroup.is_valid_group(group, shape):
+            continue
+        problems.append(f'the scaled {name} cell is {shape.lower()}, '
+                        f'which cannot carry plane group {group}')
+        params.append(param)
+    if not problems:
+        return
+    causes = '; '.join(problems)
+    to_lower = ' and '.join(params)
+    msg = (f'Cannot optimize {which!r} alone: {causes}. '
+           'Use OPTIMIZE ab to scale both in-plane vectors, or lower '
+           f'the symmetry via {to_lower}.')
+    raise FullDynamicScalingSymmetryError(msg)
+
+
+def _clip_theta(theta):
+    """Return `theta` limited to grazing incidence."""
+    return min(max(theta, -MAX_THETA), MAX_THETA)
+
+
+def _replace_incidence_angle(rpars, which, value):
+    """Return rpars.BEAM_INCIDENCE with one of its angles replaced.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The parameters holding the current BEAM_INCIDENCE.
+    which : {'theta', 'phi'}
+        Which angle to replace.
+    value : float
+        The new value of the angle, in degrees. A theta beyond
+        grazing incidence (i.e., larger than 90 degrees or smaller
+        than -90 degrees) is clipped to grazing incidence.
+
+    Returns
+    -------
+    incidence : BeamIncidence
+        The new incidence. A negative theta is turned into a
+        positive one with phi rotated by 180 degrees. Phi is
+        brought into [0, 360) degrees.
+    """
+    incidence = rpars.BEAM_INCIDENCE
+    angles = {'theta': incidence.theta,
+              'phi': incidence.phi,
+              which: value}  # Replaces one of the two
+    theta = _clip_theta(angles['theta'])
+    return BeamIncidence(theta, angles['phi'])
+
+
+def _warn_clipped_theta(predicted, written):
+    """Warn that the `predicted` THETA was replaced by `written`."""
+    msg = (f'Predicted minimum at THETA = {predicted:.4f} is beyond '
+           f'grazing incidence. Writing THETA = {written.theta:.4f}')
+    if predicted < 0:  # Clipped to -90, then flipped by BeamIncidence
+        msg += f' and PHI = {written.phi:.4f} (turned by 180 degrees)'
+    logger.warning(f'{msg} instead.')
