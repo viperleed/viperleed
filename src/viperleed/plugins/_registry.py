@@ -35,13 +35,19 @@ else:
     from importlib.metadata import entry_points
 
 
-# The known extension points, i.e., the key prefixes that are used by
-# this version of ViPErLEED. Keys with other prefixes are accepted,
-# as plugins may target a newer ViPErLEED, but are logged.
+# The extension points, i.e., the key prefixes, used by this version
+# of ViPErLEED. Code that uses extensions refers to these constants
+# rather than repeating the strings.
+CALC_BACKEND = 'calc.backend'
+CALC_PARAMETERS = 'calc.parameters'
+GUI_WINDOW = 'gui.window'
+
+# All the known extension points. Keys with other prefixes are
+# accepted, as plugins may target a newer ViPErLEED, but are logged.
 EXTENSION_POINTS = (
-    'calc.backend',
-    'calc.parameters',
-    'gui.window',
+    CALC_BACKEND,
+    CALC_PARAMETERS,
+    GUI_WINDOW,
     )
 
 # The only entry-point group in which ViPErLEED looks for extensions
