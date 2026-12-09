@@ -1,0 +1,148 @@
+"""Tests for the Python R factor in error mode, on real data."""
+
+__authors__ = ('Florian Kraushofer (@fkraushofer)',)
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
+__created__ = '2026-12-09'
+__license__ = 'GPLv3+'
+
+import copy
+
+import numpy as np
+import pytest
+
+from viperleed.calc.classes.rparams.special.energy_range import IVShiftRange
+from viperleed.calc.classes.rparams.special.r_factor_type import RFactorType
+from viperleed.calc.files import iorfactor
+from viperleed.calc.files.beams import readOUTBEAMS
+from viperleed.calc.sections import rfactor as rfactor_section
+
+from .conftest import make_rparams
+from .conftest import run_new_rfactor_with_correspondence
+
+
+_TYPES = tuple(r_type.name.lower() for r_type in RFactorType)
+_STEP = 0.5
+_N_VARIATIONS = 4
+# A V0r (eV) away from the best V0r of every R factor for the
+# fe2o3-012-1x1 data (0.5 or 1.5 eV).
+_FIXED_V0R = -2.0
+
+
+def _make_variations(theobeams, n_variations):
+    """Return n_variations distinct copies of theobeams.
+
+    Only the energies shared by all beams are kept, as superpos
+    writes the same energies for all beams.
+    """
+    common = set.intersection(*(set(beam.intens) for beam in theobeams))
+    variations = []
+    for n_var in range(n_variations):
+        beams = copy.deepcopy(theobeams)
+        for i_beam, beam in enumerate(beams):
+            beam.intens = {
+                energy: intensity * (1 + 0.1*n_var*np.cos(energy/10 + i_beam))
+                for energy, intensity in beam.intens.items()
+                if energy in common
+                }
+        variations.append(beams)
+    return variations
+
+
+def _superpos_text(variations):
+    """Return the text of a superpos output with all variations.
+
+    Parameters
+    ----------
+    variations : Sequence of Sequence of Beam
+        The beams of each variation. All must have the same energies.
+
+    Returns
+    -------
+    str
+        Text in the format of the superpos output.
+    """
+    beams = variations[0]
+    lines = ['title', f'{len(beams):4d}']
+    lines.extend(f'{i:4d} {float(beam.hk[0])} {float(beam.hk[1])} 1'
+                 for i, beam in enumerate(beams, start=1))
+    for energy in sorted(beams[0].intens):
+        for n_var, var_beams in enumerate(variations, start=1):
+            values = (repr(float(beam.intens[energy]))
+                      for beam in var_beams)
+            lines.append(f'{energy:7.2f}{n_var/10000:7.4f} '
+                         + ' '.join(values))
+    return '\n'.join(lines) + '\n'
+
+
+@pytest.fixture(name='error_setup')
+def fixture_error_setup(fe2o3_012_1x1_dataset, monkeypatch):
+    """Return a function making Rparams for superpos error runs.
+
+    Parameters of the returned function: r_type (str). It returns the
+    Rparams, the theoretical beams of the variations, and the dataset.
+    """
+    dataset = fe2o3_012_1x1_dataset
+    monkeypatch.setattr(rfactor_section.leedbase,
+                        'getBeamCorrespondence',
+                        lambda *_: dataset['beam_correspondence'])
+
+    def _make(r_type):
+        theobeams = readOUTBEAMS(dataset['theo_file'])
+        variations = _make_variations(theobeams, _N_VARIATIONS)
+        rpars = make_rparams(dataset,
+                             r_type,
+                             readOUTBEAMS(dataset['exp_file']),
+                             variations[0])
+        rpars.IV_SHIFT_RANGE = IVShiftRange(-3.0, 3.0, _STEP)
+        rpars.R_FACTOR_LEGACY = False
+        rpars.best_v0r = _FIXED_V0R
+        rpars.superpos_specout = _superpos_text(variations)
+        rpars.theobeams['superpos'] = variations[0]
+        return rpars, variations
+
+    return _make
+
+
+@pytest.mark.parametrize('r_type', _TYPES)
+def test_for_error_returns_r_per_variation(r_type, error_setup,
+                                           fe2o3_012_1x1_dataset,
+                                           monkeypatch):
+    """Check one overall R per variation, as at the fixed best V0r."""
+    rpars, variations = error_setup(r_type)
+    r_factors = rfactor_section.rfactor(None, rpars, 12, for_error=True)
+    assert len(r_factors) == _N_VARIATIONS
+    assert len(set(r_factors)) == _N_VARIATIONS
+    for r_error, theobeams in zip(r_factors, variations):
+        reference, _ = error_setup(r_type)
+        reference.IV_SHIFT_RANGE = IVShiftRange(_FIXED_V0R,
+                                                _FIXED_V0R,
+                                                _STEP)
+        run_new_rfactor_with_correspondence(
+            monkeypatch,
+            fe2o3_012_1x1_dataset['beam_correspondence'],
+            reference,
+            theobeams,
+            name='superpos',
+            )
+        assert r_error == reference.last_R
+
+
+@pytest.mark.parametrize('r_type', _TYPES)
+def test_for_error_leaves_rparams_untouched(r_type, error_setup,
+                                            monkeypatch, tmp_path):
+    """Check that error mode stores nothing and writes no PDF."""
+    monkeypatch.chdir(tmp_path)
+    pdf_calls = []
+    monkeypatch.setattr(iorfactor,
+                        'write_Rfactorpdf_from_splines',
+                        lambda *_, **__: pdf_calls.append(1))
+    rpars, _ = error_setup(r_type)
+    rpars.PLOT_IV['plot'] = True
+    rpars.last_R = 0.5
+    rpars.stored_R['superpos'] = (0.5, 0.4, 0.6)
+    rfactor_section.rfactor(None, rpars, 12, for_error=True)
+    assert rpars.best_v0r == _FIXED_V0R
+    assert rpars.last_R == 0.5
+    assert rpars.stored_R['superpos'] == (0.5, 0.4, 0.6)
+    assert not pdf_calls
+    assert not list(tmp_path.iterdir())
