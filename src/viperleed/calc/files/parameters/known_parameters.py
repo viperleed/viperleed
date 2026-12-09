@@ -213,15 +213,16 @@ def is_deprecated(param, version):
     since, removed_in = _get_deprecation_versions(param)
     if since is None:
         return False
-    if Version(version) < Version(since):
+    version = Version(version)
+    if version < since:
         return False
-    return removed_in is None or Version(version) < Version(removed_in)
+    return removed_in is None or version < removed_in
 
 
 def is_removed(param, version):
     """Return whether param was removed as of a ViPErLEED version."""
     _, removed_in = _get_deprecation_versions(param)
-    return removed_in is not None and Version(version) >= Version(removed_in)
+    return removed_in is not None and Version(version) >= removed_in
 
 
 def raise_if_removed(param, version):
