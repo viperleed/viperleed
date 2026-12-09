@@ -240,8 +240,8 @@ def raise_if_removed(param, version):
     ParameterRemovedError
         If `param` is not available any more in `version`.
     """
-    _, removed_in = _get_deprecation_versions(param)
-    if removed_in is not None and Version(version) >= Version(removed_in):
+    if is_removed(param, version):
+        _, removed_in = _get_deprecation_versions(param)
         raise ParameterRemovedError(param, removed_in=removed_in)
 
 
