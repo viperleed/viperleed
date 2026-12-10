@@ -47,9 +47,10 @@ def rfactor(sl, rp, index, for_error=False, only_vary=None):
         Whether the calculation is meant for error curves. If so,
         rp.best_v0r must be set, and R factors are evaluated at
         that shift. Default is False.
-    only_vary : object, optional
-        Used only by the legacy R-factor calculation. Default is
-        None.
+    only_vary : list of SearchPar, optional
+        The search parameters that vary in the superpos output for
+        error calculations. Used only by the legacy R-factor
+        calculation. Default is None.
 
     Returns
     -------
@@ -66,6 +67,16 @@ def rfactor(sl, rp, index, for_error=False, only_vary=None):
     RuntimeError
         If for_error and rp.best_v0r is not set, or if no spectrum
         data can be found.
+    ValueError
+        If the stored spectrum data are inconsistent with each other
+        or, for the Python R factor, with rp.THEO_ENERGIES.
+    ParameterConflictError
+        If the Python R factor is used and rp.INTPOL_DEG is not 3.
+    RfactorError
+        If the Python R factor is used and rp.THEO_ENERGIES or
+        rp.IV_SHIFT_RANGE are not fully defined, if there are no
+        experimental beams, or, for_error, if rp.best_v0r is
+        inconsistent with the interpolation step.
     """
     if rp.THEO_ENERGIES.n_energies < 2:
         logger.info("Only one theoretical energy found: Cannot "
