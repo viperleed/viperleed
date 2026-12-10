@@ -200,7 +200,7 @@ SYMMETRY_EPS = 0.1
         made with the main values.
         """
         domain.rpars.THEO_ENERGIES = TheoEnergies(50, 101, 3)
-        domain.rpars.THETA = 2.0
+        domain.rpars.BEAM_INCIDENCE = BeamIncidence(2.0, 0.0)
         domain.rpars.LMAX.max = 7
         self.write_tensors_params(domain, self.main_params + 'LMAX = 5\n')
         result = _check_domain_consistent(domain, rpars)
