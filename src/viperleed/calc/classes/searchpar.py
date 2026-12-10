@@ -9,7 +9,7 @@ rparams.py (created on 2019-06-13). Refactored by Michele Riva in Oct
 __authors__ = (
     'Florian Kraushofer (@fkraushofer)',
     )
-__copyright__ = 'Copyright (c) 2019-2024 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-10-23'
 __license__ = 'GPLv3+'
 
@@ -35,8 +35,6 @@ class SearchPar:
         self.non_zero = False   # whether the center is truly "unchanged"
         self.restrictTo = None  # None, Index, or other search par
         self.linkedTo = None    # other search par linked via 'atom number'
-        self.parabolaFit = {"min": None,
-                            "err_co": np.nan, "err_unco": np.nan}
         d = {}
         if mode == "occ":
             el = next(iter(atom.disp_occ.keys()))  # look at any element

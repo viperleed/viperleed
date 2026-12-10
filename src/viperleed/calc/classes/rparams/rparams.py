@@ -137,8 +137,6 @@ class Rparams:
         self.N_CORES = 0                 # number of cores
         # OPTIMIZE: settings for fd optimization
         self.OPTIMIZE = self.get_default('OPTIMIZE')
-        self.PARABOLA_FIT = {'type': 'none', 'alpha': 1e-2, 'mincurv': 5e-3,
-                             'localize': 0}
         self.PHASESHIFT_EPS = DEFAULTS['PHASESHIFT_EPS']['d'] # changed in updateDerivedParams
         self.PHASESHIFTS_CALC_OLD = True # use old EEASiSSS version # TODO: once established, set to False or remove
         self.PHASESHIFTS_OUT_OLD = True  # output old PHASESHIFTS file # TODO: once established, set to False or remove
@@ -876,45 +874,6 @@ class Rparams:
         """Returns a list of 'centered' parameter indices, i.e. all as close
         to 'no displacement' as possible."""
         return [sp.center for sp in self.searchpars]
-
-    def getPredictConfig(self, best_config=None, curv_cutoff=1e-4):
-        """
-        Outputs a parameter configuration as list of integers that is as close
-        to the result of the parabola fit as possible. For parameters with no
-        valid parabola fit result, or curvatures below the cutoff, the value
-        from the best known configuration will be used instead. If the best
-        known configuration is not passed, these parameters will instead
-        assume the value in the center of their displacement range.
-
-        Parameters
-        ----------
-        best_config : list of int, optional
-            The current best configuration, to be used for parameters that
-            do not have usable parabola fit results. If not passed, centered
-            values will be used instead.
-        curv_cutoff : float, optional
-            The minimum curvature that a parameter parabola needs to have in
-            order to use the parabola minimum. The default is 1e-4.
-
-        Returns
-        -------
-        list of int
-            Parameter values for a new configuration.
-        """
-        out = []
-        for (i, sp) in enumerate(self.searchpars):
-            if (sp.parabolaFit['min'] is not None and
-                    not np.isnan(sp.parabolaFit['err_co']) and
-                    not np.isnan(sp.parabolaFit['err_unco'])):
-                # sp.parabolaFit['curv'] is not None and
-                # sp.parabolaFit['curv'] > curv_cutoff):
-                out.append(int(round(sp.parabolaFit['min'])))
-            else:
-                if best_config is not None:
-                    out.append(best_config[i])
-                else:
-                    out.append(int((sp.steps + 1)/2))
-        return self.renormalizeDomainParams(out)
 
     def getRandomConfig(self):
         """

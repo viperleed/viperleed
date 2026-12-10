@@ -17,7 +17,6 @@ import numpy as np
 import pytest
 from pytest_cases import parametrize, parametrize_with_cases
 
-from viperleed import __version__
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.classes.rparams.special.l_max import LMax
 from viperleed.calc.classes.rparams.special.layer_cuts import (
@@ -33,7 +32,8 @@ from viperleed.calc.classes.rparams.special.max_tl_displacement import (
 from viperleed.calc.files import parameters
 from viperleed.calc.files.parameters import errors as err
 from viperleed.calc.files.parameters.checker import ParametersChecker
-from viperleed.calc.files.parameters.known_parameters import is_deprecated
+from viperleed.calc.files.parameters.interpret import _with_dynamic_methods
+from viperleed.calc.files.parameters.known_parameters import _DEPRECATED
 from viperleed.calc.files.parameters.utils import Assignment
 from viperleed.calc.files.parameters.utils import NumericBounds as Bounds
 from viperleed.calc.lib import fortran_utils
@@ -116,6 +116,41 @@ class TestInterpreterBasics:
         """Check complaints when an invalid synonym dict is passed."""
         with pytest.raises(ValueError):
             interpreter.interpret_bool_parameter(None, aliases)
+
+
+class TestDeprecatedParameter:
+    """Tests for the interpretation of deprecated parameters."""
+
+    @staticmethod
+    def _interpret_fake(mocker, versions):
+        """Interpret a fake parameter with deprecation `versions`."""
+        mocker.patch.dict(_DEPRECATED, {'fakedeprecated': versions})
+
+        class _Interpreter(parameters.ParameterInterpreter):
+            """An interpreter with a fake deprecated parameter."""
+
+            def interpret_fakedeprecated(self, assignment):
+                """Do nothing."""
+
+        interpreter = _with_dynamic_methods(_Interpreter)(Rparams())
+        interpreter.interpret_fakedeprecated(
+            Assignment('on', 'FAKEDEPRECATED')
+            )
+        return interpreter.rpars
+
+    def test_warns_and_halts(self, mocker, caplog):
+        """Check that interpreting a deprecated parameter warns."""
+        with caplog.at_level(logging.WARNING):
+            rpars = self._interpret_fake(mocker, ('0.0.1', None))
+        assert 'PARAMETER FAKEDEPRECATED is deprecated' in caplog.text
+        assert rpars.halt >= 3
+
+    def test_not_deprecated_yet(self, mocker, caplog):
+        """Check that a future deprecation does not complain."""
+        with caplog.at_level(logging.WARNING):
+            rpars = self._interpret_fake(mocker, ('99.0.0', None))
+        assert not caplog.text
+        assert rpars.halt < 3
 
 
 class _TestInterpretBase:
@@ -984,47 +1019,6 @@ class TestOptimize(_TestInterpretBase):
             assert interpreted == rpars.get_default(self.param)
         with subtests.test('log warning'):
             assert 'RUN does not include' in caplog.text
-
-
-class TestParabolaFit(_TestInterpretBase):
-    """Tests for interpreting PARABOLA_FIT."""
-
-    param = 'PARABOLA_FIT'
-    _defaults = getattr(Rparams(), param)
-    valid = {
-        'off': ('off', {**_defaults, 'type': 'none'}),
-        'localize': ('type linear, localise 0.3',
-                     {**_defaults, 'type': 'linear', 'localize': 0.3}),
-        'none': ('type none, alpha 3.17',
-                 {**_defaults, 'type': 'none', 'alpha': 3.17}),
-        }
-    invalid = {
-        'type': ('type not_a_known_type', err.ParameterValueError),
-        'float': ('type linear, alpha abc', err.ParameterFloatConversionError),
-        'negative': ('type linear, alpha -1.3', err.ParameterRangeError),
-        'flag': ('type linear, who_knows 0.5', err. ParameterValueError),
-        'too many': ('type linear abcd', err. ParameterNumberOfInputsError),
-        'off+invalid': ('off this_is_wrong, so is_this, and this too',
-                        err.ParameterValueError),
-        }
-
-    @parametrize('val,expect', valid.values(), ids=valid)
-    def test_interpret_valid(self, val, expect, interpreter):
-        """Check correct interpretation of valid PARABOLA_FIT."""
-        self.check_assigned(interpreter, val, expect)
-
-    @parametrize('val,exc', invalid.values(), ids=invalid)
-    def test_interpret_invalid(self, val, exc, interpreter):
-        """Ensure invalid PARABOLA_FIT raises exceptions."""
-        self.check_raises(interpreter, val, exc)
-
-    @pytest.mark.skipif(not is_deprecated(param, __version__),
-                        reason='Not deprecated')
-    def test_deprecated(self, interpreter, caplog):
-        """Ensure that PARABOLA_FIT is flagged as deprecated."""
-        val, *_ = self.valid['off']
-        self.interpret(interpreter, val)
-        assert 'deprecated' in caplog.text
 
 
 class TestPhaseshiftEps(_TestInterpretBase):

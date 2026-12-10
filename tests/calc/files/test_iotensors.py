@@ -18,6 +18,7 @@ from pytest_cases import parametrize
 from viperleed.calc.constants import DEFAULT_TENSORS
 from viperleed.calc.files import parameters
 from viperleed.calc.files import poscar
+from viperleed.calc.files import vibrocc
 from viperleed.calc.files.iotensors import fetch_unpacked_tensor
 from viperleed.calc.files.iotensors import getTensorOriStates
 from viperleed.calc.files.iotensors import unpack_tensor_file
@@ -154,16 +155,47 @@ class TestUnpackTensorFile:
             call()
 
 
-def test_get_tensor_ori_states_old_intpol_deg(data_path, tmp_path):
-    """Check that old Tensors with INTPOL_DEG 5 are accepted."""
-    inputs = data_path / 'Ag(100)/initialization'
-    for name in ('POSCAR', 'PARAMETERS', 'VIBROCC'):
-        shutil.copy(inputs / name, tmp_path / name)
-    with (tmp_path / 'PARAMETERS').open('a', encoding='utf-8') as params:
-        params.write('\nINTPOL_DEG = 5\n')
-    slab = poscar.read(tmp_path / 'POSCAR')
-    rpars = parameters.read(filename=inputs / 'PARAMETERS')
-    parameters.interpret(rpars, slab=slab, silent=True)
-    slab.full_update(rpars)
-    with not_raises(RuntimeError):
-        getTensorOriStates(slab, tmp_path)
+class TestGetTensorOriStates:
+    """Tests for getTensorOriStates."""
+
+    _inputs = ('POSCAR', 'PARAMETERS', 'VIBROCC')
+
+    @fixture(name='stored_inputs')
+    def fixture_stored_inputs(self, data_path, tmp_path):
+        """Return a folder with Ag(100) inputs stored with Tensors."""
+        source = data_path / 'Ag(100)' / 'initialization'
+        stored = tmp_path / DEFAULT_TENSORS / 'Tensors_001'
+        stored.mkdir(parents=True)
+        for file in self._inputs:
+            shutil.copy2(source / file, stored / file)
+        return stored
+
+    @staticmethod
+    def _read_slab(path):
+        """Return a slab read and updated from inputs in path."""
+        slab = poscar.read(path / 'POSCAR')
+        rpars = parameters.read(path / 'PARAMETERS')
+        parameters.interpret(rpars, slab=slab, silent=True)
+        slab.full_update(rpars)
+        vibrocc.readVIBROCC(rpars, slab, filename=path / 'VIBROCC',
+                            silent=True)
+        slab.full_update(rpars)
+        return slab
+
+    def test_removed_parameter_skipped(self, stored_inputs):
+        """Check that stored inputs may contain removed parameters."""
+        slab = self._read_slab(stored_inputs)
+        stored_params = stored_inputs / 'PARAMETERS'
+        with stored_params.open('a', encoding='utf-8') as params_file:
+            params_file.write('\nPARABOLA_FIT = type linear\n')
+        getTensorOriStates(slab, stored_inputs)
+        assert all(at.oriState is not None for at in slab)
+
+    def test_old_intpol_deg_accepted(self, stored_inputs):
+        """Check that old Tensors with INTPOL_DEG 5 are accepted."""
+        slab = self._read_slab(stored_inputs)
+        stored_params = stored_inputs / 'PARAMETERS'
+        with stored_params.open('a', encoding='utf-8') as params_file:
+            params_file.write('\nINTPOL_DEG = 5\n')
+        with not_raises(RuntimeError):
+            getTensorOriStates(slab, stored_inputs)

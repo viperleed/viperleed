@@ -23,8 +23,10 @@ from difflib import get_close_matches
 import logging
 
 from viperleed.calc.lib.string_utils import parent_name
+from viperleed.calc.lib.version import Version
 
 from .errors import ParameterNotRecognizedError
+from .errors import ParameterRemovedError
 
 
 _LOGGER = logging.getLogger(parent_name(__name__))
@@ -61,7 +63,6 @@ KNOWN_PARAMS = (
     'N_BULK_LAYERS',
     'N_CORES',
     'OPTIMIZE',
-    'PARABOLA_FIT',
     'PHASESHIFT_EPS',
     'PHASESHIFTS_CALC_OLD',
     'PHASESHIFTS_OUT_OLD',
@@ -102,8 +103,16 @@ KNOWN_PARAMS = (
     )
 
 
-_DEPRECATED = {  # alias: (since version, till version), both inclusive
-    'parabolafit': ('0.11.0', None),
+# alias: (deprecated since, removed in). The parameter is deprecated
+# from the first version (inclusive) up to the second (exclusive).
+# The second is the first version that no longer has the parameter
+# (None if not removed yet). Reading a removed parameter raises an
+# error. Keep a comment with the last commit that still has the code
+# of each removed parameter.
+_DEPRECATED = {
+    # PARABOLA_FIT: last commit that still has it is
+    # 6442d64b0b30c4e68f72c6e6825cd43066d994b3
+    'parabolafit': ('0.11.0', '0.15.0'),
     }
 
 
@@ -191,17 +200,49 @@ def did_you_mean(unknown_param):
     return _PARAM_ALIAS[close_matches[0]]
 
 
+def _get_deprecation_versions(param):
+    """Return the (deprecated since, removed in) versions of param."""
+    try:
+        return _DEPRECATED[_make_alias(param)]
+    except (AttributeError, KeyError):  # Not str, or not deprecated
+        return None, None
+
+
 def is_deprecated(param, version):
     """Return whether param is deprecated for a ViPErLEED version."""
-    try:
-        since, till = _DEPRECATED.get(_make_alias(param))
-    except (TypeError, KeyError):
+    since, removed_in = _get_deprecation_versions(param)
+    if since is None:
         return False
+    version = Version(version)
     if version < since:
         return False
-    if till is not None and version > till:
-        return False
-    return True
+    return removed_in is None or version < removed_in
+
+
+def is_removed(param, version):
+    """Return whether param was removed as of a ViPErLEED version."""
+    _, removed_in = _get_deprecation_versions(param)
+    return removed_in is not None and Version(version) >= removed_in
+
+
+def raise_if_removed(param, version):
+    """Raise ParameterRemovedError if `param` was removed in `version`.
+
+    Parameters
+    ----------
+    param : str
+        Parameter to be checked. It may also be one of the aliases.
+    version : str
+        The ViPErLEED version for which removal should be checked.
+
+    Raises
+    ------
+    ParameterRemovedError
+        If `param` is not available any more in `version`.
+    """
+    if is_removed(param, version):
+        _, removed_in = _get_deprecation_versions(param)
+        raise ParameterRemovedError(param, removed_in=removed_in)
 
 
 def warn_if_deprecated(param, version):
