@@ -190,3 +190,28 @@ def test_errorcalc_gets_r_per_displacement_step(r_type, error_setup,
     assert len(errors) == 1
     assert len(errors[0].rfacs) == _N_VARIATIONS
     assert len(set(errors[0].rfacs)) == _N_VARIATIONS
+
+
+@pytest.mark.parametrize('legacy', [True, False])
+def test_for_error_selects_implementation(legacy, error_setup, mocker):
+    """Check that R_FACTOR_LEGACY selects the R factor for errors."""
+    rpars, _ = error_setup('pendry')
+    rpars.R_FACTOR_LEGACY = legacy
+    legacy_result = [0.1, 0.2]
+    python_result = [0.3, 0.4]
+    run_legacy = mocker.patch.object(rfactor_section,
+                                     'run_legacy_rfactor',
+                                     return_value=legacy_result)
+    run_python = mocker.patch.object(rfactor_section,
+                                     'run_new_rfactor_for_error',
+                                     return_value=python_result)
+    result = rfactor_section.rfactor(None, rpars, 12, for_error=True)
+    if legacy:
+        assert result is legacy_result
+        run_legacy.assert_called_once()
+        assert run_legacy.call_args[0][2] is True  # for_error
+        run_python.assert_not_called()
+    else:
+        assert result is python_result
+        run_python.assert_called_once()
+        run_legacy.assert_not_called()
