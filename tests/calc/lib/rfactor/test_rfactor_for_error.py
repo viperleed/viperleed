@@ -10,6 +10,7 @@ import copy
 import numpy as np
 import pytest
 
+from viperleed.calc.classes.rparams.defaults import NO_VALUE
 from viperleed.calc.classes.rparams.special.energy_range import IVShiftRange
 from viperleed.calc.classes.rparams.special.r_factor_type import RFactorType
 from viperleed.calc.files import iorfactor
@@ -152,13 +153,37 @@ def test_for_error_leaves_rparams_untouched(r_type, error_setup,
     assert not list(tmp_path.iterdir())
 
 
+def test_for_error_requires_iv_shift_step(error_setup):
+    """Check the error if IV_SHIFT_RANGE has no step in error mode."""
+    rpars, _ = error_setup('pendry')
+    rpars.IV_SHIFT_RANGE = IVShiftRange(-3.0, 3.0, NO_VALUE)
+    with pytest.raises(iorfactor.RfactorError, match='no step defined'):
+        rfactor_section.rfactor(None, rpars, 12, for_error=True)
+
+
+def test_for_error_requires_best_v0r(error_setup):
+    """Check the error if there is no best V0r in error mode."""
+    rpars, _ = error_setup('pendry')
+    rpars.best_v0r = None
+    with pytest.raises(RuntimeError, match='without a stored'):
+        rfactor_section.rfactor(None, rpars, 12, for_error=True)
+
+
+@pytest.mark.parametrize('prerun', [False, True],
+                         ids=['defined', 'step_and_v0r_unset'])
 @pytest.mark.parametrize('r_type', _TYPES)
-def test_errorcalc_gets_r_per_displacement_step(r_type, error_setup,
-                                                mocker, monkeypatch,
-                                                tmp_path):
-    """Check that errorcalc builds R_Error with one R per step."""
+def test_errorcalc_gets_r_per_displacement_step(  # noqa: PLR0913, PLR0917
+        r_type, prerun, error_setup, mocker, monkeypatch, tmp_path):
+    """Check that errorcalc builds R_Error with one R per step.
+
+    If neither the V0r step nor the best V0r are known, errorcalc
+    first runs an R-factor calculation on the refcalc output.
+    """
     monkeypatch.chdir(tmp_path)
     rpars, _ = error_setup(r_type)
+    if prerun:
+        rpars.IV_SHIFT_RANGE = IVShiftRange(-3.0, 3.0, NO_VALUE)
+        rpars.best_v0r = None
     steps = [-0.15, -0.05, 0.05, 0.15]
     assert len(steps) == _N_VARIATIONS
     atom = mocker.MagicMock(num=1, el='O', disp_geo={'all': steps})
@@ -193,6 +218,8 @@ def test_errorcalc_gets_r_per_displacement_step(r_type, error_setup,
     assert len(errors) == 1
     assert len(errors[0].rfacs) == _N_VARIATIONS
     assert len(set(errors[0].rfacs)) == _N_VARIATIONS
+    assert rpars.best_v0r is not None
+    assert rpars.IV_SHIFT_RANGE.has_step
 
 
 @pytest.mark.parametrize('legacy', [True, False])
