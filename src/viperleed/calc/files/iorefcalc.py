@@ -153,26 +153,26 @@ def _read_fd_header(filelines):
         Number of lines in the header, i.e., the index in
         filelines of the first line of data.
     """
-    header = ""
+    header = ''
     theobeams = []
     i = 1   # number lines as in text editor - be careful about indexing!
-    nbeams = 1e10   # some large number, just to enter the while loop
-    while i < nbeams+3:
-        header += filelines[i-1] + "\n"
-        llist = filelines[i-1].split()
+    nbeams = None   # known only after reading the second line
+    while nbeams is None or i < nbeams+3:
+        header += filelines[i-1] + '\n'
+        fields = filelines[i-1].split()
         if i == 1:
             pass  # header - skip
         elif i == 2:
-            nbeams = int(llist[0])
+            nbeams = int(fields[0])
         else:
-            theobeams.append(Beam((float(llist[1]), float(llist[2]))))
+            theobeams.append(Beam((float(fields[1]), float(fields[2]))))
         i += 1
 
     # re-label the beams to get the correct number of characters
     # and formatting
-    mw = max([beam.getLabel()[1] for beam in theobeams])
+    label_width = max(beam.getLabel()[1] for beam in theobeams)
     for beam in theobeams:
-        beam.label = beam.getLabel(lwidth=mw)[0]
+        beam.label = beam.getLabel(lwidth=label_width)[0]
     return header, theobeams, i - 1
 
 
@@ -197,25 +197,26 @@ def _read_fd_blocks(lines, which, nbeams):
         One row per energy and variation: energy, variation number
         divided by 10000 (as string), and then the values.
     """
-    out_str = ""
+    out_str = ''
     blocks = []
     for line in lines:
         if ".  CORRECT TERMINATION" in line:
-            # sometimes superpos output is not in right line. sync issue?
+            # sometimes superpos output is not in right line.
+            # sync issue?
             continue
-        out_str += line + "\n"
-        llist = line.split()
-        if len(llist) == 0:
+        out_str += line + '\n'
+        fields = line.split()
+        if not fields:
             continue  # skip empty lines
         try:
-            float(llist[0])
+            float(fields[0])
         except ValueError:
             break  # end of data
-        blocks.extend(llist)
+        blocks.extend(fields)
 
     # Each block contains exactly nbeams+2 entries (double for amp)
     # reshape blocks so that each line corresponds to one block
-    if which == "fd":
+    if which == 'fd':
         blocks = np.reshape(blocks, (-1, nbeams+2))
     else:
         blocks = np.reshape(blocks, (-1, 2*nbeams+2))
@@ -301,7 +302,7 @@ def read_fdout_variations(fdout):
     """
     filelines = fdout.splitlines()
     _, header_beams, n_header = _read_fd_header(filelines)
-    _, blocks = _read_fd_blocks(filelines[n_header:], "fd",
+    _, blocks = _read_fd_blocks(filelines[n_header:], 'fd',
                                 len(header_beams))
     variations = {}
     for block in blocks:
