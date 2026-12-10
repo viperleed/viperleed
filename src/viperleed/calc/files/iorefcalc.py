@@ -257,11 +257,11 @@ def readFdOut(readfile="fd.out", for_error=False, ampfile="amp.out"):
             filelines = [line[:-1] for line in rf.readlines()]
             rf.seek(0)
     except FileNotFoundError:
-        logger.error("Error in readFdOut: file "+str(readfile)+" not found.")
+        logger.error(f'Error in readFdOut: file {readfile} not found.')
         raise
     if filelines[0].startswith(" SOME ERROR OCCURED WHILE READING"):
-        logger.error("File "+readfile+" reports error: "+filelines[0])
-        raise Exception("File "+readfile+" reports error.")
+        logger.error(f'File {readfile} reports error: {filelines[0]}')
+        raise Exception(f'File {readfile} reports error.')
     fdout, theobeams, n_header = _read_fd_header(filelines)
     nbeams = len(theobeams)
     fdout += parse_data(filelines[n_header:], "fd", readfile, theobeams,
@@ -272,8 +272,8 @@ def readFdOut(readfile="fd.out", for_error=False, ampfile="amp.out"):
             amplines = [line[:-1] for line in rf.readlines()]
         # check header
         if any(amplines[i] != filelines[i] for i in range(1, nbeams + 2)):
-            logger.warning("Failed to read " + ampfile + ": Header does not "
-                           "match " + readfile)
+            logger.warning(f'Failed to read {ampfile}: Header does not '
+                           f'match {readfile}')
             return theobeams, fdout
         # now read the rest
         parse_data(amplines[nbeams+2:], "amp", ampfile, theobeams, nbeams)

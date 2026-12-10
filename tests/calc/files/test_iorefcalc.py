@@ -7,6 +7,8 @@ __license__ = 'GPLv3+'
 
 import logging
 
+import pytest
+
 from viperleed.calc.files import iorefcalc
 
 
@@ -77,3 +79,26 @@ def test_read_fdout_warns_variations_path(tmp_path, caplog):
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1
     assert f'{fd_file} contains' in warnings[0].getMessage()
+
+
+def test_read_fdout_reports_error_path(tmp_path, caplog):
+    """Check the error for a file reporting an error, as a Path."""
+    fd_file = tmp_path / 'fd.out'
+    fd_file.write_text(' SOME ERROR OCCURED WHILE READING\n')
+    with pytest.raises(Exception, match='reports error'):
+        iorefcalc.readFdOut(fd_file, ampfile=None)
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert f'{fd_file} reports error' in errors[0].getMessage()
+
+
+def test_read_fdout_warns_amp_header_path(tmp_path, caplog):
+    """Check the warning about a mismatched amplitude header, as Paths."""
+    fd_file = tmp_path / 'fd.out'
+    fd_file.write_text(_HEADER + _VARIATIONS)
+    amp_file = tmp_path / 'amp.out'
+    amp_file.write_text(_HEADER.replace('   2 1.0', '   2 0.0'))
+    iorefcalc.readFdOut(fd_file, ampfile=amp_file)
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert any(f'Failed to read {amp_file}' in w.getMessage()
+               for w in warnings)
