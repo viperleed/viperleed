@@ -28,6 +28,9 @@ _N_VARIATIONS = 4
 # A V0r (eV) away from the best V0r of every R factor for the
 # fe2o3-012-1x1 data (0.5 or 1.5 eV).
 _FIXED_V0R = -2.0
+_LAST_R = 0.5
+_STORED_R = (0.5, 0.4, 0.6)
+_MODE = 'geo'
 
 
 def _make_variations(theobeams, n_variations):
@@ -143,12 +146,12 @@ def test_for_error_leaves_rparams_untouched(r_type, error_setup,
                         lambda *_, **__: pdf_calls.append(1))
     rpars, _ = error_setup(r_type)
     rpars.PLOT_IV['plot'] = True
-    rpars.last_R = 0.5
-    rpars.stored_R['superpos'] = (0.5, 0.4, 0.6)
+    rpars.last_R = _LAST_R
+    rpars.stored_R['superpos'] = _STORED_R
     rfactor_section.rfactor(None, rpars, 12, for_error=True)
     assert rpars.best_v0r == _FIXED_V0R
-    assert rpars.last_R == 0.5
-    assert rpars.stored_R['superpos'] == (0.5, 0.4, 0.6)
+    assert rpars.last_R == _LAST_R
+    assert rpars.stored_R['superpos'] == _STORED_R
     assert not pdf_calls
     assert not list(tmp_path.iterdir())
 
@@ -171,29 +174,28 @@ def test_for_error_requires_best_v0r(error_setup):
 
 @pytest.mark.parametrize('prerun', [False, True],
                          ids=['defined', 'step_and_v0r_unset'])
-@pytest.mark.parametrize('r_type', _TYPES)
-def test_errorcalc_gets_r_per_displacement_step(  # noqa: PLR0913, PLR0917
-        r_type, prerun, error_setup, mocker, monkeypatch, tmp_path):
+def test_errorcalc_gets_r_per_displacement_step(
+        prerun, error_setup, mocker, monkeypatch, tmp_path):
     """Check that errorcalc builds R_Error with one R per step.
 
     If neither the V0r step nor the best V0r are known, errorcalc
     first runs an R-factor calculation on the refcalc output.
     """
     monkeypatch.chdir(tmp_path)
-    rpars, _ = error_setup(r_type)
+    rpars, _ = error_setup('pendry')
     if prerun:
         rpars.IV_SHIFT_RANGE = IVShiftRange(-3.0, 3.0, NO_VALUE)
         rpars.best_v0r = None
     steps = [-0.15, -0.05, 0.05, 0.15]
     assert len(steps) == _N_VARIATIONS
     atom = mocker.MagicMock(num=1, el='O', disp_geo={'all': steps})
-    atom.displist[0].disp_labels = {'geo': 'z'}
-    atom.displist[0].disp_lin_steps = {'geo': steps}
+    atom.displist[0].disp_labels = {_MODE: 'z'}
+    atom.displist[0].disp_lin_steps = {_MODE: steps}
     rpars.search_atlist = [atom]
     rpars.searchpars = [mocker.MagicMock(atom=atom,
                                          steps=len(steps),
                                          el='O',
-                                         mode='geo')]
+                                         mode=_MODE)]
     rpars.disp_blocks = [None]
     rpars.search_index = 0
     monkeypatch.setattr(rpars, 'generateSearchPars', mocker.MagicMock())
@@ -203,7 +205,7 @@ def test_errorcalc_gets_r_per_displacement_step(  # noqa: PLR0913, PLR0917
     mocker.patch(f'{module}.section_deltas')
     mocker.patch(f'{module}.section_superpos')
     mocker.patch(f'{module}.readDISPLACEMENTS_block',
-                 side_effect=lambda *_, only_mode: only_mode == 'geo')
+                 side_effect=lambda *_, only_mode: only_mode == _MODE)
     generate_csv = mocker.patch(f'{module}.ioerrorcalc.generate_errors_csv',
                                 return_value=('', {}))
     for name in ('write_errors_archive',

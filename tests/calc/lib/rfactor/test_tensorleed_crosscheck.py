@@ -67,14 +67,13 @@ _R_SCALE = {'r2': 2.0}
 _V0R_TOLERANCE_STEPS = 1
 _EPS = 1e-9
 
-# R of each variation of an error calculation, at a fixed V0r. Pendry
-# and smooth R use the group tolerance: in the Ag(100) data, the Pendry
+# R of each variation of an error calculation, at a fixed V0r, is
+# compared using the group tolerances: in the Ag(100) data, the Pendry
 # R of a variation far from the minimum (R = 0.378) differs by 0.0054,
 # about 1.4 %.
 # These absolute tolerances hold for displacements of up to ~0.1 A of
 # the top layers; larger displacements reach larger R, for which a
 # relative tolerance would be the right form.
-_ERROR_TOLERANCE = _GROUP_TOLERANCE
 _ERROR_DATA_DIR = DATA_DIR / 'ag100'
 
 # R-factor types whose smallest R of an error calculation must be on
@@ -212,9 +211,8 @@ def test_error_r_per_variation(r_type):
     scale = _R_SCALE.get(r_type, 1.0)
     reference = [scale * r for r in _expected_for_error()['r'][r_type]]
     r_python = _run_python_for_error(r_type)
-    assert len(r_python) == len(reference)
     assert r_python == pytest.approx(reference,
-                                     abs=_ERROR_TOLERANCE[r_type],
+                                     abs=_GROUP_TOLERANCE[r_type],
                                      rel=0)
 
 
