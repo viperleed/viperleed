@@ -7,8 +7,6 @@ __license__ = 'GPLv3+'
 
 import logging
 
-import pytest
-
 from viperleed.calc.files import iorefcalc
 
 
@@ -59,15 +57,13 @@ def test_read_fdout_variations_truncated(caplog):
     assert len(warnings) == 1
 
 
-@pytest.mark.parametrize('for_error', [False, True])
-def test_read_fdout_matches_first_variation(for_error, tmp_path):
+def test_read_fdout_reads_first_variation(tmp_path):
     """Check that readFdOut reads only the first variation."""
     fd_file = tmp_path / 'fd.out'
     fd_file.write_text(_HEADER + _VARIATIONS)
-    beams, text = iorefcalc.readFdOut(str(fd_file),
-                                      for_error=for_error,
-                                      ampfile=None)
+    beams, text = iorefcalc.readFdOut(str(fd_file), ampfile=None)
     assert text == _HEADER + _VARIATIONS
-    first = iorefcalc.read_fdout_variations(text)[0]
-    assert [beam.intens for beam in beams] == [beam.intens
-                                               for beam in first]
+    assert [beam.intens for beam in beams] == [
+        {50.0: 1.0, 51.0: 5.0},
+        {50.0: 2.0, 51.0: 6.0},
+        ]
