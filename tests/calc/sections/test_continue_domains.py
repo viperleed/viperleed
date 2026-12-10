@@ -348,6 +348,30 @@ _FULL_RUN_DATA = _DOMAINS_DATA.parent / 'full_run'
 _R_FACTOR = re.compile(r'With inner potential shift of .* R = (\d+\.\d+)')
 
 
+def _prepare_full_run(home, run):
+    """Copy the domain inputs to `home` for `run` on main energies."""
+    shutil.copytree(_DOMAINS_DATA, home, dirs_exist_ok=True)
+    for name in ('DISPLACEMENTS', 'EXPBEAMS.csv'):
+        shutil.copy2(_FULL_RUN_DATA / name, home / name)
+    params = home / 'PARAMETERS'
+    text = re.sub(r'RUN = \S+', f'RUN = {run}', params.read_text())
+    text = re.sub(r'THEO_ENERGIES = .*',
+                  f'THEO_ENERGIES = {_MAIN_THEO_ENERGIES}',
+                  text)
+    version = tenserleed.CURRENT_TL_VERSION
+    params.write_text(f'{text}\nTL_VERSION = {version}\n')
+
+
+def _run_calc(home, tensorleed_path):
+    """Return exit code and log of a viperleed.calc run in `home`."""
+    with execute_in_dir(home):
+        code = ViPErLEEDCalcCLI()(
+            ['--tensorleed', str(tensorleed_path), '-y']
+            )
+    (log,) = home.glob(f'{LOG_PREFIX}-*.log')
+    return code, log.read_text()
+
+
 @fixture(scope='session', name='narrower_main_energies')
 @parametrize(run=('4', '4 4'))
 def fixture_narrower_main_energies(run, make_section_tempdir,
@@ -361,20 +385,8 @@ def fixture_narrower_main_energies(run, make_section_tempdir,
     fail_if_tl_version_missing(tensorleed_path, tenserleed.CURRENT_TL_VERSION)
     home = make_section_tempdir('telluride_stacking',
                                 f'narrower_{run.replace(" ", "_")}')
-    shutil.copytree(_DOMAINS_DATA, home, dirs_exist_ok=True)
-    for name in ('DISPLACEMENTS', 'EXPBEAMS.csv'):
-        shutil.copy2(_FULL_RUN_DATA / name, home / name)
-    params = home / 'PARAMETERS'
-    text = re.sub(r'RUN = \S+', f'RUN = {run}', params.read_text())
-    text = re.sub(r'THEO_ENERGIES = .*',
-                  f'THEO_ENERGIES = {_MAIN_THEO_ENERGIES}',
-                  text)
-    version = tenserleed.CURRENT_TL_VERSION
-    params.write_text(f'{text}\nTL_VERSION = {version}\n')
-    with execute_in_dir(home):
-        code = ViPErLEEDCalcCLI()(['--tensorleed', str(tensorleed_path), '-y'])
-    (log,) = home.glob(f'{LOG_PREFIX}-*.log')
-    return code, log.read_text()
+    _prepare_full_run(home, run)
+    return _run_calc(home, tensorleed_path)
 
 
 class TestNarrowerMainEnergies:
@@ -409,31 +421,17 @@ def fixture_search_after_delta_run(make_section_tempdir, tensorleed_path):
     """
     fail_if_tl_version_missing(tensorleed_path, tenserleed.CURRENT_TL_VERSION)
     home = make_section_tempdir('telluride_stacking', 'search_after_delta')
-    shutil.copytree(_DOMAINS_DATA, home, dirs_exist_ok=True)
-    for name in ('DISPLACEMENTS', 'EXPBEAMS.csv'):
-        shutil.copy2(_FULL_RUN_DATA / name, home / name)
+    _prepare_full_run(home, '1-3')
     for domain in _DOMAIN_NAMES:
         vibrocc = home / domain / 'VIBROCC'
         vibrocc.write_text(_OCCUPATION.sub('', vibrocc.read_text()))
     params = home / 'PARAMETERS'
-    text = re.sub(r'THEO_ENERGIES = .*',
-                  f'THEO_ENERGIES = {_MAIN_THEO_ENERGIES}',
-                  params.read_text())
-    version = tenserleed.CURRENT_TL_VERSION
-    params.write_text(f'{text}\nTL_VERSION = {version}\n'
-                      'SEARCH_MAX_GEN = 20\nSEARCH_POPULATION = 10\n')
-    codes, logs = [], []
-    for run in ('1-3', '3'):
-        params.write_text(re.sub(r'RUN = \S+', f'RUN = {run}',
-                                 params.read_text()))
-        with execute_in_dir(home):
-            code = ViPErLEEDCalcCLI()(
-                ['--tensorleed', str(tensorleed_path), '-y']
-                )
-        codes.append(code)
-        (log,) = home.glob(f'{LOG_PREFIX}-*.log')
-        logs.append(log.read_text())
-    return codes, logs
+    with params.open('a', encoding='utf-8') as params_file:
+        params_file.write('SEARCH_MAX_GEN = 20\nSEARCH_POPULATION = 10\n')
+    first_code, first_log = _run_calc(home, tensorleed_path)
+    params.write_text(re.sub(r'RUN = \S+', 'RUN = 3', params.read_text()))
+    second_code, second_log = _run_calc(home, tensorleed_path)
+    return [first_code, second_code], [first_log, second_log]
 
 
 class TestSearchAfterDeltaRun:
