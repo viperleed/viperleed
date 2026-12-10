@@ -17,10 +17,13 @@ markexpr
 optional_dependencies
     Skip tests on missing optional dependencies, or fail them with
     --require-all (except those exempted with --allow-missing).
+qt
+    Load pytest-qt only if PyQt5 is available, and make it use PyQt5.
 quick
     The --quick option (quick tier): deselect the 'slow' tests.
 reference_files
-    The check_reference fixture and the --rewrite-references option.
+    The check_reference fixture, its fail_with_diff, and the
+    --rewrite-references option.
 release
     The --release option (release tier): also run the 'release'
     tests.

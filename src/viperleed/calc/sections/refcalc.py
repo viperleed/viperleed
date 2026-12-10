@@ -19,6 +19,7 @@ import subprocess
 import fortranformat as ff
 import numpy as np
 
+from viperleed.calc.classes.rparams.defaults import DEFAULTS
 from viperleed.calc.constants import DEFAULT_TENSORS
 from viperleed.calc.files import beams
 from viperleed.calc.files import iorefcalc
@@ -32,7 +33,7 @@ from viperleed.calc.lib.version import Version
 
 logger = logging.getLogger(__name__)
 _LAST_TL_VERSION_ONE_LMAX = Version('1.6')  # Same LMAX at all energies
-_SMALL_LMAX = 6  # Below this, LMAX from PHASESHIFT_EPS is 'small'
+_SMALL_LMAX = DEFAULTS['LMAX_MIN']  # Smaller LMAX values are 'small'
 _TENSOR_INPUT_FILES = (
     # These are input/output files of the calculation that are stored
     # inside Tensors_XXX.zip files for purposes of reverting to the
@@ -372,6 +373,7 @@ def run_refcalc(runtask):
                                    stdout=log,
                                    stderr=log,
                                    stdin=fin_file,
+                                   env=parallelization.blas_thread_env(),
                                    check=False)
                 except Exception:
                     logger.error('Error while executing reference calculation '
@@ -613,6 +615,8 @@ def refcalc(sl, rp, subdomain=False, parent_dir=Path()):
                                 logger, 'reference calculation',
                                 rp.TL_VERSION)
 
+    if not subdomain:  # Logged once in refcalc_domains
+        parallelization.log_blas_thread_env('reference calculations')
     if single_threaded:
         logger.info('Compiling fortran files...')
         try:
@@ -867,6 +871,7 @@ def refcalc_domains(rp):
     rr = [dp for dp in rp.domainParams if dp.refcalc_required]
     logger.info('Running reference calculations in subfolders for domains: '
                 + ', '.join([d.name for d in rr]))
+    parallelization.log_blas_thread_env('reference calculations')
 
     for dp in rr:
         logger.info(f'Starting reference calculation for {dp}')
@@ -960,7 +965,7 @@ def _select_lmax(rpars, energies):
             ps_ind = len(rpars.phaseshifts) - 1
         lmax_cands = [rpars.LMAX.min]
         for site_ps in rpars.phaseshifts[ps_ind][1]:
-            lmax_cands.extend(i + 1 for i, v in enumerate(site_ps)
+            lmax_cands.extend(ell for ell, v in enumerate(site_ps)
                               if abs(v) > rpars.PHASESHIFT_EPS)
         lmax[energy] = min(max(lmax_cands), rpars.LMAX.max)
         if lmax[energy] < _SMALL_LMAX and warn_small:

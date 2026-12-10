@@ -5,6 +5,7 @@ Contains tests for symmetry-detection routines.
 
 __authors__ = (
     'Michele Riva (@michele-riva)',
+    'Florian Kraushofer (@fkraushofer)',
     )
 __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-03-26'
@@ -22,12 +23,17 @@ from pytest_cases import fixture, parametrize, parametrize_with_cases
 from pytest_cases.filters import id_has_suffix
 
 from viperleed.calc import symmetry
+from viperleed.calc.classes.rparams.special.beam_incidence import (
+    BeamIncidence,
+    )
 from viperleed.calc.lib.math_utils import angle as angle_radians
 
 from ...helpers import check_draws
 from ...helpers import duplicate_all
+from .. import poscar_slabs
 from ..poscar_slabs import make_poscar_ids
 from ..tags import CaseTag
+from . import cases_bulk_stacking
 from . import simple_slabs
 from .conftest import get_cases
 
@@ -452,7 +458,7 @@ class TestSlabSymmetrization:
         'hex_cmm_01': 'Known invalid plane group p2. May be correct cmm here',
         'square_cm_11': 'Seeded rattling gives pm instead of cm',
         'square_cm_1m1': 'Seeded rattling gives pm instead of cm',
-        'poscar-Al2O3_NiAl(111)_cHole_20061025': (
+        'poscar_al2o3_nial111': (
             'Seeded rattling gives p1 instead of p3'
             ),
         'poscar-Cu2O(111)_1x1_surplus_oxygen': (
@@ -603,6 +609,36 @@ class TestBulkSymmetry:
         assert 'could be reduced' in caplog.text
 
 
+class TestBulkGroup:
+    """Tests for the plane group, screws and glides of bulk slabs.
+
+    The bulks are hand-made stacks of hexagonal layers and the
+    bulks of POSCAR cases. The bulk plane group must account
+    for the 3D stacking of the layers, i.e., for the in-plane
+    component of the bulk repeat vector, not only for the
+    layers in one bulk cell.
+    """
+
+    @staticmethod
+    def find_bulk_group(slab, rpars):
+        """Return bulk group, screws and glides, as INITIALIZATION."""
+        symmetry.findSymmetry(slab, rpars, bulk=True, output=False)
+        slab.revert_unit_cell()
+        symmetry.findBulkSymmetry(slab, rpars)
+        return slab.foundplanegroup, slab.bulk_screws, len(slab.bulk_glides)
+
+    @parametrize_with_cases('args', cases=(cases_bulk_stacking,
+                                           poscar_slabs.CaseBulkSlabs,
+                                           poscar_slabs.case_double_bulk))
+    def test_bulk_group(self, args):
+        """Check the bulk group of hand-made and POSCAR-based bulks."""
+        slab, rpars, info = args
+        group, screws, glides = self.find_bulk_group(slab, rpars)
+        assert group == (info.bulk.plane_group or info.symmetry.hermann)
+        assert set(screws) == info.bulk.screw_orders
+        assert glides == info.bulk.n_glide_planes
+
+
 class TestSymmetryReduction:
     """Collection of tests for applying symmetry reductions."""
 
@@ -701,3 +737,35 @@ class TestSymmetryReduction:
                                  'and symmetry reduction. Angles differ by '
                                  '180 degrees')
                 assert angle(a_before, a_after) == info.symmetry.rotation
+
+
+class TestRotateUnitCell:
+    """Tests for the unit-cell rotation in enforceSymmetry."""
+
+    def test_phi_follows_rotation(self, slab_p6m, mocker):
+        """Check that PHI is shifted by the unit-cell rotation."""
+        slab, param, *_ = slab_p6m
+        param.BEAM_INCIDENCE = BeamIncidence(30, 10)
+        modify = mocker.patch.object(symmetry.parameters, 'modify')
+        symmetry.findSymmetry(slab, param)
+        a_before = slab.ab_cell.T[0].copy()
+        symmetry.enforceSymmetry(slab, param, rotcell=True)
+        a_after = slab.ab_cell.T[0]
+        rotation = np.degrees(angle_radians(a_before, a_after))
+        assert abs(rotation) > 1  # Otherwise the test is useless
+        incidence = param.BEAM_INCIDENCE
+        assert incidence.theta == approx(30)
+        assert incidence.phi == approx((10 + rotation) % 360)
+        modify.assert_called_once_with(param, 'BEAM_INCIDENCE')
+
+    @parametrize(theta=(0, 5e-5))
+    def test_normal_incidence_not_modified(self, theta, slab_p6m, mocker):
+        """Check that a (numerically) normal incidence is kept."""
+        slab, param, *_ = slab_p6m
+        param.BEAM_INCIDENCE = BeamIncidence(theta, 10)
+        modify = mocker.patch.object(symmetry.parameters, 'modify')
+        symmetry.findSymmetry(slab, param)
+        symmetry.enforceSymmetry(slab, param, rotcell=True)
+        incidence = param.BEAM_INCIDENCE
+        assert incidence == BeamIncidence(theta, 10)
+        modify.assert_not_called()

@@ -29,9 +29,11 @@ electron gun towards the surface, i.e.
    BEAM_INCIDENCE = 0.3 10.1
 
 **Acceptable values**: -90 :math:`\leq` ``theta`` :math:`\leq` 90,
-0 :math:`\leq` ``phi`` < 360. All numbers are considered floats.
+any ``phi``. All numbers are considered floats.
 Negative values for ``theta`` will internally be corrected to
-positive by adding or subtracting 180° from ``phi``.
+positive by adding 180° to ``phi``. ``phi`` is then wrapped into
+the range 0 :math:`\leq` ``phi`` < 360 (e.g., ``phi`` = 360 becomes
+0, and ``phi`` = -30 becomes 330).
 
 ``theta`` and ``phi`` represent tilt and azimuthal angles, respectively,
 in degrees. Notice that if the flags THETA and PHI are not specified,

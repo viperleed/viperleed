@@ -2,6 +2,7 @@
 
 __authors__ = (
     'Michele Riva (@michele-riva)',
+    'Florian Kraushofer (@fkraushofer)',
     )
 __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-02-07'
@@ -16,8 +17,13 @@ from pytest_cases import fixture
 from pytest_cases import parametrize
 
 from viperleed.calc.classes.beam import Beam
+from viperleed.calc.classes.rparams.defaults import NO_VALUE
 from viperleed.calc.classes.rparams.rparams import Rparams
+from viperleed.calc.classes.rparams.special.beam_incidence import (
+    BeamIncidence,
+    )
 from viperleed.calc.classes.rparams.special.energy_range import TheoEnergies
+from viperleed.calc.classes.rparams.special.l_max import LMax
 from viperleed.calc.classes.slab import AlreadyMinimalError
 from viperleed.calc.files import parameters
 from viperleed.calc.files.parameters.errors import ParameterConflictError
@@ -28,9 +34,15 @@ from viperleed.calc.sections import initialization as _init_module
 from viperleed.calc.sections.initialization import _check_domain_consistent
 from viperleed.calc.sections.initialization import _inherit_from_main
 from viperleed.calc.sections.initialization import _make_domain_workdir
+from viperleed.calc.sections.initialization import _set_lmax_from_domains
 from viperleed.calc.sections.initialization import init_domains
 from viperleed.calc.sections.initialization import initialization
 
+_MAIN_LMAX = {  # id: (main LMAX, expected LMAX)
+    'not given': (LMax(), LMax(NO_VALUE, 12)),  # Only the max is set
+    'single value': (LMax(9), LMax(9)),
+    'range': (LMax(7, 10), LMax(7, 10)),
+    }
 _MODULE = 'viperleed.calc.sections.initialization'
 
 
@@ -45,8 +57,7 @@ class TestCheckDomainConsistent:
         return mocker.MagicMock(
             LMAX=mocker.MagicMock(max=5),
             THEO_ENERGIES=TheoEnergies(50, 152, 3),
-            THETA=0.0,
-            PHI=0.0,
+            BEAM_INCIDENCE=BeamIncidence(0.0, 0.0),
             TL_VERSION=Version('1.6.0'),
             ivbeams=[],
             fileLoaded={'IVBEAMS': True}
@@ -280,8 +291,7 @@ class TestInheritFromMain:
 
     expect_inherited = (
         'THEO_ENERGIES',
-        'THETA',
-        'PHI',
+        'BEAM_INCIDENCE',
         'N_CORES',
         'ivbeams',
         'ivbeams_sorted',
@@ -761,7 +771,7 @@ class TestInitDomainsBeamOrder:
                      False, ('THEO_ENERGIES',)),
         'beam_incidence': ('THEO_ENERGIES = 50 152 3\n'
                            'BEAM_INCIDENCE = THETA 2, PHI 0\n',
-                           True, ('THETA', 'PHI')),
+                           True, ('BEAM_INCIDENCE',)),
         }
 
     @parametrize('domain_params,flag_refcalc,attrs', _writes.values(),
@@ -900,3 +910,16 @@ class TestCheckRunWideParamsConsistent:
         """Check no complaints when a parameter is not in both files."""
         with pytest.raises(_StopReadingError):
             read_domain(*params)
+
+
+@parametrize('main_lmax,expect', _MAIN_LMAX.values(), ids=_MAIN_LMAX)
+def test_set_lmax_from_domains(main_lmax, expect, mocker):
+    """Check that only a missing main LMAX comes from the domains."""
+    main_lmax = deepcopy(main_lmax)  # Not to modify _MAIN_LMAX
+    domains = [
+        mocker.MagicMock(rpars=mocker.MagicMock(LMAX=LMax(6, lmax)))
+        for lmax in (8, 12)
+        ]
+    rpars = mocker.MagicMock(LMAX=main_lmax, domainParams=domains)
+    _set_lmax_from_domains(rpars)
+    assert expect == rpars.LMAX

@@ -27,6 +27,20 @@ for the :ref:`BEAMINCIDENCE`  angles, ``a``, ``b`` and ``c``
 for the unit cell vectors, as well as ``ab`` and ``abc`` for simultaneous,
 proportional scaling of multiple unit cell vectors.
 
+Scaling only one of the in-plane unit cell vectors (e.g., ``a``) changes
+the shape of the unit cell. This is not possible when the plane group of
+the slab or of its bulk needs the original shape: for example, a square
+cell with ``p4m`` symmetry becomes rectangular, a hexagonal cell with
+``p3m1`` symmetry becomes oblique. In this case, the optimization stops
+before the first calculation. Use ``ab`` to keep the shape of the cell,
+or lower the symmetry via :ref:`SYMMETRY_FIX<isym>` and/or
+:ref:`SYMMETRY_BULK<symmetrybulk>`.
+
+.. versionchanged:: 0.15.0
+   Scaling a single in-plane unit cell vector that breaks the plane group
+   is refused before the first calculation, rather than failing at the
+   first scaled data point.
+
 Input on the right-hand side is expected in the form ``flag value``, where
 the different flags and allowed values are described below. Values for the
 different flags can be set in one line with comma separation, as in the

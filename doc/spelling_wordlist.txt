@@ -94,10 +94,9 @@ offsprings
 ok
 Oldenbourg
 oneAPI
-overfitting
+OpenBLAS
 overlayer
 overline
-paraboloid
 parallelization
 parallelized
 pdf
@@ -114,7 +113,6 @@ poscar
 pre
 precompiled
 precomputed
-prefactor
 prepended
 priori
 programmatically
