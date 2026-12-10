@@ -392,3 +392,59 @@ class TestNarrowerMainEnergies:
         assert r_factors
         # Zero if the domain beams do not match the main BEAMLIST
         assert all(r_factors)
+
+
+# Occupations below 1 of the (bulk) Au_def atoms are not handled when
+# a search finds the Deltas by name; they are not needed here.
+_OCCUPATION = re.compile(r'^= Occupations\n(?:.*\S.*\n)*', re.M)
+
+
+@fixture(scope='session', name='search_after_delta_run')
+def fixture_search_after_delta_run(make_section_tempdir, tensorleed_path):
+    """Return exit codes and logs of RUN = 1-3, then RUN = 3 in one folder.
+
+    Both are domain calculations. The first computes the Deltas in the
+    work folders of the domains and hands them back to the domain
+    folders. The second one starts with the Deltas only in there.
+    """
+    fail_if_tl_version_missing(tensorleed_path, tenserleed.CURRENT_TL_VERSION)
+    home = make_section_tempdir('telluride_stacking', 'search_after_delta')
+    shutil.copytree(_DOMAINS_DATA, home, dirs_exist_ok=True)
+    for name in ('DISPLACEMENTS', 'EXPBEAMS.csv'):
+        shutil.copy2(_FULL_RUN_DATA / name, home / name)
+    for domain in _DOMAIN_NAMES:
+        vibrocc = home / domain / 'VIBROCC'
+        vibrocc.write_text(_OCCUPATION.sub('', vibrocc.read_text()))
+    params = home / 'PARAMETERS'
+    text = re.sub(r'THEO_ENERGIES = .*',
+                  f'THEO_ENERGIES = {_MAIN_THEO_ENERGIES}',
+                  params.read_text())
+    version = tenserleed.CURRENT_TL_VERSION
+    params.write_text(f'{text}\nTL_VERSION = {version}\n'
+                      'SEARCH_MAX_GEN = 20\nSEARCH_POPULATION = 10\n')
+    codes, logs = [], []
+    for run in ('1-3', '3'):
+        params.write_text(re.sub(r'RUN = \S+', f'RUN = {run}',
+                                 params.read_text()))
+        with execute_in_dir(home):
+            codes.append(
+                ViPErLEEDCalcCLI()(['--tensorleed', str(tensorleed_path), '-y'])
+                )
+        (log,) = home.glob(f'{LOG_PREFIX}-*.log')
+        logs.append(log.read_text())
+    return codes, logs
+
+
+class TestSearchAfterDeltaRun:
+    """A RUN = 3 can follow a RUN = 1-3 in the same folder."""
+
+    def test_runs_succeed(self, search_after_delta_run):
+        """Check that both calculations finished without errors."""
+        codes, _ = search_after_delta_run
+        assert codes == [0, 0]
+
+    def test_deltas_found(self, search_after_delta_run):
+        """Check that the second run finds Deltas for the search."""
+        _, logs = search_after_delta_run
+        assert 'No Deltas folder/zip file' not in logs[1]
+        assert 'Unpacking Deltas' in logs[1]
