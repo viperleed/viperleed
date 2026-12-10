@@ -27,7 +27,11 @@ _VARIATIONS = (
 
 def test_read_fdout_variations():
     """Check the beams read for each variation, in order."""
-    variations = iorefcalc.read_fdout_variations(_HEADER + _VARIATIONS)
+    # TensErLEED may write termination messages among the data
+    termination = '  1.  CORRECT TERMINATION\n'
+    text = _HEADER + _VARIATIONS.replace(' 51.00 0.0001',
+                                         termination + ' 51.00 0.0001')
+    variations = iorefcalc.read_fdout_variations(text)
     assert len(variations) == 2
     intensities = [[beam.intens for beam in beams] for beams in variations]
     assert intensities == [
