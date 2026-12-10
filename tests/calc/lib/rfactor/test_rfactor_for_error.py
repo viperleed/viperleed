@@ -99,6 +99,9 @@ def fixture_error_setup(fe2o3_012_1x1_dataset, monkeypatch):
         rpars.best_v0r = _FIXED_V0R
         rpars.superpos_specout = _superpos_text(variations)
         rpars.theobeams['superpos'] = variations[0]
+        # The refcalc ran before, and differs from the superpos output
+        rpars.refcalc_fdout = _superpos_text(variations[1:2])
+        rpars.theobeams['refcalc'] = variations[1]
         return rpars, variations
 
     return _make
