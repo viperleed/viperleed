@@ -401,7 +401,7 @@ _OCCUPATION = re.compile(r'^= Occupations\n(?:.*\S.*\n)*', re.M)
 
 @fixture(scope='session', name='search_after_delta_run')
 def fixture_search_after_delta_run(make_section_tempdir, tensorleed_path):
-    """Return exit codes and logs of RUN = 1-3, then RUN = 3 in one folder.
+    """Return exit codes and logs of RUN = 1-3, then 3 in one folder.
 
     Both are domain calculations. The first computes the Deltas in the
     work folders of the domains and hands them back to the domain
@@ -427,9 +427,10 @@ def fixture_search_after_delta_run(make_section_tempdir, tensorleed_path):
         params.write_text(re.sub(r'RUN = \S+', f'RUN = {run}',
                                  params.read_text()))
         with execute_in_dir(home):
-            codes.append(
-                ViPErLEEDCalcCLI()(['--tensorleed', str(tensorleed_path), '-y'])
+            code = ViPErLEEDCalcCLI()(
+                ['--tensorleed', str(tensorleed_path), '-y']
                 )
+        codes.append(code)
         (log,) = home.glob(f'{LOG_PREFIX}-*.log')
         logs.append(log.read_text())
     return codes, logs
