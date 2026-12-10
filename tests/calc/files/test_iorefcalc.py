@@ -5,6 +5,8 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2026-12-09'
 __license__ = 'GPLv3+'
 
+import logging
+
 import pytest
 
 from viperleed.calc.files import iorefcalc
@@ -23,6 +25,7 @@ _VARIATIONS = (
     ' 51.00 0.0001 5.0 6.0\n'
     ' 51.00 0.0002 7.0 8.0\n'
     )
+_N_VARIATIONS = 2
 
 
 def test_read_fdout_variations():
@@ -32,13 +35,28 @@ def test_read_fdout_variations():
     text = _HEADER + _VARIATIONS.replace(' 51.00 0.0001',
                                          termination + ' 51.00 0.0001')
     variations = iorefcalc.read_fdout_variations(text)
-    assert len(variations) == 2
+    assert len(variations) == _N_VARIATIONS
     intensities = [[beam.intens for beam in beams] for beams in variations]
     assert intensities == [
         [{50.0: 1.0, 51.0: 5.0}, {50.0: 2.0, 51.0: 6.0}],
         [{50.0: 3.0, 51.0: 7.0}, {50.0: 4.0, 51.0: 8.0}],
         ]
     assert [beam.hk for beam in variations[0]] == [(0, 0), (1, 0)]
+
+
+def test_read_fdout_variations_no_warning(caplog):
+    """Check that complete variations log nothing."""
+    iorefcalc.read_fdout_variations(_HEADER + _VARIATIONS)
+    assert not caplog.records
+
+
+def test_read_fdout_variations_truncated(caplog):
+    """Check one warning if a variation lacks the last energy."""
+    truncated = _VARIATIONS.rsplit('\n', 2)[0] + '\n'
+    variations = iorefcalc.read_fdout_variations(_HEADER + truncated)
+    assert len(variations) == _N_VARIATIONS
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
 
 
 @pytest.mark.parametrize('for_error', [False, True])

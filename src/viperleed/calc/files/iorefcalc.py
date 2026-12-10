@@ -296,7 +296,8 @@ def read_fdout_variations(fdout):
     variations : list of list of Beam
         The beams of each variation, in the order in which the
         variations first appear in fdout. All lists contain beams
-        in the same order as in the header of fdout.
+        in the same order as in the header of fdout. A warning is
+        logged if the variations do not all have the same energies.
     """
     filelines = fdout.splitlines()
     _, header_beams, n_header = _read_fd_header(filelines)
@@ -310,6 +311,14 @@ def read_fdout_variations(fdout):
         energy = float(block[0])
         for beam, intensity in zip(beams, block[2:]):
             beam.intens[energy] = float(intensity)
+    energy_sets = {frozenset(beams[0].intens) for beams in variations.values()}
+    if len(energy_sets) > 1:
+        logger.warning(
+            'The variations in the superpos output do not all have the '
+            'same energies. The output may be truncated. The R factors '
+            'of variations with fewer energies are calculated over a '
+            'different energy range, and are not comparable to the others.'
+            )
     return list(variations.values())
 
 
