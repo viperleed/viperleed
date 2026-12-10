@@ -31,6 +31,10 @@ _FIXED_V0R = -2.0
 _LAST_R = 0.5
 _STORED_R = (0.5, 0.4, 0.6)
 _MODE = 'geo'
+_ERRORCALC = 'viperleed.calc.sections.errorcalc'
+# Number of variations of each mode, for each of two atoms
+_N_STEPS = ({'geo': 4, 'vib': 5, 'occ': 4},
+            {'geo': 3, 'vib': 2, 'occ': 3})
 
 
 def _make_variations(theobeams, n_variations):
@@ -172,6 +176,35 @@ def test_for_error_requires_best_v0r(error_setup):
         rfactor_section.rfactor(None, rpars, 12, for_error=True)
 
 
+def _run_errorcalc(rpars, mocker, monkeypatch):
+    """Run errorcalc without deltas or output files and return errors.
+
+    The caller mocks section_superpos and readDISPLACEMENTS_block.
+
+    Returns
+    -------
+    errors : list of R_Error
+        The errors passed to the generation of the errors CSV file.
+    """
+    rpars.disp_blocks = [None]
+    rpars.search_index = 0
+    monkeypatch.setattr(rpars, 'generateSearchPars', mocker.MagicMock())
+    mocker.patch.object(rpars, 'total_energy_range', return_value=100.0)
+    mocker.patch(f'{_ERRORCALC}.section_deltas')
+    generate_csv = mocker.patch(
+        f'{_ERRORCALC}.ioerrorcalc.generate_errors_csv',
+        return_value=('', {}),
+        )
+    for name in ('write_errors_archive',
+                 'write_errors_summary_csv',
+                 'make_errors_figs',
+                 'write_errors_pdf'):
+        mocker.patch(f'{_ERRORCALC}.ioerrorcalc.{name}')
+    errorcalc.errorcalc(mocker.MagicMock(), rpars)
+    (errors,), _ = generate_csv.call_args  # .args needs Python 3.8
+    return errors
+
+
 @pytest.mark.parametrize('prerun', [False, True],
                          ids=['defined', 'step_and_v0r_unset'])
 def test_errorcalc_gets_r_per_displacement_step(
@@ -196,27 +229,11 @@ def test_errorcalc_gets_r_per_displacement_step(
                                          steps=len(steps),
                                          el='O',
                                          mode=_MODE)]
-    rpars.disp_blocks = [None]
-    rpars.search_index = 0
-    monkeypatch.setattr(rpars, 'generateSearchPars', mocker.MagicMock())
-    mocker.patch.object(rpars, 'total_energy_range', return_value=100.0)
     # The superpos output is already in rpars.superpos_specout
-    module = 'viperleed.calc.sections.errorcalc'
-    mocker.patch(f'{module}.section_deltas')
-    mocker.patch(f'{module}.section_superpos')
-    mocker.patch(f'{module}.readDISPLACEMENTS_block',
+    mocker.patch(f'{_ERRORCALC}.section_superpos')
+    mocker.patch(f'{_ERRORCALC}.readDISPLACEMENTS_block',
                  side_effect=lambda *_, only_mode: only_mode == _MODE)
-    generate_csv = mocker.patch(f'{module}.ioerrorcalc.generate_errors_csv',
-                                return_value=('', {}))
-    for name in ('write_errors_archive',
-                 'write_errors_summary_csv',
-                 'make_errors_figs',
-                 'write_errors_pdf'):
-        mocker.patch(f'{module}.ioerrorcalc.{name}')
-
-    errorcalc.errorcalc(mocker.MagicMock(), rpars)
-
-    (errors,), _ = generate_csv.call_args  # .args needs Python 3.8
+    errors = _run_errorcalc(rpars, mocker, monkeypatch)
     assert len(errors) == 1
     assert len(errors[0].rfacs) == _N_VARIATIONS
     assert len(set(errors[0].rfacs)) == _N_VARIATIONS
@@ -247,3 +264,96 @@ def test_for_error_selects_implementation(legacy, error_setup, mocker):
         assert result is python_result
         run_python.assert_called_once()
         run_legacy.assert_not_called()
+
+
+def _mock_atom(n_steps, mocker):
+    """Return a mock atom with n_steps displacements for each mode."""
+    steps = {mode: list(np.linspace(-0.1, 0.1, n))
+             for mode, n in n_steps.items()}
+    occupations = [0.5 + step for step in steps['occ']]
+    atom = mocker.MagicMock(el='O',
+                            disp_geo={'all': steps['geo']},
+                            disp_vib={'all': steps['vib']},
+                            disp_occ={'O': occupations})
+    atom.displist[0].disp_labels = {mode: mode for mode in steps}
+    atom.displist[0].disp_lin_steps = steps
+    return atom
+
+
+def _mock_superpos(atoms, theobeams, mocker):
+    """Make each superpos call write distinct variations.
+
+    Parameters
+    ----------
+    atoms : Sequence of MagicMock
+        The atoms varied, with the number of steps in _N_STEPS.
+    theobeams : Sequence of Beam
+        The beams from which the variations are made.
+    mocker : MockerFixture
+        The fixture used for patching.
+
+    Returns
+    -------
+    superpos_texts : list of str
+        The superpos output of each call, filled as errorcalc runs.
+    """
+    modes = []
+    superpos_texts = []
+    n_made = []
+
+    def _read_displacements(*_, only_mode):
+        modes.append(only_mode)
+        return True
+
+    def _superpos(_, rpars, for_error, only_vary):
+        assert for_error
+        n_steps = _N_STEPS[atoms.index(only_vary[0].atom)][modes[-1]]
+        n_done = sum(n_made)
+        n_made.append(n_steps)
+        variations = _make_variations(theobeams, n_done + n_steps)
+        rpars.superpos_specout = _superpos_text(variations[n_done:])
+        superpos_texts.append(rpars.superpos_specout)
+
+    mocker.patch(f'{_ERRORCALC}.readDISPLACEMENTS_block',
+                 side_effect=_read_displacements)
+    mocker.patch(f'{_ERRORCALC}.section_superpos', side_effect=_superpos)
+    return superpos_texts
+
+
+@pytest.mark.parametrize('prerun', [False, True],
+                         ids=['defined', 'step_and_v0r_unset'])
+def test_errorcalc_r_per_mode_and_atom(prerun, error_setup, mocker,
+                                       monkeypatch, tmp_path):
+    """Check that each errorcalc call uses its own superpos output.
+
+    Two atoms are varied in each mode, with a different number of
+    steps for each call of superpos.
+    """
+    monkeypatch.chdir(tmp_path)
+    rpars, variations = error_setup('pendry')
+    if prerun:
+        rpars.IV_SHIFT_RANGE = IVShiftRange(-3.0, 3.0, NO_VALUE)
+        rpars.best_v0r = None
+    atoms = [_mock_atom(n_steps, mocker) for n_steps in _N_STEPS]
+    rpars.search_atlist = atoms
+    rpars.searchpars = [
+        mocker.MagicMock(atom=atom, steps=n_steps[mode], el='O', mode=mode)
+        for atom, n_steps in zip(atoms, _N_STEPS)
+        for mode in n_steps
+        ]
+    superpos_texts = _mock_superpos(atoms, variations[0], mocker)
+
+    errors = _run_errorcalc(rpars, mocker, monkeypatch)
+
+    assert [(err.mode, atoms.index(err.atoms[0])) for err in errors] == [
+        (mode, i_atom) for mode in _N_STEPS[0] for i_atom in range(2)
+        ]
+    assert len(superpos_texts) == len(errors)
+    for error, text in zip(errors, superpos_texts):
+        reference, _ = error_setup('pendry')
+        reference.best_v0r = rpars.best_v0r
+        reference.IV_SHIFT_RANGE = rpars.IV_SHIFT_RANGE
+        reference.superpos_specout = text
+        expected = rfactor_section.rfactor(None, reference, 12,
+                                           for_error=True)
+        assert list(error.rfacs) == list(expected)
