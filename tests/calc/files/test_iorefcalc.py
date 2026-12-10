@@ -67,3 +67,13 @@ def test_read_fdout_reads_first_variation(tmp_path):
         {50.0: 1.0, 51.0: 5.0},
         {50.0: 2.0, 51.0: 6.0},
         ]
+
+
+def test_read_fdout_warns_variations_path(tmp_path, caplog):
+    """Check the warning about extra variations for a Path argument."""
+    fd_file = tmp_path / 'fd.out'
+    fd_file.write_text(_HEADER + _VARIATIONS)
+    iorefcalc.readFdOut(fd_file, ampfile=None)
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert f'{fd_file} contains' in warnings[0].getMessage()

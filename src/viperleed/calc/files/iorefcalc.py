@@ -237,9 +237,10 @@ def readFdOut(readfile="fd.out", for_error=False, ampfile="amp.out"):
             if block[1] != "0.0001":
                 if not for_error and not warned:
                     warned = True
-                    logger.warning("File " + filename + "contains unexpected "
-                                   "data for more than one structural "
-                                   "variation. Only the first block was read.")
+                    logger.warning(f'File {filename} contains unexpected '
+                                   'data for more than one structural '
+                                   'variation. Only the first block was '
+                                   'read.')
                 continue
             en = float(block[0])
             values = [float(s) for s in block[2:]]
