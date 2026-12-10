@@ -304,8 +304,9 @@ def read_fdout_variations(fdout):
                                 len(header_beams))
     variations = {}
     for block in blocks:
-        beams = variations.setdefault(block[1],
-                                      copy.deepcopy(header_beams))
+        if block[1] not in variations:
+            variations[block[1]] = copy.deepcopy(header_beams)
+        beams = variations[block[1]]
         energy = float(block[0])
         for beam, intensity in zip(beams, block[2:]):
             beam.intens[energy] = float(intensity)
