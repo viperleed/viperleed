@@ -1,0 +1,51 @@
+{
+ "tensorleed_version": "2.1.0",
+ "note": "Per-variation R factors of the R-factor program of TensErLEED 2.1.0 in an error calculation (RUN = 1 5, R_FACTOR_LEGACY = True), frozen; TensErLEED is not run by the tests. The superpos output is that of the displacements Ag L(1) z = -0.1 0.1 0.02 and Ag L(2) z = -0.1 0.1 0.02 of the Ag(100) example, trimmed to the variations listed. One R per variation, in the order of the superpos output, at the fixed best_v0r. The values of r2 are TensErLEED's own, which are half of the usual R2 definition.",
+ "exp_file": "EXPBEAMS.csv",
+ "beam_correspondence_file": "beamcorr.json",
+ "superpos_file": "superpos-errors.out",
+ "variations": [
+  2,
+  4,
+  5,
+  6,
+  11
+ ],
+ "v0_imag": 4.5,
+ "iv_shift_range": [
+  -3.0,
+  3.0,
+  0.5
+ ],
+ "best_v0r": 3.0,
+ "r": {
+  "pendry": [
+   0.3777,
+   0.1513,
+   0.1198,
+   0.1675,
+   0.7754
+  ],
+  "smooth": [
+   0.3479,
+   0.1302,
+   0.1033,
+   0.1571,
+   0.7714
+  ],
+  "zj": [
+   0.0913,
+   0.053,
+   0.0515,
+   0.0666,
+   0.27
+  ],
+  "r2": [
+   0.0829,
+   0.0375,
+   0.0313,
+   0.0369,
+   0.1961
+  ]
+ }
+}
