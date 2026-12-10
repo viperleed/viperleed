@@ -3,10 +3,11 @@
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-02-20'
 __license__ = 'GPLv3+'
 
+import shutil
 from zipfile import BadZipFile
 from zipfile import ZipFile
 
@@ -15,7 +16,11 @@ from pytest_cases import fixture
 from pytest_cases import parametrize
 
 from viperleed.calc.constants import DEFAULT_TENSORS
+from viperleed.calc.files import parameters
+from viperleed.calc.files import poscar
+from viperleed.calc.files import vibrocc
 from viperleed.calc.files.iotensors import fetch_unpacked_tensor
+from viperleed.calc.files.iotensors import getTensorOriStates
 from viperleed.calc.files.iotensors import unpack_tensor_file
 from viperleed.calc.lib.context import execute_in_dir
 
@@ -146,3 +151,40 @@ class TestUnpackTensorFile:
         mock_archive.extractall.side_effect = OSError('Extraction failed')
         with pytest.raises(OSError, match='Extraction failed'):
             call()
+
+
+class TestGetTensorOriStates:
+    """Tests for getTensorOriStates."""
+
+    _inputs = ('POSCAR', 'PARAMETERS', 'VIBROCC')
+
+    @fixture(name='stored_inputs')
+    def fixture_stored_inputs(self, data_path, tmp_path):
+        """Return a folder with Ag(100) inputs stored with Tensors."""
+        source = data_path / 'Ag(100)' / 'initialization'
+        stored = tmp_path / DEFAULT_TENSORS / 'Tensors_001'
+        stored.mkdir(parents=True)
+        for file in self._inputs:
+            shutil.copy2(source / file, stored / file)
+        return stored
+
+    @staticmethod
+    def _read_slab(path):
+        """Return a slab read and updated from inputs in path."""
+        slab = poscar.read(path / 'POSCAR')
+        rpars = parameters.read(path / 'PARAMETERS')
+        parameters.interpret(rpars, slab=slab, silent=True)
+        slab.full_update(rpars)
+        vibrocc.readVIBROCC(rpars, slab, filename=path / 'VIBROCC',
+                            silent=True)
+        slab.full_update(rpars)
+        return slab
+
+    def test_removed_parameter_skipped(self, stored_inputs):
+        """Check that stored inputs may contain removed parameters."""
+        slab = self._read_slab(stored_inputs)
+        stored_params = stored_inputs / 'PARAMETERS'
+        with stored_params.open('a', encoding='utf-8') as params_file:
+            params_file.write('\nPARABOLA_FIT = type linear\n')
+        getTensorOriStates(slab, stored_inputs)
+        assert all(at.oriState is not None for at in slab)
