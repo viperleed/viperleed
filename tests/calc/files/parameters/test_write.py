@@ -568,21 +568,42 @@ class TestNoteInherited:
         assert text == 'N_BULK_LAYERS = 2\n'
         assert 'PARAMETERS' not in rpars.files_to_out
 
+    def _rerun(self, tmp_path, text, newer_contents, params):
+        """Note `params` again in a copy of `text`. Return new text."""
+        newer = self._read(tmp_path/'newer', newer_contents)
+        rpars = self._read(tmp_path/'copy', text)
+        with execute_in_dir(tmp_path/'copy'):
+            note_inherited(rpars, newer, params)
+        return (tmp_path/'copy'/'PARAMETERS').read_text('utf-8')
+
     def test_rerun_replaces(self, tmp_path, main):
         """Check that earlier notes are replaced, not duplicated."""
         _, text = self._add(tmp_path, main, ('V0_Z_ONSET',
                                              'BULKDOUBLING_EPS'))
-        newer = self._read(tmp_path/'newer',
-                           'V0_Z_ONSET = 3.0\nBULKDOUBLING_EPS = 0.5\n')
-        rpars = self._read(tmp_path/'copy', text)
-        with execute_in_dir(tmp_path/'copy'):
-            note_inherited(rpars, newer, ('V0_Z_ONSET',))
-        text = (tmp_path/'copy'/'PARAMETERS').read_text('utf-8')
+        text = self._rerun(tmp_path, text,
+                           'V0_Z_ONSET = 3.0\nBULKDOUBLING_EPS = 0.5\n',
+                           ('V0_Z_ONSET',))
         assert text.count('! V0_Z_ONSET') == 1
         assert '! V0_Z_ONSET = 3.0' in text
         assert 'V0_Z_ONSET = 1.5' not in text
-        assert '! BULKDOUBLING_EPS = 0.002' in text  # Untouched
+        assert 'BULKDOUBLING_EPS' not in text  # Not inherited any more
         assert text.count('GENERATED AUTOMATICALLY') == 1
+
+    def test_rerun_main_drops_param(self, tmp_path, main):
+        """Check that no note stays for a parameter main drops."""
+        _, text = self._add(tmp_path, main, ('V0_Z_ONSET',
+                                             'BULKDOUBLING_EPS'))
+        text = self._rerun(tmp_path, text, 'BULKDOUBLING_EPS = 0.5\n',
+                           ('BULKDOUBLING_EPS',))
+        assert 'V0_Z_ONSET' not in text
+        assert '! BULKDOUBLING_EPS = 0.5' in text
+
+    def test_rerun_no_params(self, tmp_path, main):
+        """Check that notes are removed if nothing is inherited."""
+        _, text = self._add(tmp_path, main, ('V0_Z_ONSET',))
+        text = self._rerun(tmp_path, text, 'LMAX = 8\n', ())
+        assert 'V0_Z_ONSET' not in text
+        assert 'N_BULK_LAYERS = 2' in text
 
     def test_header_reused_by_modify(self, tmp_path, main):
         """Check that a later modify keeps notes and the one header."""
