@@ -18,7 +18,6 @@ __license__ = 'GPLv3+'
 from dataclasses import dataclass
 import html
 import logging
-from pathlib import Path
 
 from PyQt5 import QtCore as qtc
 from PyQt5 import QtGui as qtg
@@ -39,9 +38,9 @@ PRE_RELEASE_MODULES = (
     'measure',
     )
 
-# The order in which built-in windows appear in the selector. Other
-# built-in windows follow, sorted by name. Windows from third-party
-# plugins come last, sorted by key.
+# The order in which built-in windows appear in the selector. Every
+# built-in window must be listed, placeholders included. Windows from
+# third-party plugins follow, sorted by key.
 _BUILTIN_ORDER = (  # Not alphabetical: this is the order of buttons
     'pattern_simulator',
     'measure',
@@ -154,10 +153,12 @@ class ViPErLEEDSelectPlugin(ViPErLEEDPluginBase):
             name = extension.key[prefix_len:]
             windows[name] = self._load_window(name, extension)
         for name, (icon, tooltip) in _PLACEHOLDERS.items():
-            if name not in windows:
-                windows[name] = _WindowEntry(name,
-                                             icon_path=resources_path(icon),
-                                             tooltip=tooltip)
+            placeholder = _WindowEntry(
+                name,
+                pixmap=qtg.QPixmap(resources_path(icon)),
+                tooltip=tooltip,
+                )
+            windows.setdefault(name, placeholder)
         return dict(sorted(windows.items(),
                            key=lambda item: item[1].sort_key))
 
@@ -169,8 +170,8 @@ class ViPErLEEDSelectPlugin(ViPErLEEDPluginBase):
 
         for name, window in self._windows.items():
             button = self._btns[name]
-            if window.icon_path:
-                button.setIcon(qtg.QIcon(window.icon_path))
+            if window.pixmap is not None:
+                button.setIcon(qtg.QIcon(window.pixmap))
                 button.setIconSize(_ICON_SIZE)
             else:
                 button.setText(name)
@@ -225,11 +226,16 @@ class ViPErLEEDSelectPlugin(ViPErLEEDPluginBase):
             LOGGER.warning(f'Cannot find the icon of window {name!r} '
                            f'from {extension.distribution}. {exc}')
             return window
-        if icon_path and Path(icon_path).is_file():
-            window.icon_path = icon_path
-        elif icon_path:
+        if not icon_path:
+            return window
+        # Load the image now: the file may disappear later
+        pixmap = qtg.QPixmap(icon_path)
+        if pixmap.isNull():
             LOGGER.warning(f'Icon {icon_path} of window {name!r} from '
-                           f'{extension.distribution} not found.')
+                           f'{extension.distribution} not found, or '
+                           'not an image.')
+        else:
+            window.pixmap = pixmap
         return window
 
     @dev_.print_call
@@ -295,15 +301,22 @@ class _WindowEntry:
     name: str
     cls: type = None            # None if it cannot be opened
     extension: plugins_api.Extension = None  # None for placeholders
-    icon_path: str = ''
+    pixmap: qtg.QPixmap = None  # The icon, if any
     tooltip: str = ''
 
     @property
     def sort_key(self):
-        """Return a key for sorting windows in the selector."""
+        """Return a key for sorting windows in the selector.
+
+        Raises
+        ------
+        RuntimeError
+            If this is a built-in window that is not in _BUILTIN_ORDER.
+        """
         if self.extension is not None and not self.extension.is_builtin:
-            return (2, self.extension.key)
+            return (1, self.extension.key)
         try:
             return (0, _BUILTIN_ORDER.index(self.name))
         except ValueError:
-            return (1, self.name)
+            raise RuntimeError(f'Built-in window {self.name!r} is missing '
+                               f'in {__name__}._BUILTIN_ORDER.') from None

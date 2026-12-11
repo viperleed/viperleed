@@ -33,6 +33,10 @@ _FAKE_WINDOWS = '''
 from viperleed.gui.pluginsbase import ViPErLEEDPluginBase
 
 
+class BadIconWindow(ViPErLEEDPluginBase):
+    selector_icon = 'windows.py'
+
+
 class FailingWindow(ViPErLEEDPluginBase):
     def __init__(self):
         raise RuntimeError('fake failure')
@@ -64,8 +68,9 @@ def _collect_builtin_windows():
 def fixture_install_fake_plugin(tmp_path, monkeypatch):
     """Return a function that installs a fake third-party plugin.
 
-    The fake plugin is a package, with windows (FailingWindow, which
-    raises when created, NoIconWindow, whose icon does not exist,
+    The fake plugin is a package, with windows (BadIconWindow, whose
+    icon is not an image, FailingWindow, which raises when created,
+    NoIconWindow, whose icon does not exist,
     NotAWindow, which is not a ViPErLEEDPluginBase, and Window) in
     module 'windows', and an icon. The returned function takes a
     dict of entry points of the viperleed.plugins group (values are
@@ -126,6 +131,19 @@ def test_builtin_window_names_unique():
     assert len({k.casefold() for k in builtin_keys}) == len(builtin_keys)
 
 
+def test_builtin_windows_ordered(import_with_qt):
+    """Check that all built-in windows have one place in the selector.
+
+    _BUILTIN_ORDER is not sorted, so duplicates are easy to miss.
+    """
+    # pylint: disable=protected-access
+    module = import_with_qt(_SELECTOR)
+    order = module._BUILTIN_ORDER
+    builtin = {*_collect_builtin_windows(), *module._PLACEHOLDERS}
+    assert builtin <= set(order)
+    assert len(set(order)) == len(order)  # No duplicates
+
+
 @pytest.mark.usefixtures('no_blocking_dialogs')
 @parametrize(plugin=_collect_builtin_windows())
 def test_open_plugin(plugin, selector, qtbot, qtc):
@@ -147,6 +165,10 @@ class TestViPErLEEDSelectPlugin:
     # The tests access the buttons and windows of the selector
     # pylint: disable=protected-access
 
+    _bad_icons = {
+        'missing': ('NoIconWindow', 'missing.png'),
+        'not an image': ('BadIconWindow', 'windows.py'),
+        }
     _not_loadable = {
         'missing module': ('missing_module:Window', 'ModuleNotFoundError'),
         'not a window': ('NotAWindow', 'is not a subclass'),
@@ -156,6 +178,14 @@ class TestViPErLEEDSelectPlugin:
     def fixture_mock_critical(self, qtw, mocker):
         """Replace QMessageBox.critical with a mock."""
         return mocker.patch.object(qtw.QMessageBox, 'critical')
+
+    def test_builtin_not_ordered(self, make_selector, import_with_qt,
+                                 monkeypatch):
+        """Check that a built-in window must be in _BUILTIN_ORDER."""
+        module = import_with_qt(_SELECTOR)
+        monkeypatch.setattr(module, '_BUILTIN_ORDER', ('measure',))
+        with pytest.raises(RuntimeError, match='pattern_simulator'):
+            make_selector()
 
     def test_builtin_windows(self, selector):
         """Check that the built-in windows come from the registry."""
@@ -183,15 +213,18 @@ class TestViPErLEEDSelectPlugin:
         assert f'authors of {plugin}' in msg
         assert 'fake failure' in caplog.text
 
-    def test_missing_icon(self, install_fake_plugin, make_selector, caplog):
+    @parametrize('window,icon', _bad_icons.values(), ids=_bad_icons)
+    def test_missing_icon(self, window, icon, install_fake_plugin,
+                          make_selector, caplog):
         """Check that a window without its icon shows its name."""
-        install_fake_plugin({'gui.window.no_icon': 'NoIconWindow'})
+        install_fake_plugin({'gui.window.no_icon': window})
         caplog.set_level(logging.WARNING)
         selector = make_selector()
         button = selector._btns['no_icon']
         assert button.isEnabled()
         assert button.text() == 'no_icon'
-        assert 'missing.png' in caplog.text
+        assert button.icon().isNull()
+        assert icon in caplog.text
         sizes = {(btn.width(), btn.height())
                  for btn in selector._btns.values()}
         assert len(sizes) == 1  # Same size as the buttons with icons
