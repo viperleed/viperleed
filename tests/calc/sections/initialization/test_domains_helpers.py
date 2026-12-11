@@ -853,33 +853,100 @@ class _StopReadingError(Exception):
     """Raised to stop reading the inputs of a domain."""
 
 
+@fixture(name='domain')
+def fixture_domain(mocker):
+    """Return a mock domain, whose rpars is set by read_domain."""
+    domain = mocker.MagicMock()
+    domain.__str__.return_value = 'domain A'
+    return domain
+
+
+@fixture(name='read_domain')
+def fixture_read_domain(domain, mocker, tmp_path, monkeypatch):
+    """Return a function reading PARAMETERS of main and domain."""
+    mocker.patch(f'{_MODULE}.preserve_original_inputs')
+    mocker.patch(f'{_MODULE}.warn_if_slab_has_atoms_in_multiple_c_cells')
+    slab = mocker.patch(f'{_MODULE}.poscar.read').return_value
+    # Called right after the check: no need to read further
+    slab.full_update.side_effect = _StopReadingError
+
+    def _read_params(directory, contents):
+        directory.mkdir()
+        (directory/'PARAMETERS').write_text(contents, encoding='utf-8')
+        monkeypatch.chdir(directory)
+        return parameters.read()
+
+    def _read(main_params, domain_params):
+        main_rpars = _read_params(tmp_path/'main', main_params)
+        parameters.interpret(main_rpars, slab=slab, silent=True)
+        _read_params(tmp_path/'domain', domain_params)
+        # pylint: disable-next=protected-access
+        _init_module._read_inputs_for_domain(domain, main_rpars)
+    return _read
+
+
+# One parameter of each D-017 group, with a main and a domain value
+_INHERITED = {
+    'experiment-wide': ('V0_Z_ONSET', '1.5', '2.0', 1.5, 2.0),
+    'per-domain': ('BULKDOUBLING_EPS', '0.002', '0.01', 0.002, 0.01),
+    }
+
+
+class TestInheritRunWideParams:
+    """Tests for domains inheriting run-wide parameters from main."""
+
+    @parametrize('param,main_str,_,main_value,__', _INHERITED.values(),
+                 ids=_INHERITED)
+    def test_main_value_inherited(self, param, main_str, _, main_value, __,
+                                  domain, read_domain):
+        """Check that a domain not giving a parameter gets the main one."""
+        with pytest.raises(_StopReadingError):
+            read_domain(f'{param} = {main_str}\n', '')
+        assert getattr(domain.rpars, param) == main_value
+        assert param not in domain.rpars.readParams
+
+    @parametrize('param,main_str,_,__,___', _INHERITED.values(),
+                 ids=_INHERITED)
+    def test_nothing_given(self, param, main_str, _, __, ___, domain,
+                           read_domain):
+        """Check that the default stays when no file gives a parameter."""
+        with pytest.raises(_StopReadingError):
+            read_domain('', '')
+        assert getattr(domain.rpars, param) == getattr(Rparams(), param)
+
+    def test_helper_returns_inherited_names(self):
+        """Check which names the helper copies, and which it keeps."""
+        main = Rparams()
+        main.readParams['V0_Z_ONSET'].append('x')
+        main.readParams['BULKDOUBLING_EPS'].append('x')
+        main.readParams['N_CORES'].append('x')
+        main.V0_Z_ONSET = 1.5
+        main.BULKDOUBLING_EPS = 0.001
+        rpars = Rparams()
+        rpars.readParams['BULKDOUBLING_EPS'].append('x')
+        rpars.BULKDOUBLING_EPS = 0.01
+        # pylint: disable-next=protected-access
+        inherited = _init_module._inherit_run_wide_params(rpars, main)
+        assert inherited == ('V0_Z_ONSET',)
+        assert rpars.V0_Z_ONSET == 1.5
+        assert rpars.BULKDOUBLING_EPS == 0.01
+
+    @parametrize('param,_,__,___,____', _INHERITED.values(), ids=_INHERITED)
+    def test_domain_value_kept(self, param, _, __, ___, ____):
+        """Check that a value given by the domain is not replaced."""
+        main = Rparams()
+        main.readParams[param].append('x')
+        setattr(main, param, 'main')
+        rpars = Rparams()
+        rpars.readParams[param].append('x')
+        setattr(rpars, param, 'domain')
+        # pylint: disable-next=protected-access
+        assert _init_module._inherit_run_wide_params(rpars, main) == ()
+        assert getattr(rpars, param) == 'domain'
+
+
 class TestCheckRunWideParamsConsistent:
     """Tests for parameters given in both main and domain PARAMETERS."""
-
-    @fixture(name='read_domain')
-    def fixture_read_domain(self, mocker, tmp_path, monkeypatch):
-        """Return a function reading PARAMETERS of main and domain."""
-        mocker.patch(f'{_MODULE}.preserve_original_inputs')
-        mocker.patch(f'{_MODULE}.warn_if_slab_has_atoms_in_multiple_c_cells')
-        slab = mocker.patch(f'{_MODULE}.poscar.read').return_value
-        # Called right after the check: no need to read further
-        slab.full_update.side_effect = _StopReadingError
-
-        def _read_params(directory, contents):
-            directory.mkdir()
-            (directory/'PARAMETERS').write_text(contents, encoding='utf-8')
-            monkeypatch.chdir(directory)
-            return parameters.read()
-
-        def _read(main_params, domain_params):
-            main_rpars = _read_params(tmp_path/'main', main_params)
-            parameters.interpret(main_rpars, slab=slab, silent=True)
-            _read_params(tmp_path/'domain', domain_params)
-            domain = mocker.MagicMock()
-            domain.__str__.return_value = 'domain A'
-            # pylint: disable-next=protected-access
-            _init_module._read_inputs_for_domain(domain, main_rpars)
-        return _read
 
     @parametrize('param,values', _MUST_AGREE.items(), idgen='{param}')
     def test_different_values(self, param, values, read_domain):

@@ -1091,6 +1091,38 @@ def _make_domain_workdir(name, src, calc_started_at, must_use_auto_name):
     return workdir.resolve()
 
 
+def _inherit_run_wide_params(rpars, main_rpars):
+    """Copy run-wide parameters given in the main PARAMETERS to rpars.
+
+    Only parameters in ParameterInterpreter.domains_run_wide_params
+    that the main PARAMETERS gives are copied (the main value of
+    the others may be derived rather than user-given), and only
+    those that `rpars` does not give itself. Call before interpreting
+    the PARAMETERS of the domain, so that, e.g., a V0_REAL copied
+    from the main file is not replaced, while a 'default' one is still
+    resolved from the PHASESHIFTS of the domain.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The PARAMETERS of a domain, just read from file.
+    main_rpars : Rparams
+        The PARAMETERS of the **main** calculation.
+
+    Returns
+    -------
+    inherited : tuple of str
+        Names of the parameters that were copied, sorted.
+    """
+    run_wide = parameters.ParameterInterpreter.domains_run_wide_params
+    inherited = tuple(sorted(
+        param for param in run_wide
+        if param in main_rpars.readParams and param not in rpars.readParams
+        ))
+    rpars.inherit_from(main_rpars, *inherited)
+    return inherited
+
+
 def _read_inputs_for_domain(domain, main_rpars):
     """Read input files for a single domain.
 
@@ -1115,6 +1147,7 @@ def _read_inputs_for_domain(domain, main_rpars):
     # DomainParameters.collect_input_files). The consistency check
     # reads the copy in the Tensors (domain.tensors_dir) instead.
     domain.rpars = rpars = parameters.read()
+    _inherit_run_wide_params(rpars, main_rpars)
 
     # Inherit some values from the main PARAMETERS:
     # For some of these, keep user-given ones if they were:
