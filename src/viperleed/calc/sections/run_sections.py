@@ -489,8 +489,9 @@ def _check_exceeds_tl_limit(rpars, slab):
     exceeding = [d.name for d in rpars.domainParams
                  if any(too_far(atom) for atom in d.slab)]
     if exceeding:
+        names = ', '.join(exceeding)
         logger.info('Displacements exceed MAX_TL_DISPLACEMENT in '
-                    f'domains {", ".join(exceeding)}.')
+                    f'domains {names}.')
     return bool(exceeding)
 
 
