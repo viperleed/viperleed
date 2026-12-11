@@ -1142,6 +1142,10 @@ def _read_inputs_for_domain(domain, main_rpars):
 
     Raises
     ------
+    ParameterConflictError
+        If parameters in the PARAMETERS file of `domain` conflict
+        with each other (the message names `domain`), or with those
+        in the main PARAMETERS file.
     Exception
         If reading VIBROCC or an existing IVBEAMS fails.
     """
