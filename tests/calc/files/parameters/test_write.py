@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from pytest_cases import fixture
 from pytest_cases import parametrize
 
 from viperleed.calc.classes.rparams.rparams import Rparams
@@ -23,6 +24,7 @@ from viperleed.calc.files import parameters
 from viperleed.calc.files.parameters.utils import Assignment
 from viperleed.calc.files.parameters.write import ModifiedParameterValue
 from viperleed.calc.files.parameters.write import ParametersFileEditor
+from viperleed.calc.files.parameters.write import add_inherited_comments
 from viperleed.calc.files.parameters.write import comment_out
 from viperleed.calc.files.parameters.write import modify
 from viperleed.calc.lib.context import execute_in_dir
@@ -512,3 +514,84 @@ class TestCommentOutAndModifyFunctions:
             modify(rpars, 'LMAX')
             rpars_again = parameters.read()
         assert rpars.readParams == rpars_again.readParams
+
+
+class TestAddInheritedComments:
+    """Tests for the add_inherited_comments function."""
+
+    _main = 'V0_Z_ONSET = 1.5  ! main\nBULKDOUBLING_EPS = 0.002\n'
+    _origin = 'the main PARAMETERS'
+
+    @staticmethod
+    def _read(directory, contents):
+        """Return the Rparams read from a PARAMETERS in directory."""
+        directory.mkdir(exist_ok=True)
+        (directory/'PARAMETERS').write_text(contents, encoding='utf-8')
+        with execute_in_dir(directory):
+            return parameters.read()
+
+    @fixture(name='main')
+    def fixture_main(self, tmp_path):
+        """Return the Rparams of a main PARAMETERS file."""
+        return self._read(tmp_path/'main', self._main)
+
+    def _add(self, tmp_path, main, params, contents='N_BULK_LAYERS = 2\n'):
+        """Write notes to a domain PARAMETERS. Return rpars, text."""
+        rpars = self._read(tmp_path/'domain', contents)
+        with execute_in_dir(tmp_path/'domain'):
+            add_inherited_comments(rpars, main, params, self._origin)
+        return rpars, (tmp_path/'domain'/'PARAMETERS').read_text('utf-8')
+
+    def test_comment_written(self, tmp_path, main):
+        """Check one comment line with parameter, value, and origin."""
+        rpars, text = self._add(tmp_path, main, ('V0_Z_ONSET',))
+        assert 'THE FOLLOWING LINES WERE GENERATED AUTOMATICALLY' in text
+        assert '! V0_Z_ONSET = 1.5    ! [inherited] from the main' in text
+        assert 'N_BULK_LAYERS = 2' in text
+        assert 'PARAMETERS' in rpars.files_to_out
+        assert 'V0_Z_ONSET' not in rpars.readParams
+
+    def test_not_active(self, tmp_path, main):
+        """Check that reading the file back does not give the value."""
+        _, text = self._add(tmp_path, main, ('V0_Z_ONSET',
+                                             'BULKDOUBLING_EPS'))
+        active = [line for line in text.splitlines()
+                  if strip_comments(line).strip()]
+        assert active == ['N_BULK_LAYERS = 2']
+        again = self._read(tmp_path/'again', text)
+        assert 'V0_Z_ONSET' not in again.readParams
+        assert 'BULKDOUBLING_EPS' not in again.readParams
+        assert 'N_BULK_LAYERS' in again.readParams
+
+    def test_nothing_to_do(self, tmp_path, main):
+        """Check that no params means an untouched file."""
+        rpars, text = self._add(tmp_path, main, ())
+        assert text == 'N_BULK_LAYERS = 2\n'
+        assert 'PARAMETERS' not in rpars.files_to_out
+
+    def test_rerun_replaces(self, tmp_path, main):
+        """Check that earlier notes are replaced, not duplicated."""
+        _, text = self._add(tmp_path, main, ('V0_Z_ONSET',
+                                             'BULKDOUBLING_EPS'))
+        newer = self._read(tmp_path/'newer',
+                           'V0_Z_ONSET = 3.0\nBULKDOUBLING_EPS = 0.5\n')
+        rpars = self._read(tmp_path/'copy', text)
+        with execute_in_dir(tmp_path/'copy'):
+            add_inherited_comments(rpars, newer, ('V0_Z_ONSET',),
+                                   self._origin)
+        text = (tmp_path/'copy'/'PARAMETERS').read_text('utf-8')
+        assert text.count('! V0_Z_ONSET') == 1
+        assert '! V0_Z_ONSET = 3.0' in text
+        assert 'V0_Z_ONSET = 1.5' not in text
+        assert '! BULKDOUBLING_EPS = 0.002' in text  # Untouched
+        assert text.count('GENERATED AUTOMATICALLY') == 1
+
+    def test_header_reused_by_modify(self, tmp_path, main):
+        """Check that a later modify keeps notes and the one header."""
+        rpars, _ = self._add(tmp_path, main, ('V0_Z_ONSET',))
+        with execute_in_dir(tmp_path/'domain'):
+            modify(rpars, 'BULK_LIKE_BELOW', 0.3)
+        text = (tmp_path/'domain'/'PARAMETERS').read_text('utf-8')
+        assert '! V0_Z_ONSET = 1.5' in text
+        assert text.count('GENERATED AUTOMATICALLY') == 1
+        assert 'BULK_LIKE_BELOW' in text

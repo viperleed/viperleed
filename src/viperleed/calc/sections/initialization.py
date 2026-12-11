@@ -34,6 +34,7 @@ from viperleed.calc.constants import DEFAULT_SUPP
 from viperleed.calc.constants import DEFAULT_TENSORS
 from viperleed.calc.files import beams as iobeams
 from viperleed.calc.files import parameters
+from viperleed.calc.files.parameters.write import add_inherited_comments
 from viperleed.calc.files import experiment_symmetry
 from viperleed.calc.files import phaseshifts
 from viperleed.calc.files import poscar
@@ -1150,7 +1151,7 @@ def _read_inputs_for_domain(domain, main_rpars):
     # DomainParameters.collect_input_files). The consistency check
     # reads the copy in the Tensors (domain.tensors_dir) instead.
     domain.rpars = rpars = parameters.read()
-    _inherit_run_wide_params(rpars, main_rpars)
+    run_wide_inherited = _inherit_run_wide_params(rpars, main_rpars)
 
     # Inherit some values from the main PARAMETERS:
     # For some of these, keep user-given ones if they were:
@@ -1174,6 +1175,8 @@ def _read_inputs_for_domain(domain, main_rpars):
 
     silent = rpars.LOG_LEVEL > logging.DEBUG
     parameters.interpret(rpars, slab=slab, silent=silent)
+    add_inherited_comments(rpars, main_rpars, run_wide_inherited,
+                           origin='the main PARAMETERS')
     _check_run_wide_params_consistent(domain, main_rpars)
     slab.full_update(rpars)
     rpars.fileLoaded['POSCAR'] = True

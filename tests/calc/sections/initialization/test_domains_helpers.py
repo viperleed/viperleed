@@ -29,6 +29,7 @@ from viperleed.calc.files import parameters
 from viperleed.calc.files.parameters.errors import ParameterConflictError
 from viperleed.calc.files.parameters.write import modify
 from viperleed.calc.lib.context import execute_in_dir
+from viperleed.calc.lib.string_utils import strip_comments
 from viperleed.calc.lib.version import Version
 from viperleed.calc.sections import initialization as _init_module
 from viperleed.calc.sections.initialization import _check_domain_consistent
@@ -876,7 +877,7 @@ def fixture_read_domain(domain, mocker, tmp_path, monkeypatch):
     slab.full_update.side_effect = _StopReadingError
 
     def _read_params(directory, contents):
-        directory.mkdir()
+        directory.mkdir(exist_ok=True)
         (directory/'PARAMETERS').write_text(contents, encoding='utf-8')
         monkeypatch.chdir(directory)
         return parameters.read()
@@ -918,6 +919,44 @@ class TestInheritRunWideParams:
         with pytest.raises(_StopReadingError):
             read_domain('', '')
         assert getattr(domain.rpars, param) == getattr(Rparams(), param)
+
+    @parametrize('param,main_str,_,__,___', _INHERITED.values(),
+                 ids=_INHERITED)
+    def test_comment_only(self, param, main_str, _, __, ___, read_domain):
+        """Check that the domain file notes the value only as a comment."""
+        with pytest.raises(_StopReadingError):
+            read_domain(f'{param} = {main_str}\n', 'N_BULK_LAYERS = 2\n')
+        text = Path('PARAMETERS').read_text(encoding='utf-8')
+        assert f'! {param} = {main_str}' in text
+        assert 'inherited' in text
+        active = [line for line in text.splitlines()
+                  if strip_comments(line).strip()]
+        assert active == ['N_BULK_LAYERS = 2']
+
+    @parametrize('param,main_str,_,main_value,__', _INHERITED.values(),
+                 ids=_INHERITED)
+    def test_reread_inherits_new_value(self, param, main_str, _, main_value,
+                                       __, domain, read_domain):
+        """Check that the written file does not freeze the old value."""
+        with pytest.raises(_StopReadingError):
+            read_domain(f'{param} = {main_str}\n', '')
+        stored = Path('PARAMETERS').read_text(encoding='utf-8')
+        assert param not in parameters.read().readParams
+
+        new_str = f'{main_value + 1}'
+        with pytest.raises(_StopReadingError):
+            read_domain(f'{param} = {new_str}\n', stored)
+        assert getattr(domain.rpars, param) == main_value + 1
+        text = Path('PARAMETERS').read_text(encoding='utf-8')
+        assert text.count(f'! {param} ') == 1
+        assert f'! {param} = {new_str}' in text
+
+    def test_no_main_value_file_unchanged(self, read_domain):
+        """Check that nothing is written if main gives no parameter."""
+        contents = 'N_BULK_LAYERS = 2\n'
+        with pytest.raises(_StopReadingError):
+            read_domain('', contents)
+        assert Path('PARAMETERS').read_text(encoding='utf-8') == contents
 
     def test_helper_returns_inherited_names(self):
         """Check which names the helper copies, and which it keeps."""

@@ -33,6 +33,7 @@ from .utils import Assignment
 
 
 _LOGGER = logging.getLogger(parent_name(__name__))
+_INHERITED_MARK = '[inherited]'
 
 
 def comment_out(rpars, modpar, comment='', original=None):
@@ -83,6 +84,40 @@ def modify(rpars, modpar, new=None, comment='', original=None):
 # information is static and generated only once via
 # private methods. We don't really need public ones.
 # pylint: disable-next=too-few-public-methods
+def add_inherited_comments(rpars, main_rpars, params, origin):
+    """Note in the PARAMETERS file that `params` were inherited.
+
+    One comment line per parameter is added below the header of
+    automatically generated lines (which is written if missing),
+    e.g., `! V0_Z_ONSET = 1.5    ! [inherited] from the main PARAMETERS`.
+    The lines are comments, so reading the file again does not give
+    a value for the parameter. Comment lines written by an earlier
+    call for the same parameters are replaced. Neither the parameters
+    in `rpars` nor any other line of the file change.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The parameters whose PARAMETERS file (in the current
+        directory) is edited.
+    main_rpars : Rparams
+        The parameters the values were inherited from. The text of
+        the last assignment of each parameter in `readParams` is used.
+    params : Sequence of str
+        Names of the inherited parameters. Nothing is done if empty.
+    origin : str
+        Where the values come from, e.g., 'the main PARAMETERS'.
+
+    Returns
+    -------
+    None.
+    """
+    if not params:
+        return
+    with ParametersFileEditor(rpars) as editor:
+        editor.write_inherited_comments(main_rpars, params, origin)
+
+
 class ModifiedParameterValue:
     """A container for a single modified PARAMETER.
 
@@ -270,6 +305,7 @@ class ParametersFileEditor(AbstractContextManager):
     """A context manager for editing a PARAMETERS file."""
 
     _filename = 'PARAMETERS'
+    _head_mark = '! #  THE FOLLOWING LINES WERE GENERATED AUTOMATICALLY  #'
     _header = """
 
 ! ######################################################
@@ -334,16 +370,38 @@ class ParametersFileEditor(AbstractContextManager):
         # file before re-opening it for writing
         lines = self._collect_lines()
         self._has_header = False
-        _head_mark = '! #  THE FOLLOWING LINES WERE GENERATED AUTOMATICALLY  #'
         with self._file.open('w', encoding='utf-8') as self._write_param_file:
             for param, assignment, raw_line in lines:
-                if _head_mark in raw_line:
+                if self._head_mark in raw_line:
                     self._has_header = True
                 self._write_one_line(param, assignment, raw_line)
             self._write_missing_parameters()
         self._to_modify.clear()
 
         # Finally, mark the file as being modified
+        self._rpars.files_to_out.add(self._filename)
+
+    def write_inherited_comments(self, main_rpars, params, origin):
+        """Write comment lines noting that `params` were inherited."""
+        lines = self._collect_lines()
+        prefixes = tuple(f'! {param} ' for param in params)
+        kept = [raw for *_, raw in lines
+                if not (_INHERITED_MARK in raw
+                        and raw.lstrip().startswith(prefixes))]
+        has_header = any(self._head_mark in raw for raw in kept)
+        new_lines = []
+        for param in params:
+            assignment = main_rpars.readParams[param][-1]
+            lhs = ' '.join(s for s in (param, assignment.flags_str) if s)
+            new_lines.append(f'! {lhs} = {assignment.values_str}    '
+                             f'! {_INHERITED_MARK} from {origin}\n')
+        with self._file.open('w', encoding='utf-8') as file:
+            file.writelines(kept)
+            if kept and not kept[-1].endswith('\n'):
+                file.write('\n')
+            if not has_header:
+                file.write(self._header)
+            file.writelines(new_lines)
         self._rpars.files_to_out.add(self._filename)
 
     def _collect_lines(self):
