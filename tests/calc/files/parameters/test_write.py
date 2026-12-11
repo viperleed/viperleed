@@ -550,6 +550,14 @@ class TestNoteInherited:
         assert 'PARAMETERS' in rpars.files_to_out
         assert 'V0_Z_ONSET' not in rpars.readParams
 
+    def test_last_assignment_noted(self, tmp_path):
+        """Check that the note shows the last of several assignments."""
+        main = self._read(tmp_path/'main',
+                          'V0_Z_ONSET = 1.5\nV0_Z_ONSET = 2.5\n')
+        _, text = self._add(tmp_path, main, ('V0_Z_ONSET',))
+        assert '! V0_Z_ONSET = 2.5    ! [inherited]' in text
+        assert '1.5' not in text
+
     def test_not_active(self, tmp_path, main):
         """Check that reading the file back does not give the value."""
         _, text = self._add(tmp_path, main, ('V0_Z_ONSET',
