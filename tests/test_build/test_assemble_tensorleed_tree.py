@@ -151,8 +151,15 @@ class TestCommands:
 class TestNewerTags:
     """Tests for the warning about tags newer than those pinned."""
 
-    _pinned = ('v2.1.1', 'v2.1.0', 'v2.0.0', 'v1.7.6', 'v1.7.5', 'v1.6.1',
-               'EEASiSSS-v1.0.2')
+    _pinned = (
+        'v2.1.1',
+        'v2.1.0',
+        'v2.0.0',
+        'v1.7.6',
+        'v1.7.5',
+        'v1.6.1',
+        'EEASiSSS-v1.0.2',
+        )
 
     @parametrize(new_tags=(
         ('v2.2.0',),
