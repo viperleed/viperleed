@@ -234,6 +234,47 @@ See the :ref:`bookkeeper` page for more details.
     ``# TENSORS    None`` field.
 
 
+.. _domain_calc_parameters:
+
+Parameters in the main and domain PARAMETERS files
+--------------------------------------------------
+
+Some parameters can be given in the main :ref:`PARAMETERS` file as well
+as in the |PARAMETERS| file of a domain. A domain that does not give
+one of those listed below takes the value of the main file, if it is
+given there. The inherited value is noted in the |PARAMETERS| file of
+the domain as a comment, marked ``[inherited]``. Parameters that
+define the structure of a domain (e.g., :ref:`LAYER_CUTS<layer_cuts>`)
+are an error in the main file: give them in the |PARAMETERS| file of
+each domain.
+
+-  Experiment-wide, the same for all domains: a value in a domain
+   that differs from the one in the main file is an error.
+
+   -  :ref:`FILAMENT_WF<filwf>`
+   -  :ref:`V0_REAL<muftin>`
+   -  :ref:`V0_Z_ONSET<v0_z_onset>`
+
+-  Per domain: the value in the domain overrides the one in the main
+   file for that domain only.
+
+   -  :ref:`LAYER_STACK_VERTICAL<layer_stack_vertical>`
+   -  :ref:`BULKDOUBLING_EPS<bulkdoubleeps>`
+   -  :ref:`BULKDOUBLING_MAX<bulkdoubleiter>`
+   -  :ref:`PHASESHIFT_EPS<phaseshiftmin>`
+   -  ``PHASESHIFTS_CALC_OLD`` and ``PHASESHIFTS_OUT_OLD``
+
+:ref:`ATTENUATION_EPS<attenuation_eps>` is not inherited. The value in
+the main file selects the beams of the whole calculation, the one in a
+domain is used for its reference calculation. If it is given in both
+files, the two values must agree.
+
+.. versionchanged:: 0.15.0
+    These parameters can be given in the main PARAMETERS file, and are
+    inherited by the domains. Earlier, they were ignored there, and each
+    domain used its own value or the default.
+
+
 The DISPLACEMENTS file for domains
 ----------------------------------
 

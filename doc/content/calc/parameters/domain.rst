@@ -86,11 +86,12 @@ will be generated automatically.
     in the main PARAMETERS file whenever ``DOMAIN`` is given. Earlier,
     they were rejected only if :ref:`RUN` contained a domain search,
     and silently ignored otherwise.
-    Parameters that affect the whole calculation, but are currently taken
-    from the PARAMETERS files of the individual domains (e.g.,
-    :ref:`V0_REAL<muftin>`), produce a warning in the main PARAMETERS
-    file, where they are ignored. If they are also given in a domain
-    PARAMETERS file, the values must be the same.
+    Parameters that affect the whole calculation can be given in the main
+    PARAMETERS file, and are inherited by the domains that do not set them
+    (see :ref:`domain_calc_parameters`). The values of
+    :ref:`FILAMENT_WF<filwf>`, :ref:`V0_REAL<muftin>`, and
+    :ref:`V0_Z_ONSET<v0_z_onset>` must be the same in the main and in the
+    domain PARAMETERS files.
     The values of :ref:`ATTENUATION_EPS<attenuation_eps>` must also be the
     same: the main PARAMETERS file uses it to select the beams of the whole
     calculation.

@@ -34,9 +34,11 @@ Changelog
       The default value of PHASESHIFT_EPS has been changed from 0.01 to 0.02.
 
 .. versionchanged:: 0.15.0
-    PHASESHIFT_EPS has no effect in the main PARAMETERS file of a domain
-    calculation (with :ref:`DOMAIN<domain>`): each domain uses the value
-    in its own PARAMETERS file, or the default. Giving it there produces
-    a warning.
-    Giving it in both the main and a domain PARAMETERS file, with
-    different values, is an error.
+    In a domain calculation (with :ref:`DOMAIN<domain>`), PHASESHIFT_EPS can be
+    given in the main PARAMETERS file, and applies to all domains. A
+    domain that does not set it takes the value of the main file; the
+    inherited value is noted as a comment in the PARAMETERS file of the
+    domain. A value given in the PARAMETERS file of a domain overrides
+    the main one for that domain only. Earlier, the parameter was
+    ignored in the main file, and each domain used its own value or the
+    default.

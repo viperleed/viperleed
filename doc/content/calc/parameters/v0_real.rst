@@ -94,9 +94,11 @@ Hyperbolic tangent    tanh()  tanh(a)
 ===================== ======= ===================================
 
 .. versionchanged:: 0.15.0
-    V0_REAL has no effect in the main PARAMETERS file of a domain
-    calculation (with :ref:`DOMAIN<domain>`): each domain uses the value
-    in its own PARAMETERS file, or the default. Giving it there produces
-    a warning.
-    Giving it in both the main and a domain PARAMETERS file, with
-    different values, is an error.
+    In a domain calculation (with :ref:`DOMAIN<domain>`), V0_REAL can be
+    given in the main PARAMETERS file, and applies to all domains. A
+    domain that does not set it takes the value of the main file; the
+    inherited value is noted as a comment in the PARAMETERS file of the
+    domain. This is an experiment-wide setting: giving it in a domain
+    PARAMETERS file with a value that differs from the main one is an
+    error. Earlier, it was ignored in the main file, and each domain
+    used its own value or the default.

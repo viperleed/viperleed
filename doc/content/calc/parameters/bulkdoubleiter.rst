@@ -33,9 +33,11 @@ the bulk. See :ref:`BULKDOUBLEEPS`  for more information on layer doubling.
     than after BULKDOUBLING_MAX iterations.
 
 .. versionchanged:: 0.15.0
-    BULKDOUBLING_MAX has no effect in the main PARAMETERS file of a domain
-    calculation (with :ref:`DOMAIN<domain>`): each domain uses the value
-    in its own PARAMETERS file, or the default. Giving it there produces
-    a warning.
-    Giving it in both the main and a domain PARAMETERS file, with
-    different values, is an error.
+    In a domain calculation (with :ref:`DOMAIN<domain>`), BULKDOUBLING_MAX can be
+    given in the main PARAMETERS file, and applies to all domains. A
+    domain that does not set it takes the value of the main file; the
+    inherited value is noted as a comment in the PARAMETERS file of the
+    domain. A value given in the PARAMETERS file of a domain overrides
+    the main one for that domain only. Earlier, the parameter was
+    ignored in the main file, and each domain used its own value or the
+    default.
