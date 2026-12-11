@@ -1055,8 +1055,9 @@ def test_set_lmax_from_domains(main_lmax, expect, mocker):
 class TestDomainParametersFile:
     """Tests for complaints about the PARAMETERS file of a domain."""
 
-    def test_max_tl_displacement_ignored(self, read_domain, caplog):
+    def test_max_tl_displacement_ignored(self, read_domain, caplog, mocker):
         """Check a warning naming the domain for MAX_TL_DISPLACEMENT."""
+        spy = mocker.spy(_init_module, '_read_inputs_for_domain')
         with caplog.at_level('WARNING'), pytest.raises(_StopReadingError):
             read_domain('MAX_TL_DISPLACEMENT = 0.3\n',
                         'MAX_TL_DISPLACEMENT = 0.5\n')
@@ -1065,6 +1066,9 @@ class TestDomainParametersFile:
         assert len(warnings) == 1
         assert 'domain A' in warnings[0]
         assert 'ignored' in warnings[0]
+        # The main value applies: the domain's is never used
+        _, main_rpars = spy.call_args[0]
+        assert main_rpars.MAX_TL_DISPLACEMENT.geo == pytest.approx(0.3)
 
     def test_no_warning_without_max_tl_displacement(self, read_domain, caplog):
         """Check that a domain file without the parameter is silent."""
