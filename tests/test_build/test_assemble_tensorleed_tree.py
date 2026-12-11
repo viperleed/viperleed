@@ -151,12 +151,12 @@ class TestCommands:
 class TestNewerTags:
     """Tests for the warning about tags newer than those pinned."""
 
-    _pinned = ('v2.1.0', 'v2.0.0', 'v1.7.6', 'v1.7.5', 'v1.6.1',
+    _pinned = ('v2.1.1', 'v2.1.0', 'v2.0.0', 'v1.7.6', 'v1.7.5', 'v1.6.1',
                'EEASiSSS-v1.0.2')
 
     @parametrize(new_tags=(
         ('v2.2.0',),
-        ('v2.1.1', 'v3.0'),
+        ('v2.1.2', 'v3.0'),
         ('EEASiSSS-v1.1.0',),
         ))
     def test_newer(self, new_tags, mocker, capsys):
@@ -178,7 +178,7 @@ class TestNewerTags:
         """Check that tags not newer than pinned give no output.
 
         Older versions than the newest pinned one of their kind (e.g.,
-        v1.7.7 with v2.1.0 pinned), tags without a version, and kinds
+        v1.7.7 with v2.1.1 pinned), tags without a version, and kinds
         that are not pinned do not count.
         """
         mocker.patch.object(script, '_list_tags', return_value=list(tags))
