@@ -13,6 +13,10 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2021-06-29'
 __license__ = 'GPLv3+'
 
+__all__ = (
+    'ViPErLEEDPluginBase',
+    )
+
 import sys
 
 from PyQt5 import QtCore as qtc
@@ -38,12 +42,6 @@ else:
 # file (or similarly named) that must be contained in the
 # __path__ of the __module__ that defines the plug-in class.
 
-# Disable: one more than allowed, as the 'About' dialog is created
-# only when first shown (see about_dialog), once the extension that
-# provides the window is known. Hence, the window keeps both, and the
-# description to pass on to the dialog. Grouping them would only make
-# them harder to access.
-# pylint: disable-next=too-many-instance-attributes
 class ViPErLEEDPluginBase(qtw.QMainWindow):
     """Base class for the main window of a ViPErLEED plug-in.
 
@@ -62,6 +60,9 @@ class ViPErLEEDPluginBase(qtw.QMainWindow):
         The viperleed.plugins.api.Extension from which this
         window was loaded. Set by the window selector after the window
         has been created. None if the window was created otherwise.
+        It cannot be changed once the 'About' dialog exists.
+    name : str
+        The name of this window. Read-only.
     selector_icon : str
         Class attribute. Path to the image shown on the button that
         opens this window in the window selector, relative to the
@@ -84,7 +85,7 @@ class ViPErLEEDPluginBase(qtw.QMainWindow):
     # window when the screen is changed.
     screen_changed = qtc.pyqtSignal(qtg.QScreen, qtg.QScreen)
 
-    def __init__(self, parent=None, name='', description=''):
+    def __init__(self, parent=None, name=''):
         """Initialize module.
 
         Parameters
@@ -94,18 +95,13 @@ class ViPErLEEDPluginBase(qtw.QMainWindow):
             not given as plug-ins are usually independent, top
             level windows. Default is None.
         name : str. optional
-            Name of the plug-in. Currently unused. Default is
-            an empty string.
-        description : str, optional
-            Verbose description of plug-in. Currently unused.
-            Default is an empty string
+            Name of the window. Default is an empty string.
         """
         super().__init__(parent)
-        self.name = name
-        self.extension = None
         self.about_action = qtw.QAction("About")
-        self._description = description
         self._about = None  # Created when first shown
+        self._extension = None
+        self._name = name
 
         self.setAttribute(qtc.Qt.WA_DeleteOnClose)
         self.setWindowIcon(qtg.QIcon(LOGO))
@@ -150,6 +146,32 @@ class ViPErLEEDPluginBase(qtw.QMainWindow):
         return self._about
 
     @property
+    def extension(self):
+        """Return the Extension from which this window was loaded."""
+        return self._extension
+
+    @extension.setter
+    def extension(self, extension):
+        """Set the Extension from which this window was loaded.
+
+        Parameters
+        ----------
+        extension : Extension or None
+            The viperleed.plugins.api.Extension that provides this
+            window, if any.
+
+        Raises
+        ------
+        RuntimeError
+            If the 'About' dialog was already created, as it shows
+            information about the extension.
+        """
+        if self._has_about_dialog:
+            raise RuntimeError('Cannot change the extension of a window '
+                               'whose About dialog already exists.')
+        self._extension = extension
+
+    @property
     def is_core(self):
         """Return whether this window is part of ViPErLEED core.
 
@@ -163,6 +185,11 @@ class ViPErLEEDPluginBase(qtw.QMainWindow):
         if self.extension is not None:
             return self.extension.is_builtin
         return type(self).__module__.startswith('viperleed.')
+
+    @property
+    def name(self):
+        """Return the name of this window."""
+        return self._name
 
     @property
     def old_screen(self):
@@ -250,14 +277,19 @@ class ViPErLEEDPluginBase(qtw.QMainWindow):
         return super().eventFilter(watched_object, event)
 
     def closeEvent(self, event):       # pylint: disable=invalid-name
-        """Reimplement closeEvent to emit a module_closed."""
+        """Reimplement closeEvent to emit a module_closed.
+
+        The 'About' dialog, if any, is closed too.
+        """
+        if self._has_about_dialog:
+            self.about_dialog.close()
         self.module_closed.emit(self)
         super().closeEvent(event)
 
     def keyPressEvent(self, event):    # pylint: disable=invalid-name
         """Extend keyPressEvent to close 'About' on 'Esc'."""
-        if event.key() == qtc.Qt.Key_Escape and self._about is not None:
-            self._about.hide()
+        if event.key() == qtc.Qt.Key_Escape and self._has_about_dialog:
+            self.about_dialog.hide()
         super().keyPressEvent(event)
 
     def mousePressEvent(self, event):  # pylint: disable=invalid-name
@@ -279,9 +311,14 @@ class ViPErLEEDPluginBase(qtw.QMainWindow):
         -------
         None.
         """
-        if self._about is not None and self._about.isVisible():
-            self._about.close()
+        if self._has_about_dialog and self.about_dialog.isVisible():
+            self.about_dialog.close()
         super().mousePressEvent(event)
+
+    @property
+    def _has_about_dialog(self):
+        """Return whether the 'About' dialog was already created."""
+        return self._about is not None
 
     def __compose(self):
         """Prepare a basic menu bar that all modules will have."""

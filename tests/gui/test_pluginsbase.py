@@ -10,6 +10,7 @@ __license__ = 'GPLv3+'
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
 
@@ -31,24 +32,20 @@ class TestViPErLEEDPluginBase:
     # extension it comes from is built in (None for no extension),
     # and the expected result
     _is_core = {
-        'builtin extension': (True, True, True),
+        'builtin extension': (False, True, True),
         'core class': (False, None, True),
         'third-party class': (True, None, False),
         'third-party extension': (False, False, False),
         }
 
     @fixture(name='make_window')
-    def fixture_make_window(self, module):
+    def fixture_make_window(self, module, qtbot):
         """Return a function that makes windows, closed at teardown."""
-        windows = []
-
         def _make(cls=module.ViPErLEEDPluginBase):
             window = cls()
-            windows.append(window)
+            qtbot.addWidget(window)
             return window
-        yield _make
-        for window in windows:
-            window.close()
+        return _make
 
     @fixture(name='third_party_cls')
     def fixture_third_party_cls(self, module):
@@ -85,11 +82,36 @@ class TestViPErLEEDPluginBase:
 
     def test_about_shown(self, make_window, qtbot):
         """Check that the 'About' action shows the dialog."""
+        # pylint: disable=protected-access
         window = make_window()
+        assert window._about is None
+        window.about_action.trigger()
+        about = window._about
+        assert about is not None
+        qtbot.addWidget(about)
+        assert about.isVisible()
+
+    def test_close_closes_about(self, make_window, qtbot):
+        """Check that closing a window closes its 'About' too."""
+        window = make_window()
+        with qtbot.waitExposed(window):
+            window.show()
         window.about_action.trigger()
         about = window.about_dialog
         qtbot.addWidget(about)
         assert about.isVisible()
+        closed = window.close()
+        assert closed
+        assert not about.isVisible()
+
+    def test_extension_frozen(self, make_window, qtbot):
+        """Check that the extension cannot change after 'About'."""
+        window = make_window()
+        window.extension = self._extension(is_builtin=True)
+        window.extension = self._extension(is_builtin=False)  # No About
+        qtbot.addWidget(window.about_dialog)
+        with pytest.raises(RuntimeError):
+            window.extension = None
 
     @parametrize('third_party,builtin,expect', _is_core.values(), ids=_is_core)
     def test_is_core(self, third_party, builtin, expect,
@@ -100,6 +122,14 @@ class TestViPErLEEDPluginBase:
         if builtin is not None:
             window.extension = self._extension(builtin)
         assert window.is_core == expect
+
+    def test_name(self, module, qtbot):
+        """Check that the name of a window is read-only."""
+        window = module.ViPErLEEDPluginBase(name='my window')
+        qtbot.addWidget(window)
+        assert window.name == 'my window'
+        with pytest.raises(AttributeError):
+            window.name = 'other'
 
     def test_selector_icon_path(self, module, import_with_qt):
         """Check the path to the icon of a built-in window."""
