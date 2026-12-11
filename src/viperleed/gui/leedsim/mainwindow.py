@@ -174,6 +174,8 @@ def show_use_betatest_version_popup():
 class LEEDPatternSimulator(ViPErLEEDPluginBase):
     """A class that allows simulating LEED Patterns."""
 
+    selector_icon = 'gui/icons/pattern_simulator.png'
+
     def __init__(self, parent=None):
         """Initialize window."""
         super().__init__(parent, name=TITLE)
