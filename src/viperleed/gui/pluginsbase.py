@@ -143,8 +143,6 @@ class ViPErLEEDPluginBase(qtw.QMainWindow):
             third_party = not self.is_core
             extension = self.extension
             self._about = AboutViPErLEED(
-                module_name=self.name,
-                module_description=self._description,
                 third_party=third_party,
                 distribution=extension.distribution if extension else None,
                 plugin_text=self.about_text if third_party else '',

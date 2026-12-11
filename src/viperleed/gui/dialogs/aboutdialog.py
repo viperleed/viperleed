@@ -12,6 +12,10 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2021-06-29'
 __license__ = 'GPLv3+'
 
+__all__ = (
+    'AboutViPErLEED',
+    )
+
 import html
 
 from PyQt5 import QtCore as qtc
@@ -20,6 +24,23 @@ from PyQt5 import QtWidgets as qtw
 
 from viperleed.gui.widgets.lib import AllGUIFonts
 from viperleed.gui.widgets.lib import logo_one_line
+
+# The largest fraction of the available height of the shortest screen
+# that the dialog takes. Taking the shortest screen, the dialog fits
+# into all screens, also while it is dragged from one to another.
+_MAX_SCREEN_FRACTION = 0.9
+
+# Labels of Project-URL metadata that point to where problems should
+# be reported, normalized (lowercase, alphanumeric only)
+_REPORT_URL_LABELS = (
+    'bugreports',
+    'bugs',
+    'bugtracker',
+    'issues',
+    'issuetracker',
+    'tracker',
+    )
+_TEXT_WIDTH = 550  # Pixels
 
 
 class AboutViPErLEED(qtw.QWidget):
@@ -34,56 +55,28 @@ class AboutViPErLEED(qtw.QWidget):
     'Close' button stay in place.
     """
 
-    # The largest fraction of the available height of the shortest
-    # screen that the dialog takes, and the width of its text, in
-    # pixels. Taking the shortest screen, the dialog fits into all
-    # screens, also while it is dragged from one to another.
-    _max_screen_fraction = 0.9
-    _text_width = 550
-
-    # Labels of Project-URL metadata that point to where problems
-    # should be reported, normalized (lowercase, alphanumeric only)
-    _report_url_labels = (
-        'bugreports',
-        'bugs',
-        'bugtracker',
-        'issues',
-        'issuetracker',
-        'tracker',
-        )
-
-    # pylint: disable-next=too-many-arguments
-    def __init__(self, parent=None, module_name='',  # noqa: PLR0913
-                 module_description='', *, third_party=False,
+    def __init__(self, parent=None, *, third_party=False,
                  distribution=None, plugin_text=''):
-        """Initialize module.
+        """Initialize dialog.
 
         Parameters
         ----------
         parent : QWidget, optional
             The parent of this widget. Default is None.
-        module_name : str, optional
-            The name of the window that this dialog is about.
-            Currently unused. Default is an empty string.
-        module_description : str, optional
-            A description of the window. Currently unused.
-            Default is an empty string.
         third_party : bool, optional
             Whether the window that this dialog is about is provided
             by a third-party plugin rather than by ViPErLEED core.
-            If True, a separate box about the plugin is shown.
+            If True, a separate section about the plugin is shown.
             Default is False.
         distribution : DistributionInfo, optional
             Information about the distribution that provides the
             window. Used only if `third_party`. Default is None,
             i.e., unknown.
         plugin_text : str, optional
-            Further rich text about the window shown in the box
+            Further rich text about the window shown in the section
             about the plugin. Used only if `third_party`. Default
             is an empty string.
         """
-        self.module_name = module_name
-        self.module_description = module_description
         self.third_party = third_party
         self.distribution = distribution
         self.plugin_text = plugin_text
@@ -126,15 +119,6 @@ class AboutViPErLEED(qtw.QWidget):
         self.move(rect.topLeft())
         self.show()
 
-    @classmethod
-    def _find_report_url(cls, urls):
-        """Return the URL in `urls` where to report problems."""
-        for label, url in urls.items():
-            normalized = ''.join(c for c in label.lower() if c.isalnum())
-            if normalized in cls._report_url_labels:
-                return url
-        return urls.get('Homepage', '')
-
     def _compose(self):
         """Set up children widgets."""
         layout = qtw.QVBoxLayout()
@@ -159,6 +143,15 @@ class AboutViPErLEED(qtw.QWidget):
         """Connect signals."""
         self._close_btn.clicked.connect(self.close)
 
+    @staticmethod
+    def _find_report_url(urls):
+        """Return the URL in `urls` where to report problems."""
+        for label, url in urls.items():
+            normalized = ''.join(c for c in label.lower() if c.isalnum())
+            if normalized in _REPORT_URL_LABELS:
+                return url
+        return urls.get('Homepage', '')
+
     def _fit_to_screens(self):
         """Resize this dialog to fit into all screens.
 
@@ -172,7 +165,7 @@ class AboutViPErLEED(qtw.QWidget):
         """
         max_height = min(screen.availableGeometry().height()
                          for screen in qtg.QGuiApplication.screens())
-        max_height = int(max_height * self._max_screen_fraction)
+        max_height = int(max_height * _MAX_SCREEN_FRACTION)
         # The sizeHint of a QScrollArea is bounded, but it is the same
         # in the sizeHint of the layout: the difference is the height
         # of the logo, the button, the spacing, and the margins.
@@ -188,7 +181,7 @@ class AboutViPErLEED(qtw.QWidget):
             width += margins.right()  # Between text and scroll bar
         self.setFixedSize(width, height)
 
-    def _make_core_text(self, max_width):
+    def _make_core_text(self):
         """Return a label with information about ViPErLEED core.
 
         For windows of third-party plugins, the text starts with a
@@ -196,13 +189,13 @@ class AboutViPErLEED(qtw.QWidget):
         """
         iv_it = '<em>I</em>(<em>V</em>)'
         papers = (
-            'F. Kraushofer, A. M. Imre, G. Franceschi, T. Ki\u00dflinger, '
+            'F. Kraushofer, A. M. Imre, G. Franceschi, T. Kißlinger, '
             'E. Rheinfrank, M. Schimd, U. Diebold, L. Hammer, and M. Riva, '
             f'ViPErLEED package I: Calculation of  {iv_it} curves and '
             'structural optimization, '
             '<a href=https://doi.org/10.1103/PhysRevResearch.7.013005>'
             'Phys. Rev. Res. <B>7</B>, 013005 (2025)</a>.',
-            'M. Schmid, F. Kraushofer, A. M. Imre, T. Ki\u00dflinger, '
+            'M. Schmid, F. Kraushofer, A. M. Imre, T. Kißlinger, '
             'L. Hammer, U. Diebold, and M. Riva, '
             'ViPErLEED package II: Spot tracking, extraction, and processing '
             f'of {iv_it} curves, '
@@ -217,8 +210,8 @@ class AboutViPErLEED(qtw.QWidget):
             'Florian Kraushofer',
             'Michael Schmid',
             'Lutz Hammer',
-            'Tilman Ki\u00dflinger',
-            'Florian D\u00f6rr',
+            'Tilman Kißlinger',
+            'Florian Dörr',
             'Alexandra Mia Imre',
             # 'Bernhard Mayr',
             # 'Christoph Pfungen',
@@ -226,7 +219,7 @@ class AboutViPErLEED(qtw.QWidget):
         )
 
         title = self._title('ViPErLEED core') if self.third_party else ''
-        txt = self._make_label(
+        return self._make_label(
             f'{title}{__copyright__}<p>'
             '<p>ViPErLEED (i.e., the Vienna Package for Erlangen LEED) is an '
             f'open-source project that aims at making LEED {iv_it} accessible '
@@ -252,15 +245,13 @@ class AboutViPErLEED(qtw.QWidget):
             '<a href="https://www.iap.tuwien.ac.at/www/surface/index">'
             'Institute of Applied Physics</a> of the TU Wien, and the '
             '<a href="https://www.fkp.physik.nat.fau.eu/">Chair of Solid '
-            'State Physics</a> of the FAU Erlangen-N\u0252rnberg.<p>'
+            'State Physics</a> of the FAU Erlangen-Nɒrnberg.<p>'
             f'Contributors: {", ".join(contrib)}',
-            max_width,
             'core_text',
             )
-        return txt
 
     @staticmethod
-    def _make_label(text, max_width, name):
+    def _make_label(text, name):
         """Return a word-wrapped label with rich `text` and `name`."""
         label = qtw.QLabel(text)
         label.setObjectName(name)
@@ -268,22 +259,21 @@ class AboutViPErLEED(qtw.QWidget):
         font.setPointSize(9)
         label.setFont(font)
         label.setWordWrap(True)
-        label.setMaximumWidth(max_width)
+        label.setMaximumWidth(_TEXT_WIDTH)
         label.setOpenExternalLinks(True)
         label.ensurePolished()
         return label
 
-    def _make_plugin_text(self, max_width):
+    def _make_plugin_text(self):
         """Return a label about the plugin that provides a window."""
         dist = self.distribution
-        not_core = ('It is <b>not</b> part of ViPErLEED core, and is not '
-                    'developed by the ViPErLEED developers.')
+        not_core = 'It is <b>not</b> part of ViPErLEED core.'
         if dist is None:
             text = (f'{self._title("Third-party plugin")}This tool is '
                     'provided by a third-party plugin. '
                     f'{not_core} Please report problems to the authors '
                     'of the plugin.')
-            return self._make_label(text, max_width, 'plugin_text')
+            return self._make_label(text, 'plugin_text')
         name = html.escape(dist.name)
         provider = ' '.join(html.escape(s) for s in (dist.name, dist.version)
                             if s)
@@ -302,7 +292,7 @@ class AboutViPErLEED(qtw.QWidget):
             text += f'<p><em>{html.escape(dist.summary)}</em>'
         if self.plugin_text:
             text += f'<p>{self.plugin_text}'
-        return self._make_label(text, max_width, 'plugin_text')
+        return self._make_label(text, 'plugin_text')
 
     def _make_text(self):
         """Return a widget with all the text, for the scroll area."""
@@ -313,14 +303,14 @@ class AboutViPErLEED(qtw.QWidget):
             line = qtw.QFrame()
             line.setFrameShape(qtw.QFrame.HLine)
             line.setFrameShadow(qtw.QFrame.Sunken)
-            layout.addWidget(self._make_plugin_text(self._text_width))
+            layout.addWidget(self._make_plugin_text())
             layout.addWidget(line)
-        layout.addWidget(self._make_core_text(self._text_width))
+        layout.addWidget(self._make_core_text())
 
         text = qtw.QWidget()
         text.setLayout(layout)
-        text.setFixedWidth(self._text_width)
-        text.setFixedHeight(text.heightForWidth(self._text_width))
+        text.setFixedWidth(_TEXT_WIDTH)
+        text.setFixedHeight(text.heightForWidth(_TEXT_WIDTH))
         return text
 
     @staticmethod

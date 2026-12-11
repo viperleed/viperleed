@@ -67,7 +67,7 @@ class TestAboutViPErLEED:
                                       qtbot):
         """Check that there is no scroll bar if the text fits."""
         # pylint: disable=protected-access
-        mocker.patch.object(module.AboutViPErLEED, '_max_screen_fraction', 100)
+        mocker.patch.object(module, '_MAX_SCREEN_FRACTION', 100)
         about = make_about()
         with qtbot.waitExposed(about):
             about.show()
@@ -79,7 +79,7 @@ class TestAboutViPErLEED:
                                    qtbot, qtc):
         """Check that the text scrolls to fit the shortest screen."""
         # pylint: disable=protected-access
-        mocker.patch.object(module.AboutViPErLEED, '_max_screen_fraction', 100)
+        mocker.patch.object(module, '_MAX_SCREEN_FRACTION', 100)
         about = make_about()
         natural = about.size()
         screens = [mocker.Mock(), mocker.Mock()]
@@ -87,7 +87,7 @@ class TestAboutViPErLEED:
         screens[1].availableGeometry.return_value = qtc.QRect(800, 0, 800, 400)
         mocker.patch.object(module.qtg.QGuiApplication, 'screens',
                             return_value=screens)
-        mocker.patch.object(about, '_max_screen_fraction', 0.5)
+        mocker.patch.object(module, '_MAX_SCREEN_FRACTION', 0.5)
         about._fit_to_screens()
         with qtbot.waitExposed(about):
             about.show()
@@ -105,7 +105,7 @@ class TestAboutViPErLEED:
         text = label_text(about, 'plugin_text')
         assert '<b>fake-plugin 1.2</b>' in text
         assert 'Jane Doe &lt;jane@example.org&gt;' in text
-        assert '<b>not</b> part of ViPErLEED core' in text
+        assert '<b>not</b> part of ViPErLEED core.' in text
         assert f'href="{_ISSUES}"' in text
         assert 'A summary' in text
         assert 'Some <b>extra</b> text' in text
@@ -129,7 +129,7 @@ class TestAboutViPErLEED:
         about = make_about(third_party=True)
         text = label_text(about, 'plugin_text')
         assert 'third-party plugin' in text
-        assert '<b>not</b> part of ViPErLEED core' in text
+        assert '<b>not</b> part of ViPErLEED core.' in text
 
     def test_show_over(self, make_about, qtw, qtbot):
         """Check that the dialog is shown on top of another widget."""
