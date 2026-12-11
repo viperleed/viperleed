@@ -3,7 +3,7 @@
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-02-07'
 __license__ = 'GPLv3+'
 
@@ -32,6 +32,13 @@ class TestInitializationDomains:
                 assert path_tree[name] == contents
             else:
                 self.check_path_contains(path_tree[name], contents)
+
+    def test_beamlist_copied(self, init_domains):
+        """Check that domain folders have copies of main BEAMLIST."""
+        main_beamlist = (init_domains.work_path/'BEAMLIST').read_text()
+        for domain in init_domains.work_domains.values():
+            domain_beamlist = (domain/'BEAMLIST').read_text()
+            assert domain_beamlist == main_beamlist
 
     def test_domain_directories_created(self, init_domains):
         """Check that work contains the right domain directories."""
