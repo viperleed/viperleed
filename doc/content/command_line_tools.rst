@@ -7,8 +7,9 @@ Command-line tools
 
 The ViPErLEED Python package ``viperleed`` provides a number of command-line
 tools that can be used to run calculations, invoke the
-:ref:`bookkeeper<bookkeeper>`, and run the :ref:`utilities<utilities>`
-and :ref:`poscar utilities<poscar_utils>`. The ViPErLEED graphical user
+:ref:`bookkeeper<bookkeeper>`, run the :ref:`utilities<utilities>`
+and :ref:`poscar utilities<poscar_utils>`, and list the installed
+:ref:`plugins<plugins>`. The ViPErLEED graphical user
 interface can also be invoked from the command line via
 :ref:`viperleed gui<cli_gui>` (currently, only on systems that have access
 to a graphical display).
@@ -32,6 +33,7 @@ to a graphical display).
             See also :ref:`cli_calc`,
             :ref:`cli_gui`,
             :ref:`cli_bookkeeper`,
+            :ref:`cli_plugins`,
             :ref:`utilities`,
             and :ref:`poscar_utils`
 
@@ -119,3 +121,28 @@ a display.
 
 .. versionadded:: 0.15.0
     The ``--skip-graphics-check`` argument.
+
+.. _cli_plugins:
+
+``viperleed plugins``
+---------------------
+
+``viperleed plugins`` lists the extensions to ViPErLEED found in the
+installed packages, both those that come with ViPErLEED itself and those of
+third-party :ref:`plugins<plugins>`, as well as the extensions that are
+skipped, and why. See :ref:`list_plugins` for an example.
+
+    .. argparse::
+        :module: viperleed.cli
+        :class:  ViPErLEEDMain
+        :func:   parser
+        :prog:   viperleed
+        :path:   plugins
+        :nodefaultconst:
+        :usagesection:
+        :showusagemain: viperleed plugins, viperleed.plugins
+
+        --load : @after
+            The exit code is 2 if some extension cannot be loaded.
+
+.. versionadded:: 0.15.0

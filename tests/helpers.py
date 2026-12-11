@@ -15,10 +15,13 @@ from contextlib import contextmanager
 import copy
 from dataclasses import dataclass, fields
 import functools
+import importlib
 import inspect
 import itertools
 from pathlib import Path
 import random
+import shutil
+import sys
 
 import fortranformat as ff
 import pytest
@@ -32,6 +35,7 @@ from pytest_cases.filters import CaseFilter
 
 from viperleed.calc.lib.leedbase import HARTREE_TO_EV
 from viperleed.calc.lib.leedbase import HARTREE_TO_EV_V16
+from viperleed.plugins import api as plugins_api
 
 
 # Think about a decorator for injecting fixtures.
@@ -558,6 +562,166 @@ class InfoBase:
     def empty(self):
         """Return whether any of the fields have truethy values."""
         return not any(self)
+
+
+class FakePluginEnvironment:
+    """Fake installed distributions and plugin modules in a folder.
+
+    The folder is expected to be on sys.path. Distributions are
+    <name>-<version>.dist-info folders with METADATA and
+    entry_points.txt, found by the real discovery mechanism of
+    viperleed.plugins. A fake 'viperleed' distribution (see
+    add_builtin) hides the real one, and provides the built-in
+    extensions. Without it, the real viperleed distribution and its
+    built-in extensions are found. Other distributions installed in
+    the environment, i.e., real plugins, are hidden from all the tests
+    (see is_fake_or_builtin). Use it via the fake_plugins fixture.
+    """
+
+    # The default source of the modules created by add_module
+    base_source = (
+        'class Base:\n'
+        '    pass\n'
+        )
+    # The version of the fake viperleed distribution
+    builtin_version = '0.0.0'
+    # A file in the dist-info folder of each fake distribution
+    marker = 'VIPERLEED_TEST_FAKE'
+    # The prefix of the names of all the modules created
+    module_prefix = 'fake_viperleed_plugin_'
+
+    def __init__(self, path):
+        """Initialize an environment in `path`, which is on sys.path."""
+        self.path = path
+
+    @classmethod
+    def is_fake_or_builtin(cls, distribution):
+        """Return whether `distribution` is fake or the real viperleed."""
+        if distribution is None:
+            return False
+        if distribution.read_text(cls.marker) is not None:
+            return True
+        return plugins_api.DistributionInfo.from_distribution(
+            distribution
+            ).is_builtin
+
+    def add_builtin(self, entry_points):
+        """Write a fake viperleed distribution with `entry_points`."""
+        self.add_distribution('viperleed', entry_points,
+                              version=self.builtin_version)
+
+    def add_distribution(self, name, entry_points, version='1.0', *,
+                         clear_cache=True, **meta):
+        """Write a dist-info folder for distribution `name`.
+
+        An existing distribution with the same name and version
+        is replaced.
+
+        Parameters
+        ----------
+        name : str
+            Name of the distribution.
+        entry_points : dict
+            Keys are the names of entry points in the viperleed.plugins
+            group, values their targets ('module:attribute').
+        version : str, optional
+            Version of the distribution. Default is '1.0'.
+        clear_cache : bool, optional
+            Whether the cache of discovered extensions should be
+            cleared. Default is True.
+        **meta : str
+            Other metadata. Keys are tags, with underscores in place
+            of dashes. Values may also be a sequence for tags that
+            appear multiple times.
+
+        Returns
+        -------
+        None.
+        """
+        folder_name = name.replace('-', '_')
+        dist_info = self.path / f'{folder_name}-{version}.dist-info'
+        dist_info.mkdir(exist_ok=True)  # Replace an existing one
+        metadata = ['Metadata-Version: 2.1',
+                    f'Name: {name}',
+                    f'Version: {version}']
+        for raw_tag, value in meta.items():
+            tag = raw_tag.replace('_', '-')
+            values = (value,) if isinstance(value, str) else value
+            metadata.extend(f'{tag}: {v}' for v in values)
+        (dist_info / 'METADATA').write_text('\n'.join(metadata) + '\n',
+                                            encoding='utf-8')
+        (dist_info / self.marker).touch()
+        eps = (f'{key} = {value}' for key, value in entry_points.items())
+        (dist_info / 'entry_points.txt').write_text(
+            f'[{plugins_api.GROUP}]\n' + '\n'.join(eps) + '\n',
+            encoding='utf-8',
+            )
+        importlib.invalidate_caches()
+        if clear_cache:
+            plugins_api.clear_cache()
+
+    def add_module(self, name, source=None):
+        """Write a fake plugin module and return its importable name.
+
+        Parameters
+        ----------
+        name : str
+            The name of the module, without module_prefix.
+        source : str, optional
+            The source code of the module. Default is base_source.
+
+        Returns
+        -------
+        module : str
+            The name with which the module can be imported.
+        """
+        module = self.module_prefix + name
+        source = self.base_source if source is None else source
+        (self.path / f'{module}.py').write_text(source, encoding='utf-8')
+        importlib.invalidate_caches()
+        plugins_api.clear_cache()
+        return module
+
+    def add_package(self, name, files):
+        """Write a fake plugin package and return its importable name.
+
+        Parameters
+        ----------
+        name : str
+            The name of the package, without module_prefix.
+        files : dict
+            Keys are paths relative to the package folder. Values are
+            either the source of a module (a str) or the Path of a file
+            to copy. The package always gets an empty __init__.py.
+
+        Returns
+        -------
+        package : str
+            The name with which the package can be imported.
+        """
+        package = self.module_prefix + name
+        folder = self.path / package
+        folder.mkdir()
+        (folder / '__init__.py').touch()
+        for relative_path, contents in files.items():
+            file = folder / relative_path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            if isinstance(contents, Path):
+                shutil.copy(contents, file)
+            else:
+                file.write_text(contents, encoding='utf-8')
+        importlib.invalidate_caches()
+        plugins_api.clear_cache()
+        return package
+
+    def clean_up(self):
+        """Forget all the fake modules and distributions."""
+        plugins_api.set_third_party_enabled(True)
+        plugins_api.clear_cache()
+        for module in [m for m in sys.modules
+                       if m.startswith(self.module_prefix)]:
+            del sys.modules[module]
+        importlib.invalidate_caches()
 
 
 def write_delta_stub(path, energies, inner_potential=0.5, *,

@@ -18,6 +18,9 @@ dynamic = ['license', 'version']
 readme = 'README.md'
 dependencies = [
     'fortranformat',
+    # Plugin discovery needs entry_points(group=...), added in 3.6, and
+    # EntryPoint.dist (older), as in the standard library of Python 3.10
+    'importlib_metadata>=3.6; python_version<"3.10"',
     'importlib_resources; python_version<"3.10"',  # Patch matplotlib
     'matplotlib>=3.5',  # Maybe even lower, but had problems installing
     'numpy',
