@@ -383,10 +383,13 @@ class TestDomainRefcalcFlags:
         'none flagged': ([0, 4], '', [0, 2, 3], [],
                          'no domain requires a reference calculation'),
         'explicit around': ([0, 1, 4, 1], '',
-                            [0, 1, 2, 3, 1], [['A', 'B'], ['A', 'B']], ''),
-        'twice': ([0, 4, 4], '', [0, 2, 3, 1, 2, 3], [['A', 'B']], ''),
+                            [0, 1, 2, 3, 1], [['A', 'B'], ['A', 'B']],
+                            'no domain requires a reference calculation'),
+        'twice': ([0, 4, 4], '', [0, 2, 3, 1, 2, 3], [['A', 'B']],
+                  'reference calculations for domains A, B, then'),
         'twice, one flagged': ([0, 4, 4], 'B', [0, 1, 2, 3, 1, 2, 3],
-                               [['B'], ['A', 'B']], ''),
+                               [['B'], ['A', 'B']],
+                               'reference calculations for domains B, then'),
         }
 
     @parametrize('run,flagged,history,expect,message', _segment.values(),
