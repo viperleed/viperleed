@@ -447,3 +447,79 @@ class TestSearchAfterDeltaRun:
         _, logs = search_after_delta_run
         assert 'No Deltas folder/zip file' not in logs[1]
         assert 'Unpacking Deltas' in logs[1]
+
+
+_TWO_BLOCKS = """\
+== SEARCH z
+
+== DOMAIN STA
+
+       = GEO_DELTA
+               Te_top     z = -0.1 0.1 0.05
+               Co_def     z = -0.1 0.1 0.05
+
+== DOMAIN FAU
+
+       = GEO_DELTA
+               Te_top     z = -0.001 0.001 0.001
+
+== SEARCH z again
+
+== DOMAIN STA
+
+       = GEO_DELTA
+               Te_top     z = -0.1 0.1 0.05
+               Co_def     z = -0.1 0.1 0.05
+
+== DOMAIN FAU
+
+       = GEO_DELTA
+               Te_top     z = -0.001 0.001 0.001
+"""
+
+
+@fixture(scope='session', name='stop_after_first_block')
+def fixture_stop_after_first_block(make_section_tempdir, tensorleed_path):
+    """Return exit code and log of a two-block search that must stop.
+
+    The limit for the displacements from the reference calculation is
+    so small that the result of the first DISPLACEMENTS block exceeds
+    it, and the action is to stop.
+    """
+    fail_if_tl_version_missing(tensorleed_path, tenserleed.CURRENT_TL_VERSION)
+    home = make_section_tempdir('telluride_stacking', 'stop_after_block')
+    _prepare_full_run(home, '1-3')
+    (home / 'DISPLACEMENTS').write_text(_TWO_BLOCKS)
+    for domain in _DOMAIN_NAMES:
+        vibrocc = home / domain / 'VIBROCC'
+        vibrocc.write_text(_OCCUPATION.sub('', vibrocc.read_text()))
+    with (home / 'PARAMETERS').open('a', encoding='utf-8') as params_file:
+        params_file.write('SEARCH_MAX_GEN = 20\nSEARCH_POPULATION = 10\n'
+                          'MAX_TL_DISPLACEMENT = 0.001\n'
+                          'MAX_TL_DISPLACEMENT action = stop\n')
+    return _run_calc(home, tensorleed_path)
+
+
+class TestStopAfterFirstBlock:
+    """MAX_TL_DISPLACEMENT with action stop halts a domain search."""
+
+    def test_run_succeeds(self, stop_after_first_block):
+        """Check that the calculation finished without errors."""
+        code, _ = stop_after_first_block
+        assert code == 0
+
+    def test_limit_exceeded_in_domain(self, stop_after_first_block):
+        """Check that the domain(s) over the limit are named."""
+        _, log = stop_after_first_block
+        assert re.search(
+            r'Displacements exceed MAX_TL_DISPLACEMENT in domains \w+', log
+            )
+
+    def test_search_stops(self, stop_after_first_block):
+        """Check that the search stops, and runs only for the first block."""
+        _, log = stop_after_first_block
+        assert (
+            'Displacements exceed MAX_TL_DISPLACEMENT. Search will stop.'
+            in log
+            )
+        assert log.count('Starting search.') == 1
