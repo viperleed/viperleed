@@ -33,7 +33,7 @@ legacy format of ``v<major>.<minor><patch>``.
     and v2.0.0 compute wrong tensors for the topmost layer, which affects
     delta amplitudes, structure searches and error curves (but not the I(V)
     curves of reference calculations). A warning is now logged when one of
-    these versions is used. We recommend upgrading to TensErLEED v2.1.0.
+    these versions is used.
 
 .. versionchanged:: 0.15.0
     Added support for TensErLEED v2.1.1. All earlier TensErLEED versions
