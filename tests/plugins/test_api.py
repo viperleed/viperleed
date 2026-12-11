@@ -3,12 +3,14 @@
 They also cover the classes and the discovery of the private
 module _registry, which are tested via the public API.
 
-The tests use the real discovery mechanism, with fake installed
-distributions and plugin modules (see fake_environment). A fake
-'viperleed' distribution hides the real one (and its built-in
-extensions), and provides the built-in extensions of the tests, if
-any. All the other distributions that are installed in the
-environment, i.e., any real plugin, are hidden too.
+The tests use the real discovery mechanism: they write fake installed
+distributions (a <name>-<version>.dist-info folder with METADATA and
+entry_points.txt) and fake plugin modules in a temporary folder that
+is prepended to sys.path. A fake 'viperleed' distribution there hides
+the real one (and its built-in extensions), and provides the built-in
+extensions of the tests, if any. All the other distributions that are
+installed in the environment, i.e., any real plugin, are hidden from
+all tests by the hide_installed_plugins fixture of conftest.py.
 """
 
 __authors__ = (
@@ -33,29 +35,26 @@ from viperleed.plugins.api import DistributionInfo
 from viperleed.plugins.api import Extension
 from viperleed.plugins.api import PluginLoadError
 
-from .fake_environment import BASE_MODULE
-from .fake_environment import MODULE_PREFIX
-from .fake_environment import fake_environment
+from ..helpers import FakePluginEnvironment
 
+_BASE_MODULE = FakePluginEnvironment.base_source
+_MODULE_PREFIX = FakePluginEnvironment.module_prefix
 _PLUGIN = 'fake-plugin'
 _OTHER_PLUGIN = 'other-fake-plugin'
 
 
 @fixture(name='env')
-def fixture_env(tmp_path, monkeypatch):
-    """Return an empty fake environment on sys.path, then clean up.
-
-    Only the fake distributions of the environment are discovered.
-    """
-    yield from fake_environment(tmp_path, monkeypatch)
+def fixture_env(fake_plugins):
+    """Return an empty fake environment hiding the real viperleed."""
+    fake_plugins.add_builtin({})  # Hide the real one
+    return fake_plugins
 
 
 @fixture(name='builtin_env')
 def fixture_builtin_env(env):
     """Return an environment with a built-in and a third-party one."""
     module = env.add_module('builtin')
-    env.add_distribution('viperleed', {'gui.window.builtin': f'{module}:Base'},
-                         version='0.0.0')
+    env.add_builtin({'gui.window.builtin': f'{module}:Base'})
     module = env.add_module('third')
     env.add_distribution(_PLUGIN, {'gui.window.third': f'{module}:Base'})
     return env
@@ -247,7 +246,7 @@ class TestLoadExtensions:
             'gui.window.bad': f'{bad}:Base',
             'gui.window.good': f'{good}:Base',
             'gui.window.missing': f'{good}:Missing',
-            'gui.window.no_module': f'{MODULE_PREFIX}not_there:Base',
+            'gui.window.no_module': f'{_MODULE_PREFIX}not_there:Base',
             }, version='3.2.1')
         caplog.set_level(logging.WARNING)
         loaded = plugins_api.load_extensions('gui')
@@ -381,7 +380,7 @@ class TestExtension:
             'Base',
             'SystemExit: 2',
             ),
-        'attribute missing': (BASE_MODULE, 'Missing', 'AttributeError'),
+        'attribute missing': (_BASE_MODULE, 'Missing', 'AttributeError'),
         'import error': ('import _no_such_module_\n', 'Base', 'Error'),
         'other exception': ('raise ValueError("bad")\n', 'Base',
                             'ValueError: bad'),
@@ -392,7 +391,7 @@ class TestExtension:
     @fixture(name='make_extension')
     def factory_extension(self, env):
         """Return an Extension, given the source of its module."""
-        def _make(source=BASE_MODULE, attribute='Base'):
+        def _make(source=_BASE_MODULE, attribute='Base'):
             module = env.add_module('ext', source)
             env.add_distribution(
                 _PLUGIN,
@@ -405,7 +404,7 @@ class TestExtension:
     def test_attributes(self, make_extension):
         """Check the information about an extension."""
         extension = make_extension()
-        module = f'{MODULE_PREFIX}ext'
+        module = f'{_MODULE_PREFIX}ext'
         assert extension.key == 'calc.backend.search.fake'
         assert extension.name == 'fake'
         assert extension.extension_point == 'calc.backend.search'
@@ -425,7 +424,7 @@ class TestExtension:
     def test_load(self, make_extension):
         """Check that loading imports the target, only once."""
         extension = make_extension()
-        module = f'{MODULE_PREFIX}ext'
+        module = f'{_MODULE_PREFIX}ext'
         assert module not in sys.modules
         target = extension.load()
         assert target is sys.modules[module].Base

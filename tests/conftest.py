@@ -31,6 +31,11 @@ data_path
 draws
     N_DRAWS seeded random generators for one random-input test.
     Its `fresh` attribute tells whether --rng-seed was given.
+fake_plugins
+    A FakePluginEnvironment, to install fake plugins in a temporary
+    folder for the duration of a test.
+hide_installed_plugins (autouse)
+    Hide the plugins installed in the environment from all tests.
 mock_import_module (factory)
     Replace importlib.import_module to return selected fake modules.
     Retain normal behavior for all the others.
@@ -59,7 +64,11 @@ import zlib
 import numpy as np
 from pytest_cases import fixture
 
+from viperleed.plugins import _registry
+from viperleed.plugins import api as plugins_api
+
 from .harness import optional_dependencies
+from .helpers import FakePluginEnvironment
 from .helpers import REPO_ROOT
 from .helpers import TEST_DATA
 
@@ -174,6 +183,40 @@ def draws(request):
         )
     draws.fresh = base is not None
     return draws
+
+
+@fixture
+def fake_plugins(tmp_path, monkeypatch):
+    """Return an empty fake-plugin environment on sys.path."""
+    monkeypatch.syspath_prepend(str(tmp_path))
+    plugins_api.set_third_party_enabled(True)
+    plugins_api.clear_cache()
+    environment = FakePluginEnvironment(tmp_path)
+    yield environment
+    environment.clean_up()
+
+
+@fixture(autouse=True)
+def hide_installed_plugins(monkeypatch):
+    """Hide the plugins installed in the environment from all tests.
+
+    Only the extensions of the real viperleed distribution (i.e., the
+    built-in ones) and those of the fake distributions written by a
+    FakePluginEnvironment are discovered. This way, the tests do not
+    depend on which plugins are installed.
+    """
+    real_entry_points = _registry.entry_points
+
+    def _visible_entry_points(**kwargs):
+        return [
+            ep for ep in real_entry_points(**kwargs)
+            if FakePluginEnvironment.is_fake_or_builtin(ep.dist)
+            ]
+
+    monkeypatch.setattr(_registry, 'entry_points', _visible_entry_points)
+    plugins_api.clear_cache()
+    yield
+    plugins_api.clear_cache()
 
 
 @fixture
