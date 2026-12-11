@@ -3,13 +3,12 @@
 They also cover the classes and the discovery of the private
 module _registry, which are tested via the public API.
 
-The tests use the real discovery mechanism: they write fake installed
-distributions (a <name>-<version>.dist-info folder with METADATA and
-entry_points.txt) and fake plugin modules in a temporary folder that
-is prepended to sys.path. A fake 'viperleed' distribution there hides
-the real one (and its built-in extensions), and provides the built-in
-extensions of the tests, if any. All the other distributions that are
-installed in the environment, i.e., any real plugin, are hidden too.
+The tests use the real discovery mechanism, with fake installed
+distributions and plugin modules (see fake_environment). A fake
+'viperleed' distribution hides the real one (and its built-in
+extensions), and provides the built-in extensions of the tests, if
+any. All the other distributions that are installed in the
+environment, i.e., any real plugin, are hidden too.
 """
 
 __authors__ = (
@@ -19,7 +18,6 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2026-12-08'
 __license__ = 'GPLv3+'
 
-import importlib
 import logging
 import sys
 from types import SimpleNamespace
@@ -35,85 +33,12 @@ from viperleed.plugins.api import DistributionInfo
 from viperleed.plugins.api import Extension
 from viperleed.plugins.api import PluginLoadError
 
-_BASE_MODULE = (
-    'class Base:\n'
-    '    pass\n'
-    )
-_FAKE_MARKER = 'VIPERLEED_TEST_FAKE'  # A file in each fake dist-info
-_MODULE_PREFIX = 'fake_viperleed_plugin_'
+from .fake_environment import BASE_MODULE
+from .fake_environment import MODULE_PREFIX
+from .fake_environment import fake_environment
+
 _PLUGIN = 'fake-plugin'
 _OTHER_PLUGIN = 'other-fake-plugin'
-
-
-class _FakeEnvironment:
-    """Fake installed distributions and plugin modules in a folder."""
-
-    def __init__(self, path):
-        """Initialize an environment in `path`, which is on sys.path."""
-        self.path = path
-
-    def add_distribution(self, name, entry_points, version='1.0', *,
-                         clear_cache=True, **meta):
-        """Write a dist-info folder for distribution `name`.
-
-        An existing distribution with the same name and version
-        is replaced.
-
-        Parameters
-        ----------
-        name : str
-            Name of the distribution.
-        entry_points : dict
-            Keys are the names of entry points in the viperleed.plugins
-            group, values their targets ('module:attribute').
-        version : str, optional
-            Version of the distribution. Default is '1.0'.
-        clear_cache : bool, optional
-            Whether the cache of discovered extensions should be
-            cleared. Default is True.
-        **meta : str
-            Other metadata. Keys are tags, with underscores in place
-            of dashes. Values may also be a sequence for tags that
-            appear multiple times.
-
-        Returns
-        -------
-        None.
-        """
-        folder_name = name.replace('-', '_')
-        dist_info = self.path / f'{folder_name}-{version}.dist-info'
-        dist_info.mkdir(exist_ok=True)  # Replace an existing one
-        metadata = ['Metadata-Version: 2.1',
-                    f'Name: {name}',
-                    f'Version: {version}']
-        for raw_tag, value in meta.items():
-            tag = raw_tag.replace('_', '-')
-            values = (value,) if isinstance(value, str) else value
-            metadata.extend(f'{tag}: {v}' for v in values)
-        (dist_info / 'METADATA').write_text('\n'.join(metadata) + '\n',
-                                            encoding='utf-8')
-        (dist_info / _FAKE_MARKER).write_text('', encoding='utf-8')
-        eps = (f'{key} = {value}' for key, value in entry_points.items())
-        (dist_info / 'entry_points.txt').write_text(
-            f'[{plugins_api.GROUP}]\n' + '\n'.join(eps) + '\n',
-            encoding='utf-8',
-            )
-        importlib.invalidate_caches()
-        if clear_cache:
-            plugins_api.clear_cache()
-
-    def add_module(self, name, source=_BASE_MODULE):
-        """Write a fake plugin module and return its importable name."""
-        module = _MODULE_PREFIX + name
-        (self.path / f'{module}.py').write_text(source, encoding='utf-8')
-        self._invalidate()
-        return module
-
-    @staticmethod
-    def _invalidate():
-        """Make the changes visible to importlib and to plugins."""
-        importlib.invalidate_caches()
-        plugins_api.clear_cache()
 
 
 @fixture(name='env')
@@ -122,25 +47,7 @@ def fixture_env(tmp_path, monkeypatch):
 
     Only the fake distributions of the environment are discovered.
     """
-    real_entry_points = _registry.entry_points
-
-    def _fake_entry_points(**kwargs):
-        return [ep for ep in real_entry_points(**kwargs)
-                if ep.dist is not None
-                and ep.dist.read_text(_FAKE_MARKER) is not None]
-
-    monkeypatch.setattr(_registry, 'entry_points', _fake_entry_points)
-    monkeypatch.syspath_prepend(str(tmp_path))
-    plugins_api.set_third_party_enabled(True)
-    plugins_api.clear_cache()
-    env = _FakeEnvironment(tmp_path)
-    env.add_distribution('viperleed', {}, version='0.0.0')  # Hide real one
-    yield env
-    plugins_api.set_third_party_enabled(True)
-    plugins_api.clear_cache()
-    for module in [m for m in sys.modules if m.startswith(_MODULE_PREFIX)]:
-        del sys.modules[module]
-    importlib.invalidate_caches()
+    yield from fake_environment(tmp_path, monkeypatch)
 
 
 @fixture(name='builtin_env')
@@ -340,7 +247,7 @@ class TestLoadExtensions:
             'gui.window.bad': f'{bad}:Base',
             'gui.window.good': f'{good}:Base',
             'gui.window.missing': f'{good}:Missing',
-            'gui.window.no_module': f'{_MODULE_PREFIX}not_there:Base',
+            'gui.window.no_module': f'{MODULE_PREFIX}not_there:Base',
             }, version='3.2.1')
         caplog.set_level(logging.WARNING)
         loaded = plugins_api.load_extensions('gui')
@@ -474,7 +381,7 @@ class TestExtension:
             'Base',
             'SystemExit: 2',
             ),
-        'attribute missing': (_BASE_MODULE, 'Missing', 'AttributeError'),
+        'attribute missing': (BASE_MODULE, 'Missing', 'AttributeError'),
         'import error': ('import _no_such_module_\n', 'Base', 'Error'),
         'other exception': ('raise ValueError("bad")\n', 'Base',
                             'ValueError: bad'),
@@ -485,7 +392,7 @@ class TestExtension:
     @fixture(name='make_extension')
     def factory_extension(self, env):
         """Return an Extension, given the source of its module."""
-        def _make(source=_BASE_MODULE, attribute='Base'):
+        def _make(source=BASE_MODULE, attribute='Base'):
             module = env.add_module('ext', source)
             env.add_distribution(
                 _PLUGIN,
@@ -498,7 +405,7 @@ class TestExtension:
     def test_attributes(self, make_extension):
         """Check the information about an extension."""
         extension = make_extension()
-        module = f'{_MODULE_PREFIX}ext'
+        module = f'{MODULE_PREFIX}ext'
         assert extension.key == 'calc.backend.search.fake'
         assert extension.name == 'fake'
         assert extension.extension_point == 'calc.backend.search'
@@ -518,7 +425,7 @@ class TestExtension:
     def test_load(self, make_extension):
         """Check that loading imports the target, only once."""
         extension = make_extension()
-        module = f'{_MODULE_PREFIX}ext'
+        module = f'{MODULE_PREFIX}ext'
         assert module not in sys.modules
         target = extension.load()
         assert target is sys.modules[module].Base

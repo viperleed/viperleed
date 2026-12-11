@@ -11,8 +11,6 @@ Fixtures
 --------
 import_with_qt (factory)
     Import a module that needs Qt, or skip the test without PyQt5.
-install_fake_plugin (factory)
-    Install a fake third-party plugin that provides windows.
 no_blocking_dialogs
     Make modal pop-ups return immediately, without showing.
 qtc, qtg, qtw
@@ -29,41 +27,10 @@ __created__ = '2026-11-16'
 __license__ = 'GPLv3+'
 
 import importlib
-from pathlib import Path
-import shutil
-import sys
 
 from pytest_cases import fixture
 
-import viperleed
-from viperleed.plugins import _registry
-from viperleed.plugins import api as plugins_api
-
 from ..harness import qt
-
-_FAKE_MARKER = 'VIPERLEED_TEST_FAKE'  # A file in each fake dist-info
-_FAKE_PACKAGE = 'fake_viperleed_gui_plugin'
-_FAKE_WINDOWS = """
-from viperleed.gui.pluginsbase import ViPErLEEDPluginBase
-
-
-class FailingWindow(ViPErLEEDPluginBase):
-    def __init__(self):
-        raise RuntimeError('fake failure')
-
-
-class NoIconWindow(ViPErLEEDPluginBase):
-    selector_icon = 'missing.png'
-
-
-class NotAWindow:
-    pass
-
-
-class Window(ViPErLEEDPluginBase):
-    about_text = 'Extra <b>information</b>'
-    selector_icon = 'icons/window.png'
-"""
 
 
 @fixture(name='import_with_qt')
@@ -84,76 +51,6 @@ def fixture_import_with_qt(missing_dependency):
             missing_dependency(qt.DEPENDENCY, str(exc))
             raise  # Unreachable, as missing_dependency raises
     return _import
-
-
-@fixture(name='install_fake_plugin')
-def fixture_install_fake_plugin(tmp_path, monkeypatch):
-    """Return a function that installs a fake third-party plugin.
-
-    The fake plugin is a package, with windows (FailingWindow, which
-    raises when created, NoIconWindow, whose icon does not exist,
-    NotAWindow, which is not a ViPErLEEDPluginBase, and Window) in
-    module 'windows', and an icon. The returned function takes a
-    dict of entry points of the viperleed.plugins group (values are
-    window names, or 'module:attribute' for other targets), writes
-    the metadata of a distribution with those entry points, and
-    returns the name of the distribution. Everything is undone at
-    teardown, and third-party plugins are enabled. The plugins that
-    are really installed are hidden, so that only the built-in
-    windows and those of the fake plugins are found.
-    """
-    package = tmp_path / _FAKE_PACKAGE
-    (package / 'icons').mkdir(parents=True)
-    (package / '__init__.py').write_text('', encoding='utf-8')
-    (package / 'windows.py').write_text(_FAKE_WINDOWS, encoding='utf-8')
-    icon = Path(viperleed.__file__).parent / 'gui/icons/measure.png'
-    shutil.copy(icon, package / 'icons/window.png')
-    monkeypatch.syspath_prepend(str(tmp_path))
-    real_entry_points = _registry.entry_points
-
-    def _fake_or_builtin(**kwargs):
-        return [
-            ep for ep in real_entry_points(**kwargs)
-            if ep.dist is not None
-            and (ep.dist.read_text(_FAKE_MARKER) is not None
-                 or plugins_api.DistributionInfo.from_distribution(
-                     ep.dist
-                     ).is_builtin)
-            ]
-
-    monkeypatch.setattr(_registry, 'entry_points', _fake_or_builtin)
-
-    def _lines(lines):
-        return ''.join(f'{line}\n' for line in lines)
-
-    def _install(entry_points, name='fake-plugin'):
-        folder = name.replace('-', '_')
-        dist_info = tmp_path / f'{folder}-1.0.dist-info'
-        dist_info.mkdir()
-        metadata = ('Metadata-Version: 2.1', f'Name: {name}', 'Version: 1.0',
-                    'Author: Jane Doe')
-        (dist_info / 'METADATA').write_text(_lines(metadata),
-                                            encoding='utf-8')
-        (dist_info / _FAKE_MARKER).write_text('', encoding='utf-8')
-        targets = (t if ':' in t else f'{_FAKE_PACKAGE}.windows:{t}'
-                   for t in entry_points.values())
-        lines = (f'{key} = {target}'
-                 for key, target in zip(entry_points, targets))
-        (dist_info / 'entry_points.txt').write_text(
-            _lines((f'[{plugins_api.GROUP}]', *lines)),
-            encoding='utf-8',
-            )
-        importlib.invalidate_caches()
-        plugins_api.clear_cache()
-        return name
-
-    plugins_api.set_third_party_enabled(True)
-    yield _install
-    plugins_api.set_third_party_enabled(True)
-    plugins_api.clear_cache()
-    for module in [m for m in sys.modules if m.startswith(_FAKE_PACKAGE)]:
-        del sys.modules[module]
-    importlib.invalidate_caches()
 
 
 @fixture(name='no_blocking_dialogs')

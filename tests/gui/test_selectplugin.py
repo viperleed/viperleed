@@ -4,7 +4,7 @@ The built-in windows that the selector can open are collected from
 the registry of extensions when the tests are collected. This does
 not import any Qt module, so that this file can be collected without
 a Qt binding. Third-party windows come from a fake plugin (see the
-install_fake_plugin fixture in conftest.py).
+install_fake_plugin fixture).
 """
 
 __authors__ = (
@@ -15,6 +15,7 @@ __created__ = '2026-11-16'
 __license__ = 'GPLv3+'
 
 import logging
+from pathlib import Path
 import subprocess
 import sys
 
@@ -22,9 +23,33 @@ import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
 
+import viperleed
 from viperleed.plugins import _registry
 from viperleed.plugins import api as plugins_api
 
+from ..plugins.fake_environment import fake_environment
+
+_FAKE_WINDOWS = '''
+from viperleed.gui.pluginsbase import ViPErLEEDPluginBase
+
+
+class FailingWindow(ViPErLEEDPluginBase):
+    def __init__(self):
+        raise RuntimeError('fake failure')
+
+
+class NoIconWindow(ViPErLEEDPluginBase):
+    selector_icon = 'missing.png'
+
+
+class NotAWindow:
+    pass
+
+
+class Window(ViPErLEEDPluginBase):
+    about_text = 'Extra <b>information</b>'
+    selector_icon = 'icons/window.png'
+'''
 _SELECTOR = 'viperleed.gui.selectplugin'
 _WINDOWS = plugins_api.GUI_WINDOW
 
@@ -33,6 +58,35 @@ def _collect_builtin_windows():
     """Return the names of the built-in windows."""
     return tuple(e.name for e in plugins_api.iter_extensions(_WINDOWS)
                  if e.is_builtin)
+
+
+@fixture(name='install_fake_plugin')
+def fixture_install_fake_plugin(tmp_path, monkeypatch):
+    """Return a function that installs a fake third-party plugin.
+
+    The fake plugin is a package, with windows (FailingWindow, which
+    raises when created, NoIconWindow, whose icon does not exist,
+    NotAWindow, which is not a ViPErLEEDPluginBase, and Window) in
+    module 'windows', and an icon. The returned function takes a
+    dict of entry points of the viperleed.plugins group (values are
+    window names, or 'module:attribute' for other targets), writes
+    the metadata of a distribution with those entry points, and
+    returns the name of the distribution. Only the built-in windows
+    and those of the fake plugins are found.
+    """
+    env_maker = fake_environment(tmp_path, monkeypatch, keep_builtin=True)
+    env = next(env_maker)
+    icon = Path(viperleed.__file__).parent / 'gui/icons/measure.png'
+    package = env.add_package('gui', {'windows.py': _FAKE_WINDOWS,
+                                      'icons/window.png': icon})
+
+    def _install(entry_points, name='fake-plugin'):
+        targets = {key: t if ':' in t else f'{package}.windows:{t}'
+                   for key, t in entry_points.items()}
+        env.add_distribution(name, targets, author='Jane Doe')
+        return name
+    yield _install
+    next(env_maker, None)  # Clean up
 
 
 @fixture(name='make_selector')
