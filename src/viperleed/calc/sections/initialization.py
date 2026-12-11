@@ -1174,6 +1174,12 @@ def _read_inputs_for_domain(domain, main_rpars):
 
     silent = rpars.LOG_LEVEL > logging.DEBUG
     parameters.interpret(rpars, slab=slab, silent=silent)
+    if 'MAX_TL_DISPLACEMENT' in rpars.readParams:
+        logger.warning(
+            f'MAX_TL_DISPLACEMENT is given in the PARAMETERS of {domain}. '
+            'It is ignored: the value in the main PARAMETERS file applies '
+            'to all domains.'
+            )
     parameters.note_inherited(rpars, main_rpars, run_wide_inherited)
     _check_run_wide_params_consistent(domain, main_rpars)
     slab.full_update(rpars)
