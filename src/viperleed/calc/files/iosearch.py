@@ -262,84 +262,6 @@ def readSDTL_end(filename="SD.TL", n_expect=0):
     return lines
 
 
-def readDataChem(rp, source, cutoff=0, max_configs=0):
-    """
-    Reads the data from a list of data.chem files, or a single file.
-
-    Parameters
-    ----------
-    rp : Rparams
-        Run parameters.
-    source : either a filename, or an iterable containing multiple file names.
-        The files from which to read data; usually of format 'data*.chem'.
-    cutoff : float
-        0 to read all, else specifies the maximum R-factor to be stored.
-        All structures with higher R will be discarded.
-    max_configs : int
-        0 to read all, else specifies the maximum number of configurations to
-        read in. Will sort configurations and read in the ones with lowest
-        R-factors first, discard the rest.
-
-    Returns
-    -------
-    list
-        Tuples (rfac, config), where config is a tuple listing (percent, dc)
-        for each domain, with dc the parameter values of that domain.
-
-    """
-    def getPercent(domain_step, dp_vals):
-        """Transforms from integer domain area values to percent"""
-        dsteps = int(100 / domain_step) + 1
-        shifted = [v-1 for v in dp_vals]
-        norm = 1
-        if sum(shifted) > 0:
-            norm = (dsteps-1)/sum(shifted)
-        # note that TensErLEED uses implicit floor int conversion here up to
-        #  version 1.6, so results may be inconsistent with SD.TL.
-        pl = [int(round(v*norm))*domain_step for v in shifted[:-1]]
-        pl.append(100 - sum(pl))
-        return pl
-
-    if type(source) == str:
-        source = [source]
-    lines = set()
-    for f in source:
-        with open(f, "r") as rf:
-            lines.update(rf.readlines()[1:])
-    returnList = []
-    parslen = 0
-    if max_configs == 0:
-        max_configs = len(lines)
-    if len(lines) > max_configs:
-        lines = set(sorted(list(lines))[:max_configs])
-    for line in lines:
-        try:
-            rfac = float(line.split("|")[0].strip())
-            if cutoff != 0 and rfac > cutoff:
-                continue
-            valstring = line.split("|")[1].rstrip()
-            pars = read_int_line(valstring, width=4)
-        except (ValueError, IndexError):
-            logger.debug("Could not read values in data.chem line:\n"+line)
-            continue
-        if len(pars) != parslen:
-            if parslen == 0:
-                parslen = len(pars)
-            else:
-                continue     # incomplete line, read while file was written
-        if not rp.domainParams:
-            returnList.append((rfac, ((100, pars[:-1]),)))
-        else:
-            dp_vals = pars[-len(rp.domainParams):]
-            percent = getPercent(rp.DOMAIN_STEP, dp_vals)
-            dpars = []
-            for v in [len(dp.rpars.searchpars) for dp in rp.domainParams]:
-                dpars.append(tuple(pars[:v]))
-                pars = pars[v:]
-            returnList.append((rfac, tuple(zip(percent, dpars))))
-    return returnList
-
-
 def writeRfInfo(sl, rp, file_path="rf.info"):
     """
     Generates r-factor parameters for the search, combines them with the
@@ -391,7 +313,6 @@ def writeRfInfo(sl, rp, file_path="rf.info"):
         formatter['energies'].write([theo_range.max + 0.1 * vincr]).ljust(16)
         + "EMAX\n"
         )
-    # !!! BULLSHIT RESULTS WHEN EMAX > MAX ENERGY IN DELTA FILES                # TODO: Issue #138
     output += (formatter['energies'].write([vincr]).ljust(16) + "EINCR\n")
     output += (formatter['int'].write([0]).ljust(16)
                + "IPR - determines amount of output to stdout\n")
@@ -496,6 +417,9 @@ def generateSearchInput(sl, rp, steuOnly=False, cull=False, info=True):
 
     """
     # first generate list of SearchPar objects and figure out search parameters
+    # This also merges VIBROCC and DISPLACEMENTS offsets into the
+    # displacements of all search atoms (via checkDelta); otherwise
+    # they were merged when computing the deltas. See #602.
     rp.generateSearchPars(sl)
 
     if rp.indyPars == 0:
@@ -522,43 +446,14 @@ def generateSearchInput(sl, rp, steuOnly=False, cull=False, info=True):
         rp.setHaltingLevel(1)
         # TODO: will this crash? If so, raise here
 
-    # merge offsets with displacement lists
     if rp.domainParams:
-        attodo = [at for d in rp.domainParams for at in d.rpars.search_atlist]
         ndom = len(rp.domainParams)
         astep = rp.DOMAIN_STEP
         nplaces = max([len(dp.rpars.search_atlist) for dp in rp.domainParams])
     else:
-        attodo = rp.search_atlist
         ndom = 1
         astep = 100
         nplaces = len(rp.search_atlist)
-    for at in attodo:
-        if at.oriState is None:
-            for el in at.offset_occ:
-                if el not in at.disp_occ:
-                    logger.error(
-                        "{} has occupation offset defined for element {}, "
-                        "which does not appear in atom displacement list. "
-                        "Value will be skipped, this may cause errors."
-                        .format(at, el))
-                else:
-                    at.disp_occ[el] = [v + at.offset_occ[el]
-                                       for v in at.disp_occ[el]]
-                    del at.disp_occ[el] # TODO: why? we write and then delete? Should be offset_occ? If yes, loop should go over .copy
-            for (disp, offset) in [(at.disp_geo, at.offset_geo),
-                           (at.disp_vib, at.offset_vib),
-                           (at.disp_geo, at.disp_geo_offset)]:
-                dl = []
-                for el in offset:
-                    if el not in disp:
-                        disp[el] = copy.copy(disp["all"])
-                    disp[el] = [v + offset[el] for v in disp[el]]
-                    dl.append(el)
-                for el in dl:
-                    if offset != at.disp_geo_offset:
-                        del offset[el]
-            at.disp_geo_offset = {"all": [np.array([0., 0., 0.])]}
 
     # PARAM
     output = """C Here are some global parameterization to be performed
@@ -655,10 +550,7 @@ C MNATOMS IS RELICT FROM OLDER VERSIONS
                + "Optimization of which beam group do you want? "
                "(0=Aver,1=Int,2=Half)\n")
     if rp.TL_VERSION >= Version('1.7.1'):
-        outdata = 0
-        if rp.PARABOLA_FIT["type"] != "none":
-            outdata = 1
-        output += (formatter['int'].write([outdata]).ljust(16)
+        output += (formatter['int'].write([0]).ljust(16)
                    + "Store configurations and write data.chem files for "
                    "parabola fit (0=false)\n")
     output += formatter['gens'].write([rp.output_interval]).ljust(16) + "output interval\n"
@@ -900,16 +792,10 @@ C MNATOMS IS RELICT FROM OLDER VERSIONS
                         "SEARCH_CULL parameter too large: would cull "
                         "entire population. Culling will be skipped."
                         )
-                if any([sp.parabolaFit["min"] is not None
-                        for sp in rp.searchpars]):
-                    # replace one by predicted best
-                    getPredicted = True
-                else:
-                    getPredicted = False
                 nsurvive = rp.SEARCH_POPULATION - ncull
                 clines = controllines[2:]
                 csurvive = []
-                if rp.SEARCH_CULL.type_.is_genetic or getPredicted:
+                if rp.SEARCH_CULL.type_.is_genetic:
                     # prepare readable clines
                     try:
                         csurvive = [read_int_line(s, width=ctrl_width)
@@ -927,17 +813,8 @@ C MNATOMS IS RELICT FROM OLDER VERSIONS
                     if i < nsurvive:
                         output += line
                     elif (rp.SEARCH_CULL.type_.is_random or
-                          (rp.SEARCH_CULL.type_.is_genetic and csurvive)
-                          or getPredicted):
-                        if getPredicted:
-                            bc = None
-                            if csurvive:
-                                bc = csurvive[0]
-                            nc = rp.getPredictConfig(
-                                best_config=bc,
-                                mincurv=rp.PARABOLA_FIT["mincurv"])
-                            getPredicted = False
-                        elif rp.SEARCH_CULL.type_.is_random:
+                          (rp.SEARCH_CULL.type_.is_genetic and csurvive)):
+                        if rp.SEARCH_CULL.type_.is_random:
                             nc = rp.getRandomConfig()
                         else:  # "genetic"
                             nc = rp.getOffspringConfig(csurvive)
@@ -1095,7 +972,7 @@ def _read_control_chem(control_chem_path,
     raise SearchIORaceConditionError("Could not read complete "
                                      "control.chem file")
 
-def writeSearchOutput(sl, rp, parinds=None, silent=False, suffix=""):
+def writeSearchOutput(sl, rp, parinds=None, silent=False):
     """
     Modifies data in sl and rp to reflect the search result given by
     parinds, then writes POSCAR and VIBROCC.
@@ -1113,8 +990,6 @@ def writeSearchOutput(sl, rp, parinds=None, silent=False, suffix=""):
         be used.
     silent : bool, optional
         Suppresses output to log. The default is False.
-    suffix : str, optional
-        String to be appended to the POSCAR and VIBROCC file names.
 
     Returns
     -------
@@ -1236,7 +1111,7 @@ def writeSearchOutput(sl, rp, parinds=None, silent=False, suffix=""):
                     at.offset_occ[el] -= offset_occ
                 if el in at.offset_vib:
                     at.offset_vib[el] -= offset_vib
-    poscar_fn = f'POSCAR{suffix}'
+    poscar_fn = 'POSCAR'
     tmpslab = copy.deepcopy(sl)
     tmpslab.sort_original()
     try:
@@ -1249,7 +1124,7 @@ def writeSearchOutput(sl, rp, parinds=None, silent=False, suffix=""):
         rp.files_to_out.add(poscar_fn)
     if not np.isclose(rp.SYMMETRY_CELL_TRANSFORM, np.identity(2)).all():
         tmpslab = sl.make_subcell(rp, rp.SYMMETRY_CELL_TRANSFORM)
-        poscar_mincell_fn = f'POSCAR_mincell{suffix}'
+        poscar_mincell_fn = 'POSCAR_mincell'
         try:
             poscar.write(tmpslab, filename=poscar_mincell_fn, silent=silent)
         except OSError:
@@ -1259,7 +1134,7 @@ def writeSearchOutput(sl, rp, parinds=None, silent=False, suffix=""):
                 )
         else:
             rp.files_to_out.add(poscar_mincell_fn)
-    vibrocc_fn = f'VIBROCC{suffix}'
+    vibrocc_fn = 'VIBROCC'
     try:
         writeVIBROCC(sl, filename=vibrocc_fn, silent=silent)
     except Exception:

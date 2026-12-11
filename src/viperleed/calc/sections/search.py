@@ -15,7 +15,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import sys
 import time
 
 import numpy as np
@@ -24,6 +23,8 @@ from viperleed.calc.classes.search_job import IS_WINDOWS
 from viperleed.calc.classes.search_job import SearchJob
 from viperleed.calc.classes.searchpar import SearchPar
 from viperleed.calc.constants import DEFAULT_TENSORS
+from viperleed.calc.files import iodeltas
+from viperleed.calc.files import iorfactor
 from viperleed.calc.files import iosearch
 from viperleed.calc.files import parameters
 from viperleed.calc.files import searchpdf
@@ -31,13 +32,16 @@ from viperleed.calc.files.displacements import readDISPLACEMENTS_block
 from viperleed.calc.lib import leedbase
 from viperleed.calc.lib.checksums import validate_multiple_files
 from viperleed.calc.lib.context import execute_in_dir
-from viperleed.calc.lib.parabola_fit import parabolaFit
 from viperleed.calc.lib.time_utils import ExecutionTimer
 from viperleed.calc.lib.time_utils import ExpiringOnCountTimer
 from viperleed.calc.lib.time_utils import ExpiringTimerWithDeadline
 from viperleed.calc.lib.version import Version
 
 logger = logging.getLogger(__name__)
+
+# Tolerance (eV) for comparing energies in delta files with the energy
+# range of the search. Delta files store energies with ~7 digits only.
+_DELTA_ENERGY_TOLERANCE = 0.01
 
 
 class SearchError(Exception):
@@ -212,8 +216,7 @@ def processSearchResults(sl, rp, search_log_path, final=True):
     for (*dom_info, work, name), (_, dom_config) in zip(doms_info, best_doms):
         with execute_in_dir(work):
             try:
-                _store_and_write_best_structure(rp, *dom_info,
-                                                dom_config, final)
+                _store_and_write_best_structure(*dom_info, dom_config, final)
             except Exception:                                                   # TODO: catch better
                 _err = "Error while writing search output"
                 if name:
@@ -304,18 +307,14 @@ def _write_info_to_log(rp, pops):
     logger.info(info)
 
 
-def _store_and_write_best_structure(rp, dom_slab, dom_rp, best_config, final):
+def _store_and_write_best_structure(dom_slab, dom_rp, best_config, final):
     """Modify dom_slab to the parameters in best_config. Write it out.
 
-    If there is a predicted optimum for the parameters (via parabola
-    fit), POSCAR and VIBROCC files are also written for this predicted
-    optimum. However, `dom_slab` will always contain the configuration
-    passed via `best_config` at the end of this call.
+    POSCAR and VIBROCC files are written for `best_config`. At the
+    end of this call, `dom_slab` contains this configuration.
 
     Parameters
     ----------
-    rp : Rparams
-        The PARAMETERS for the whole calculation.
     dom_slab : Slab
         The slab of the domain to be modified, and used to write
         POSCAR and VIBROCC files.
@@ -329,17 +328,78 @@ def _store_and_write_best_structure(rp, dom_slab, dom_rp, best_config, final):
     -------
     None.
     """
-    # The order here matters, as the final write operation
-    # will store the new states (e.g., for later searches)
-    # in dom_slab, its atoms, and its sites.
-    if any(sp.parabolaFit["min"] for sp in rp.searchpars):
-        parab_inds = list(best_config)
-        for j, sp in enumerate(dom_rp.searchpars):
-            if sp.parabolaFit["min"] is not None:
-                parab_inds[j] = sp.parabolaFit["min"]
-        iosearch.writeSearchOutput(dom_slab, dom_rp, parab_inds,
-                                   silent=True, suffix="_parabola")
     iosearch.writeSearchOutput(dom_slab, dom_rp, best_config, silent=not final)
+
+
+def _check_delta_energies(rpars, domains):
+    """Raise if delta files do not span the energy range of the search.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The run parameters of the search.
+    domains : Sequence
+        Elements are (rpars, slab, path) of each domain (or of the
+        only slab). path is the folder with the delta files.
+
+    Raises
+    ------
+    SearchError
+        If the energies in any delta file do not cover the energy
+        range of the search.
+    """
+    delta_files = sorted({
+        path / delta_name
+        for rpt, _, path in domains
+        for atom in rpt.search_atlist
+        for delta_name in atom.current_deltas
+        })
+    if not delta_files:
+        return
+    # Delta files span THEO_ENERGIES, while theo_range may be wider
+    _, theo_range, *_ = iorfactor.prepare_rfactor_energy_ranges(rpars)
+    search_min = max(theo_range.min, rpars.THEO_ENERGIES.min)
+    search_max = min(theo_range.max, rpars.THEO_ENERGIES.max)
+    for delta_file in delta_files:
+        e_min, e_max = iodeltas.read_delta_energy_range(delta_file)
+        if (e_min <= search_min + _DELTA_ENERGY_TOLERANCE
+                and e_max >= search_max - _DELTA_ENERGY_TOLERANCE):
+            continue
+        message = (
+            f'Delta file {delta_file} has energies from {e_min:.2f} to '
+            f'{e_max:.2f} eV, which do not cover the search energy range '
+            f'from {search_min:.2f} to {search_max:.2f} eV. '
+            'Rerun the delta-amplitudes calculation, or reduce '
+            'THEO_ENERGIES.'
+            )
+        raise SearchError(message)
+
+
+def _read_sdtl_from(filepos, rpars):
+    """Return the SD.TL blocks after `filepos`, and the new position.
+
+    Parameters
+    ----------
+    filepos : int
+        Position in SD.TL from which to read.
+    rpars : Rparams
+        The run parameters of the search.
+
+    Returns
+    -------
+    filepos : int
+        The position in SD.TL after the content read.
+    blocks : list
+        The blocks read, as returned by iosearch.readSDTL_blocks.
+        Empty if there is no new content.
+    """
+    filepos, content = iosearch.readSDTL_next(offset=filepos)
+    if not content:
+        return filepos, []
+    blocks = iosearch.readSDTL_blocks(content,
+                                      rpars.SEARCH_BEAMS,
+                                      n_expect=rpars.SEARCH_POPULATION)
+    return filepos, blocks
 
 
 def _check_search_log(search_log_path):
@@ -380,6 +440,15 @@ def _check_search_log(search_log_path):
     except StopIteration:  # No error
         pass
 
+
+def _log_search_start(rp):
+    """Tell the user where to follow the progress of a search."""
+    logger.info(
+        'Starting search. Progress information is written to SD.TL and '
+        f'Search-progress.pdf in the work directory ({Path.cwd()}). The '
+        'PDF file only appears after the first evaluation of SD.TL, '
+        f'i.e., after about {rp.searchEvalTime} seconds.'
+        )
 
 
 def search(sl, rp):
@@ -450,6 +519,7 @@ def search(sl, rp):
     except Exception:
         logger.error("Error generating search input")
         raise
+    _check_delta_energies(rp, initToDo)
     # delete old control.chem if present - not earlier because can be input!
     try:
         os.remove("control.chem")
@@ -624,41 +694,12 @@ def search(sl, rp):
             logger.warning("Failed to delete old SD.TL file. This may "
                            "cause errors in the interpretation of search "
                            "progress.")
-    # same for old data.chem
-    _datachem_re = re.compile(r'data\d+\.chem$', re.IGNORECASE)
-    for file in Path().glob("*"):
-        if not _datachem_re.match(file.name):
-            continue
-        try:
-            file.unlink()
-        except OSError:
-            logger.warning(f"Failed to delete old {file} file. This "
-                           "may cause errors in the parabola fit.")
-    # get config size
-    config_size = (
-        sys.getsizeof((1., tuple()))
-        + sys.getsizeof((tuple(),) * max(1, len(rp.domainParams)))
-        + sys.getsizeof((1, tuple()))
-        )
-    if rp.domainParams:
-        config_size += sum(
-            sys.getsizeof((0,) * len(dp.rpars.searchpars))
-            + sys.getsizeof(1) * len(dp.rpars.searchpars)
-            for dp in rp.domainParams
-            )
-    else:
-        config_size += (sys.getsizeof((0,) * len(rp.searchpars))
-                        + sys.getsizeof(1) * len(rp.searchpars))
-    max_memory_parab = 1e9   # maximum memory in bytes to use on parabola fit
-    max_read_configs = int(max_memory_parab / config_size)
     # start search process
     repeat = True
     genOffset = 0
     gens = []  # generation numbers in SD.TL, but continuous if search restarts
     markers = []
     rfaclist = []
-    parab_x0 = None    # starting guess for parabola                            # TODO: would be nicer to incorporate it into a ParabolaFit class
-    rfac_predict = []  # tuples (gen, r) from parabola fit                      # TODO: would be nicer to incorporate it into a ParabolaFit class
     realLastConfig = {"all": [], "best": [], "dec": []}                         # TODO: would be nicer with a SearchConfigurationTracker class that has an .update
     realLastConfigGen = {"all": 0, "best": 0, "dec": 0}
     convergedConfig = {"all": None, "best": None, "dec": None}
@@ -670,8 +711,7 @@ def search(sl, rp):
             count_start=0,
             )
     tried_repeat = False  # if SD.TL is not written, try restarting
-    logger.info("Starting search. See files Search-progress.pdf "
-                "and SD.TL for progress information.")
+    _log_search_start(rp)
 
     # Prepare the command to be run via subprocess
     executable = os.path.join('.', searchname)
@@ -711,7 +751,6 @@ def search(sl, rp):
         comment = ""
         sdtlGenNum = 0
         gaussianWidthOri = rp.GAUSSIAN_WIDTH
-        check_datafiles = False
         try:
             while search_job.is_running():
                 time.sleep(timestep)
@@ -741,14 +780,7 @@ def search(sl, rp):
                     # evaluate
                     newData = []
                     if os.path.isfile("SD.TL"):
-                        filepos, content = iosearch.readSDTL_next(
-                            offset=filepos
-                            )
-                        if content:
-                            newData = iosearch.readSDTL_blocks(
-                                content, which_beams=rp.SEARCH_BEAMS,
-                                n_expect=rp.SEARCH_POPULATION
-                                )
+                        filepos, newData = _read_sdtl_from(filepos, rp)
                     elif (search_eval_timer.has_reached_deadline()              # TODO: nicer with a QTimer timeout
                           and rp.HALTING < 3):
                         stop = True
@@ -817,37 +849,13 @@ def search(sl, rp):
                             f'{speed:.1f} s/kG overall)'
                             )
                         since_last_debug.restart()
-                        check_datafiles = True
                     if newData:
                         _, _, lastconfig = newData[-1]
-                    if (check_datafiles and not (stop and repeat)
-                            and rp.PARABOLA_FIT["type"] != "none"):
-                        check_datafiles = False
-                        datafiles = [f for f in os.listdir()
-                                     if re.match(r'data\d+\.chem$', f.lower())]
-                        if rfac_predict and (rfac_predict[-1][1] >
-                                             rfaclist[-1][0]):
-                            # if current prediction is bad, reset x0
-                            parab_x0 = None
-                        try:
-                            parab_x0, predictR = parabolaFit(
-                                rp, datafiles, min(rfacs), x0=parab_x0,         # TODO: is rfacs correct here? may be undefined if the loop before does not run
-                                max_configs=max_read_configs
-                                )
-                            if predictR is not None:
-                                if not rfac_predict:
-                                    logger.debug("Starting parabola fits "
-                                                 "to R-factor data.")
-                                rfac_predict.append((gens[-1], predictR))
-                        except Exception:
-                            logger.warning("Parabolic fit of R-factor "
-                                           "data failed",
-                                           exc_info=rp.is_debug_mode)
                     if len(gens) > 1:
                         try:
                             searchpdf.writeSearchProgressPdf(
                                 rp, gens, rfaclist, lastconfig,
-                                markers=markers, rfac_predict=rfac_predict,
+                                markers=markers,
                                 )
                         except Exception:
                             logger.warning("Error writing Search-progress.pdf",
@@ -962,23 +970,19 @@ def search(sl, rp):
         logger.info("Finished search. Processing files...")
     else:
         logger.info("Processing files...")
-    # final parabola fit  # !!! double check later
-    if rfac_predict and (rfac_predict[-1][1] > rfaclist[-1][0]):
-        parab_x0 = None
-    datafiles = [f for f in os.listdir()
-                 if re.match(r'data\d+\.chem$', f.lower())]
-    if len(rfaclist) > 0:
-        parab_x0, predictR = parabolaFit(rp, datafiles, min(rfacs),
-                                         x0=parab_x0,
-                                         max_configs=max_read_configs)
-        if predictR is not None:
-            rfac_predict.append((gens[-1], predictR))
+    if len(gens) <= 1 and Path('SD.TL').is_file():
+        # The search ended before the second evaluation of SD.TL
+        _, final_data = _read_sdtl_from(filepos, rp)
+        for gen, rfacs, _ in final_data:
+            gens.append(gen + genOffset)
+            rfaclist.append(np.array(rfacs))
+        if final_data:
+            _, _, lastconfig = final_data[-1]
     # write pdf one more time
-    if len(gens) > 1:
+    if gens:
         try:
             searchpdf.writeSearchProgressPdf(rp, gens, rfaclist, lastconfig,
-                                             markers=markers,
-                                             rfac_predict=rfac_predict)
+                                             markers=markers)
         except Exception:
             logger.warning("Error writing Search-progress.pdf",
                            exc_info=True)

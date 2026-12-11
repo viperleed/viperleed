@@ -7,7 +7,7 @@ reference calculation.
 __authors__ = (
     'Florian Kraushofer (@fkraushofer)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2020-08-19'
 __license__ = 'GPLv3+'
 
@@ -135,34 +135,101 @@ def combine_fdout(oripath=".", targetpath="."):
     return
 
 
+def _read_fd_header(filelines):
+    """Return the header text, the beams, and the first data line.
+
+    Parameters
+    ----------
+    filelines : Sequence of str
+        Lines of an fd.out-formatted file, without line breaks.
+
+    Returns
+    -------
+    header : str
+        The lines of the header, including line breaks.
+    theobeams : list of Beam
+        The beams listed in the header, without intensities.
+    n_header : int
+        Number of lines in the header, i.e., the index in
+        filelines of the first line of data.
+    """
+    header = ''
+    theobeams = []
+    i = 1   # number lines as in text editor - be careful about indexing!
+    nbeams = None   # known only after reading the second line
+    while nbeams is None or i < nbeams+3:
+        header += filelines[i-1] + '\n'
+        fields = filelines[i-1].split()
+        if i == 1:
+            pass  # header - skip
+        elif i == 2:
+            nbeams = int(fields[0])
+        else:
+            theobeams.append(Beam((float(fields[1]), float(fields[2]))))
+        i += 1
+
+    # re-label the beams to get the correct number of characters
+    # and formatting
+    label_width = max(beam.getLabel()[1] for beam in theobeams)
+    for beam in theobeams:
+        beam.label = beam.getLabel(lwidth=label_width)[0]
+    return header, theobeams, i - 1
+
+
+def _read_fd_blocks(lines, which, nbeams):
+    """Return the text and the data blocks of data lines.
+
+    Parameters
+    ----------
+    lines : Sequence of str
+        Data lines of an fd.out-formatted file, without line breaks.
+        Reading stops at the first non-numeric line.
+    which : {'fd', 'amp'}
+        Whether the data is intensity or complex amplitudes.
+    nbeams : int
+        Number of beams in the file.
+
+    Returns
+    -------
+    out_str : str
+        The lines read, including line breaks.
+    blocks : numpy.ndarray
+        One row per energy and variation: energy, variation number
+        divided by 10000 (as string), and then the values.
+    """
+    out_str = ''
+    blocks = []
+    for line in lines:
+        if ".  CORRECT TERMINATION" in line:
+            # sometimes superpos output is not in right line.
+            # sync issue?
+            continue
+        out_str += line + '\n'
+        fields = line.split()
+        if not fields:
+            continue  # skip empty lines
+        try:
+            float(fields[0])
+        except ValueError:
+            break  # end of data
+        blocks.extend(fields)
+
+    # Each block contains exactly nbeams+2 entries (double for amp)
+    # reshape blocks so that each line corresponds to one block
+    if which == 'fd':
+        blocks = np.reshape(blocks, (-1, nbeams+2))
+    else:
+        blocks = np.reshape(blocks, (-1, 2*nbeams+2))
+    return out_str, blocks
+
+
 def readFdOut(readfile="fd.out", for_error=False, ampfile="amp.out"):
     """Reads the fd.out file produced by the refcalc and returns a list of
     Beam objects. If 'ampfile' is set, will attempt to read complex amplitudes
     from the given file as well."""
 
     def parse_data(lines, which, filename, theobeams, nbeams):
-        out_str = ""
-        blocks = []
-        for line in lines:
-            if ".  CORRECT TERMINATION" in line:
-                # sometimes superpos output is not in right line. sync issue?
-                continue
-            out_str += line + "\n"
-            llist = line.split()
-            if len(llist) == 0:
-                continue  # skip empty lines
-            try:
-                float(llist[0])
-            except ValueError:
-                break  # end of data
-            blocks.extend(llist)
-
-        # Each block contains exactly nbeams+2 entries (double for amp)
-        # reshape blocks so that each line corresponds to one block
-        if which == "fd":
-            blocks = np.reshape(blocks, (-1, nbeams+2))
-        else:
-            blocks = np.reshape(blocks, (-1, 2*nbeams+2))
+        out_str, blocks = _read_fd_blocks(lines, which, nbeams)
 
         # and parse the data
         warned = False
@@ -170,9 +237,10 @@ def readFdOut(readfile="fd.out", for_error=False, ampfile="amp.out"):
             if block[1] != "0.0001":
                 if not for_error and not warned:
                     warned = True
-                    logger.warning("File " + filename + "contains unexpected "
-                                   "data for more than one structural "
-                                   "variation. Only the first block was read.")
+                    logger.warning(f'File {filename} contains unexpected '
+                                   'data for more than one structural '
+                                   'variation. Only the first block was '
+                                   'read.')
                 continue
             en = float(block[0])
             values = [float(s) for s in block[2:]]
@@ -189,46 +257,71 @@ def readFdOut(readfile="fd.out", for_error=False, ampfile="amp.out"):
             filelines = [line[:-1] for line in rf.readlines()]
             rf.seek(0)
     except FileNotFoundError:
-        logger.error("Error in readFdOut: file "+str(readfile)+" not found.")
+        logger.error(f'Error in readFdOut: file {readfile} not found.')
         raise
     if filelines[0].startswith(" SOME ERROR OCCURED WHILE READING"):
-        logger.error("File "+readfile+" reports error: "+filelines[0])
-        raise Exception("File "+readfile+" reports error.")
-    fdout = ""
-    theobeams = []
-    i = 1   # number lines as in text editor - be careful about indexing!
-    nbeams = 1e10   # some large number, just to enter the while loop
-    while i < nbeams+3:
-        fdout += filelines[i-1] + "\n"
-        llist = filelines[i-1].split()
-        if i == 1:
-            pass  # header - skip
-        elif i == 2:
-            nbeams = int(llist[0])
-        else:
-            theobeams.append(Beam((float(llist[1]), float(llist[2]))))
-        i += 1
-
-    # re-label the beams to get the correct number of characters and formatting
-    mw = max([beam.getLabel()[1] for beam in theobeams])
-    for beam in theobeams:
-        beam.label = beam.getLabel(lwidth=mw)[0]
-
-    fdout += parse_data(filelines[i-1:], "fd", readfile, theobeams ,nbeams)
+        logger.error(f'File {readfile} reports error: {filelines[0]}')
+        raise Exception(f'File {readfile} reports error.')
+    fdout, theobeams, n_header = _read_fd_header(filelines)
+    nbeams = len(theobeams)
+    fdout += parse_data(filelines[n_header:], "fd", readfile, theobeams,
+                        nbeams)
 
     if ampfile and os.path.isfile(ampfile):
         with open(ampfile, 'r') as rf:
             amplines = [line[:-1] for line in rf.readlines()]
         # check header
         if any(amplines[i] != filelines[i] for i in range(1, nbeams + 2)):
-            logger.warning("Failed to read " + ampfile + ": Header does not "
-                           "match " + readfile)
+            logger.warning(f'Failed to read {ampfile}: Header does not '
+                           f'match {readfile}')
             return theobeams, fdout
         # now read the rest
         parse_data(amplines[nbeams+2:], "amp", ampfile, theobeams, nbeams)
     if not theobeams:
         raise RuntimeError(f"No beams found in {readfile}")
     return theobeams, fdout
+
+
+def read_fdout_variations(fdout):
+    """Return the beams of each structural variation in fd.out text.
+
+    Parameters
+    ----------
+    fdout : str
+        Text in the format of the fd.out file produced by the
+        reference calculation or by superpos. Superpos writes one
+        block per energy and variation, with the variation number
+        divided by 10000 in the second column.
+
+    Returns
+    -------
+    variations : list of list of Beam
+        The beams of each variation, in the order in which the
+        variations first appear in fdout. All lists contain beams
+        in the same order as in the header of fdout. A warning is
+        logged if the variations do not all have the same energies.
+    """
+    filelines = fdout.splitlines()
+    _, header_beams, n_header = _read_fd_header(filelines)
+    _, blocks = _read_fd_blocks(filelines[n_header:], 'fd',
+                                len(header_beams))
+    variations = {}
+    for block in blocks:
+        if block[1] not in variations:
+            variations[block[1]] = copy.deepcopy(header_beams)
+        beams = variations[block[1]]
+        energy = float(block[0])
+        for beam, intensity in zip(beams, block[2:]):
+            beam.intens[energy] = float(intensity)
+    energy_sets = {frozenset(beams[0].intens) for beams in variations.values()}
+    if len(energy_sets) > 1:
+        logger.warning(
+            'The variations in the superpos output do not all have the '
+            'same energies. The output may be truncated. The R factors '
+            'of variations with fewer energies are calculated over a '
+            'different energy range, and are not comparable to the others.'
+            )
+    return list(variations.values())
 
 
 def writePARAM(sl, rp, lmax=-1):
@@ -427,7 +520,7 @@ def writeAUXNONSTRUCT(sl, rp):
     output += (formatter['tst'].write([rp.ATTENUATION_EPS]).ljust(18)
                + '>>>>> ! <<<<<              TST\n')
     output += formatter['beamnums'].write(beamnums)+'\n'
-    output += (formatter['incidence'].write([rp.THETA, rp.PHI]).ljust(45)
+    output += (formatter['incidence'].write(list(rp.BEAM_INCIDENCE)).ljust(45)
                + 'THETA FI\n')
     output += formatter['eps'].write([rp.BULKDOUBLING_EPS]).ljust(45) + 'EPS\n'
     output += (formatter['ints'].write([rp.BULKDOUBLING_MAX]).ljust(45)

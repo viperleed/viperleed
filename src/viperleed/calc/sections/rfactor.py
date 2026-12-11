@@ -16,8 +16,9 @@ import shutil
 import subprocess
 
 from viperleed.calc.constants import DEFAULT_OUT, DEFAULT_SUPP, DEFAULT_TENSORS
-from viperleed.calc.files import iorfactor, iotensors
-from viperleed.calc.files.iorefcalc import readFdOut
+from viperleed.calc.files import iorefcalc
+from viperleed.calc.files import iorfactor
+from viperleed.calc.files import iotensors
 from viperleed.calc.files.parameters.checker import (
     PYTHON_RFACTOR_INTPOL_DEG,
     )
@@ -30,11 +31,53 @@ from viperleed.calc.lib.rfactor.selection import select_rfactor
 logger = logging.getLogger(__name__)
 
 
-def rfactor(
-    sl, rp, index, for_error=False, only_vary=None
-):  # TODO: Parameters __doc__
-    """Runs the r-factor calculation for either the reference calculation
-    (index 11) or the superpos (index 12)."""
+def rfactor(sl, rp, index, for_error=False, only_vary=None):
+    """Run the R-factor calculation for refcalc or superpos.
+
+    Parameters
+    ----------
+    sl : Slab
+        The slab.
+    rp : Rparams
+        The PARAMETERS.
+    index : int
+        Section index. 11 for the reference calculation, 12 for
+        superpos.
+    for_error : bool, optional
+        Whether the calculation is meant for error curves. If so,
+        rp.best_v0r must be set, and R factors are evaluated at
+        that shift. Default is False.
+    only_vary : list of SearchPar, optional
+        The search parameters that vary in the superpos output for
+        error calculations. Used only by the legacy R-factor
+        calculation. Default is None.
+
+    Returns
+    -------
+    list or numpy.ndarray
+        If not for_error, the R factor of each experimental beam
+        at the best V0r shift. Otherwise, one overall R factor
+        for each structural variation (displacement step) in the
+        superpos output, in the order of the variations. Both
+        calculation backends follow this contract. An empty list
+        is returned if no calculation could be performed.
+
+    Raises
+    ------
+    RuntimeError
+        If for_error and rp.best_v0r is not set, or if no spectrum
+        data can be found.
+    ValueError
+        If the stored spectrum data are inconsistent with each other
+        or, for the Python R factor, with rp.THEO_ENERGIES.
+    ParameterConflictError
+        If the Python R factor is used and rp.INTPOL_DEG is not 3.
+    RfactorError
+        If the Python R factor is used and rp.THEO_ENERGIES or
+        rp.IV_SHIFT_RANGE are not fully defined, if there are no
+        experimental beams, or, for_error, if rp.best_v0r is
+        inconsistent with the interpolation step.
+    """
     if rp.THEO_ENERGIES.n_energies < 2:
         logger.info(
             'Only one theoretical energy found: Cannot '
@@ -67,8 +110,11 @@ def rfactor(
     theobeams = rp.theobeams[name]
 
     # Branch off for new R factor calculation
+    if not rp.R_FACTOR_LEGACY and for_error:
+        variations = iorefcalc.read_fdout_variations(rp.superpos_specout)
+        return run_new_rfactor_for_error(sl, rp, variations)
     if not rp.R_FACTOR_LEGACY:
-        return run_new_rfactor(sl, rp, for_error, name, theobeams)
+        return run_new_rfactor(sl, rp, name, theobeams)
     return run_legacy_rfactor(sl, rp, for_error, name, theobeams, index, only_vary)
 
 
@@ -106,7 +152,7 @@ def _fetch_and_check_spectra(rp, index, name):
         )
         raise RuntimeError('No spectrum data found')
     try:
-        theobeams, theospec = readFdOut(readfile=path)
+        theobeams, theospec = iorefcalc.readFdOut(readfile=path)
     except Exception:
         logger.error(f'Failed to read {path}')
         raise
@@ -132,14 +178,8 @@ def _fetch_and_check_spectra(rp, index, name):
         raise ValueError('Contradiction in beam sets')
 
 
-def run_new_rfactor(sl, rp, for_error, name, theobeams):
-    """Run the spline-based (Python) R-factor calculation.
-
-    The V0r shift in rp.IV_SHIFT_RANGE that minimizes the overall R
-    factor is found, and R factors are evaluated at that shift. For
-    error curves, R factors are instead evaluated at the fixed shift
-    rp.best_v0r, which is left unchanged. If rp.PLOT_IV['plot'], PDF
-    files with the R-factor plots are written.
+def _prepare_new_rfactor(sl, rp, theobeams, for_error):
+    """Return what the Python R-factor calculations have in common.
 
     Parameters
     ----------
@@ -147,24 +187,22 @@ def run_new_rfactor(sl, rp, for_error, name, theobeams):
         The slab, used to find the correspondence between
         experimental and theoretical beams.
     rp : Rparams
-        The PARAMETERS. Attributes read include THEO_ENERGIES,
-        expbeams, IV_SHIFT_RANGE, V0_IMAG, R_FACTOR_TYPE, INTPOL_DEG,
-        and PLOT_IV (and best_v0r if for_error). Attributes set:
-        best_v0r (unless for_error), last_R, stored_R[name].
-        IV_SHIFT_RANGE may get its step set.
-    for_error : bool
-        Whether the calculation is meant for error curves. If so,
-        rp.best_v0r must be set, and is used as the only shift.
-    name : str
-        Either 'refcalc' or 'superpos'. Key under which the R factors
-        are stored in rp.stored_R, and part of the PDF file names.
+        The PARAMETERS. IV_SHIFT_RANGE may get its step set.
     theobeams : Sequence
         Theoretical Beam objects to compare to experiment.
+    for_error : bool
+        Whether the V0r shift is fixed to rp.best_v0r.
 
     Returns
     -------
-    r_fac_per_beam : numpy.ndarray
-        R factor of each experimental beam at the best V0r shift.
+    r_func : callable
+        The R-factor function for rp.R_FACTOR_TYPE.
+    theo_range : TheoEnergies
+        Energies of the theory data to be used.
+    iv_shift : IVShiftRange
+        The V0r shifts to be tried.
+    beam_correspondence : tuple
+        Correspondence of experimental to theoretical beams.
 
     Raises
     ------
@@ -196,7 +234,95 @@ def run_new_rfactor(sl, rp, for_error, name, theobeams):
     beam_correspondence = leedbase.getBeamCorrespondence(sl, rp)
     beam_correspondence = tuple(beam_correspondence)
     logger.debug(f'Beam correspondence: {beam_correspondence}')
+    return r_func, theo_range, iv_shift, beam_correspondence
 
+
+def run_new_rfactor_for_error(sl, rp, theobeams_per_variation):
+    """Run the Python R-factor calculation for error curves.
+
+    R factors are evaluated at the fixed V0r shift rp.best_v0r.
+    Nothing is stored in rp, and no files are written.
+
+    Parameters
+    ----------
+    sl : Slab
+        The slab, used to find the correspondence between
+        experimental and theoretical beams.
+    rp : Rparams
+        The PARAMETERS. Attributes read include THEO_ENERGIES,
+        expbeams, best_v0r, IV_SHIFT_RANGE, V0_IMAG, R_FACTOR_TYPE,
+        and INTPOL_DEG. IV_SHIFT_RANGE may get its step set.
+    theobeams_per_variation : Sequence
+        One sequence of theoretical Beam objects for each structural
+        variation (displacement step).
+
+    Returns
+    -------
+    r_fac_overall : list of float
+        Overall R factor of each variation, in the same order.
+
+    Raises
+    ------
+    ParameterConflictError
+        If rp.INTPOL_DEG is not 3, which the Python R factor requires.
+        Normally rejected earlier, when PARAMETERS are interpreted.
+    """
+    r_func, theo_range, iv_shift, beam_correspondence = (
+        _prepare_new_rfactor(sl, rp, theobeams_per_variation[0],
+                             for_error=True)
+        )
+    r_fac_overall = []
+    for theobeams in theobeams_per_variation:
+        scan = v0r_scan.scan_v0r(
+            r_func,
+            rp.V0_IMAG,
+            rp.expbeams,
+            theobeams,
+            beam_correspondence,
+            iv_shift,
+            theo_range,
+        )
+        r_fac_overall.append(scan.r_factor(groups=None))
+    return r_fac_overall
+
+
+def run_new_rfactor(sl, rp, name, theobeams):
+    """Run the spline-based (Python) R-factor calculation.
+
+    The V0r shift in rp.IV_SHIFT_RANGE that minimizes the overall R
+    factor is found, and R factors are evaluated at that shift. If
+    rp.PLOT_IV['plot'], PDF files with the R-factor plots are written.
+
+    Parameters
+    ----------
+    sl : Slab
+        The slab, used to find the correspondence between
+        experimental and theoretical beams.
+    rp : Rparams
+        The PARAMETERS. Attributes read include THEO_ENERGIES,
+        expbeams, IV_SHIFT_RANGE, V0_IMAG, R_FACTOR_TYPE, INTPOL_DEG,
+        and PLOT_IV. Attributes set: best_v0r, last_R, stored_R[name].
+        IV_SHIFT_RANGE may get its step set.
+    name : str
+        Either 'refcalc' or 'superpos'. Key under which the R factors
+        are stored in rp.stored_R, and part of the PDF file names.
+    theobeams : Sequence
+        Theoretical Beam objects to compare to experiment.
+
+    Returns
+    -------
+    r_fac_per_beam : numpy.ndarray
+        R factor of each experimental beam at the best V0r shift.
+
+    Raises
+    ------
+    ParameterConflictError
+        If rp.INTPOL_DEG is not 3, which the Python R factor requires.
+        Normally rejected earlier, when PARAMETERS are interpreted.
+    """
+    r_func, theo_range, iv_shift, beam_correspondence = (
+        _prepare_new_rfactor(sl, rp, theobeams, for_error=False)
+        )
     scan = v0r_scan.scan_v0r(
         r_func,
         rp.V0_IMAG,
@@ -206,8 +332,7 @@ def run_new_rfactor(sl, rp, for_error, name, theobeams):
         iv_shift,
         theo_range,
     )
-    if not for_error:
-        rp.best_v0r = scan.best_v0r
+    rp.best_v0r = scan.best_v0r
     logger.info(
         f'Best inner potential shift: {scan.best_v0r:.2f} eV with '
         f'R = {scan.best_r:.4f}'

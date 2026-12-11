@@ -104,7 +104,9 @@ def getTensorOriStates(sl, path):
     dn = path.parent
     try:
         tsl = poscar.read(path / "POSCAR")
-        trp = parameters.read(filename=path/"PARAMETERS")
+        # Parameters removed from ViPErLEED cannot affect the
+        # Tensors: ignore them in the inputs stored with old ones
+        trp = parameters.read(filename=path/'PARAMETERS', skip_removed=True)
         parameters.interpret(
             trp,
             slab=tsl,

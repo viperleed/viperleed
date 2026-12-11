@@ -20,6 +20,7 @@ from collections import defaultdict
 import copy
 from dataclasses import dataclass
 import logging
+from operator import itemgetter
 import os
 from pathlib import Path
 import random
@@ -53,9 +54,16 @@ from .defaults import NO_VALUE
 from .limits import PARAM_LIMITS
 from .special.base import NotASpecialParameterError
 from .special.base import SpecialParameter
+# Register BEAM_INCIDENCE with SpecialParameter, so that the
+# default BEAM_INCIDENCE is a BeamIncidence also when the
+# PARAMETERS interpreter has not been imported
+# pylint: disable-next=unused-import
+from .special.beam_incidence import BeamIncidence  # noqa: F401
 
 
 _LOGGER = logging.getLogger(parent_name(__name__))
+_GENERIC_BLAS_FLAGS = '-llapack -lpthread -lblas'
+_OPENBLAS_FLAGS = '-lopenblas'
 if CAN_PLOT:
     from matplotlib import pyplot as plt
     use_calc_style()
@@ -103,6 +111,7 @@ class Rparams:
         self.ATTENUATION_EPS = 0.001
         self.AVERAGE_BEAMS = None
         self.BACKEND = self.get_default("BACKEND")
+        self.BEAM_INCIDENCE = self.get_default('BEAM_INCIDENCE')
         self.BULKDOUBLING_EPS = 0.001
         self.BULKDOUBLING_MAX = 10
         self.BULK_LIKE_BELOW = 0.
@@ -129,12 +138,9 @@ class Rparams:
         self.N_CORES = 0                 # number of cores
         # OPTIMIZE: settings for fd optimization
         self.OPTIMIZE = self.get_default('OPTIMIZE')
-        self.PARABOLA_FIT = {'type': 'none', 'alpha': 1e-2, 'mincurv': 5e-3,
-                             'localize': 0}
         self.PHASESHIFT_EPS = DEFAULTS['PHASESHIFT_EPS']['d'] # changed in updateDerivedParams
         self.PHASESHIFTS_CALC_OLD = True # use old EEASiSSS version # TODO: once established, set to False or remove
         self.PHASESHIFTS_OUT_OLD = True  # output old PHASESHIFTS file # TODO: once established, set to False or remove
-        self.PHI = DEFAULTS['PHI']           # from BEAM_INCIDENCE
         self.PLOT_IV = {'plot': True, 'axes': 'all', 'colors': [],
                         'font_size': 10, 'legend': 'all', 'line_width': 1,
                         'overbar': False, 'perpage': 2,
@@ -174,7 +180,6 @@ class Rparams:
         # THEO_ENERGIES: the default values without experimental
         # beams is set in section INIT via self.initTheoEnergies
         self.THEO_ENERGIES = self.get_default('THEO_ENERGIES')
-        self.THETA = DEFAULTS['THETA']        # from BEAM_INCIDENCE
         self.TL_IGNORE_CHECKSUM = False
         self.TL_VERSION = self.get_default('TL_VERSION')
         self.T_EXPERIMENT = None
@@ -508,53 +513,29 @@ class Rparams:
             self.searchStartInit = self.SEARCH_START
         # Phaseshifts-based:
         if self.fileLoaded['PHASESHIFTS']:
-            # get highest required energy index
-            hi = len(self.phaseshifts)-1
-            if self.THEO_ENERGIES.max is not NO_VALUE:
-                for i in range(0, len(self.phaseshifts)):
-                    if (self.phaseshifts[i][0]*leedbase.HARTREE_TO_EV
-                            > self.THEO_ENERGIES.max):
-                        hi = i
-                        break
             # LMAX
             if self.PHASESHIFT_EPS == 0:
                 self.PHASESHIFT_EPS = DEFAULTS['PHASESHIFT_EPS']['f']
-            min_set = self.LMAX.has_min
-            if not min_set:
-                self.LMAX.min = 6
+            if self.LMAX.has_single_value:  # Constant at all energies
+                self.LMAX.max = self.LMAX.min
+            if not self.LMAX.has_min:
+                self.LMAX.min = DEFAULTS['LMAX_MIN']
             if not self.LMAX.has_max:  # determine value from PHASESHIFT_EPS
-                lmax = 1
-                for el in self.phaseshifts[hi][1]:  # only check highest energy
-                    for i, val in enumerate(el):
-                        if abs(val) > self.PHASESHIFT_EPS and (i+1) > lmax:
-                            lmax = i+1
-                if lmax < 8 and not min_set:
+                lmax = self._infer_lmax_from_phaseshifts()
+                if lmax < self.LMAX.min:
+                    _LOGGER.debug(
+                        'The maximum LMAX found based on the PHASESHIFT_EPS '
+                        f'parameter ({lmax}) is smaller than the minimum '
+                        f'LMAX ({self.LMAX.min}). Using LMAX='
+                        f'{self.LMAX.min} at all energies.'
+                        )
+                    lmax = self.LMAX.min
+                elif lmax < 8:
                     _LOGGER.debug('Found small LMAX value based on '
                                   f'PHASESHIFT_EPS parameter (LMAX={lmax})')
-                if lmax > 18:
-                    lmax = 18
-                    _LOGGER.info(
-                        'The LMAX found based on the PHASESHIFT_EPS '
-                        'parameter is greater than 18, which is currently '
-                        'not supported. LMAX was set to 18.'
-                        )
                 self.LMAX.max = lmax
             else:       # sanity check: are large values ignored?
-                warn = False
-                highval = 0
-                for el in self.phaseshifts[hi][1]:   # highest energy
-                    for i, val in enumerate(el):
-                        if abs(val) > 0.1 and (i+1) > self.LMAX.max:
-                            warn = True
-                            highval = max(highval, abs(val))
-                if warn:
-                    _LOGGER.warning(
-                        'The LMAX value defined in the PARAMETERS '
-                        'file leads to large phaseshift values being ignored '
-                        f'(highest value: {highval}). Consider using a higher '
-                        'LMAX, or defining LMAX indirectly via PHASESHIFT_EPS.'
-                        )
-                    self.setHaltingLevel(1)
+                self._warn_if_large_phaseshifts_ignored()
             # V0_REAL
             if self.V0_REAL == 'default':
                 llist = self.phaseshifts_firstline.split()
@@ -567,6 +548,91 @@ class Rparams:
                                   'PHASESHIFTS file.')
                     raise
                 self.V0_REAL = c
+
+    def _warn_if_large_phaseshifts_ignored(self):
+        """Warn and halt if the given LMAX ignores large phase shifts.
+
+        'Large' means above the roughest PHASESHIFT_EPS level,
+        independent of the (finer) user-chosen PHASESHIFT_EPS. Only
+        the phase shifts at the energy used for LMAX are checked.
+        """
+        large = DEFAULTS['PHASESHIFT_EPS']['r']
+        energy, site_phaseshifts = self._phaseshifts_at_max_energy()
+        ignored = (
+            (abs(value), ell)
+            for site_ps in site_phaseshifts
+            for ell, value in enumerate(site_ps)
+            if ell > self.LMAX.max and abs(value) > large
+            )
+        # max keeps the first of equal values
+        highval, l_ignored = max(ignored, key=itemgetter(0),
+                                 default=(0, None))
+        if l_ignored is None:
+            return
+        _LOGGER.warning(
+            'The LMAX value defined in the PARAMETERS '
+            'file leads to large phaseshift values being ignored '
+            f'(highest value: {highval} for L={l_ignored} at '
+            f'{energy:.2f} eV). Consider using a higher LMAX, '
+            'or defining LMAX indirectly via PHASESHIFT_EPS.'
+            )
+        self.setHaltingLevel(1)
+
+    def _phaseshifts_at_max_energy(self):
+        """Return energy and phase shifts at the highest energy needed.
+
+        This is the first phase-shift energy above the largest
+        THEO_ENERGIES value, or the last one if there is none (or
+        if THEO_ENERGIES has no maximum).
+
+        Returns
+        -------
+        energy : float
+            The phase-shift energy (eV) that is used.
+        site_phaseshifts : list
+            One sequence of phase shifts for each site/block. The
+            i-th element is the phase shift for angular momentum L=i.
+        """
+        index = len(self.phaseshifts) - 1
+        if self.THEO_ENERGIES.max is not NO_VALUE:
+            index = next(
+                (i for i, (energy, _) in enumerate(self.phaseshifts)
+                 if energy*leedbase.HARTREE_TO_EV > self.THEO_ENERGIES.max),
+                index
+                )
+        energy, site_phaseshifts = self.phaseshifts[index]
+        return energy*leedbase.HARTREE_TO_EV, site_phaseshifts
+
+    def _infer_lmax_from_phaseshifts(self):
+        """Return the largest L with a phase shift above PHASESHIFT_EPS.
+
+        Only the phase shifts at the highest energy needed are
+        considered. The result is at least 1, and is clipped to the
+        largest supported LMAX.
+
+        Returns
+        -------
+        lmax : int
+            The largest angular momentum with an absolute phase shift
+            larger than PHASESHIFT_EPS.
+        """
+        _, max_supported = self.get_limits('LMAX')
+        _, site_phaseshifts = self._phaseshifts_at_max_energy()
+        large_ell = [
+            ell
+            for site_ps in site_phaseshifts
+            for ell, value in enumerate(site_ps)
+            if abs(value) > self.PHASESHIFT_EPS
+            ]
+        lmax = max([1, *large_ell])
+        if lmax > max_supported:
+            lmax = max_supported
+            _LOGGER.info(
+                'The maximum LMAX found based on the PHASESHIFT_EPS '
+                f'parameter is greater than {max_supported}, which is '
+                f'currently not supported. LMAX was set to {max_supported}.'
+                )
+        return lmax
 
     def updateCores(self):
         """
@@ -721,8 +787,10 @@ class Rparams:
                 '-traceback']  # backtrace should not affect performance
             _LOGGER.debug('Using fortran compiler: ifort')
         elif found == 'gfortran':
-            self.FORTRAN_COMP = ['gfortran -O2', '-llapack -lpthread -lblas '
-                                 '-fbacktrace']  # should not affect performance
+            self.FORTRAN_COMP = [
+                'gfortran -O2',
+                f'{_gfortran_blas_flags()} -fbacktrace',  # Not slower
+                ]
             _LOGGER.debug('Using fortran compiler: gfortran')
 
     def getFortranMpiComp(self, comp='auto'):
@@ -815,45 +883,6 @@ class Rparams:
         """Returns a list of 'centered' parameter indices, i.e. all as close
         to 'no displacement' as possible."""
         return [sp.center for sp in self.searchpars]
-
-    def getPredictConfig(self, best_config=None, curv_cutoff=1e-4):
-        """
-        Outputs a parameter configuration as list of integers that is as close
-        to the result of the parabola fit as possible. For parameters with no
-        valid parabola fit result, or curvatures below the cutoff, the value
-        from the best known configuration will be used instead. If the best
-        known configuration is not passed, these parameters will instead
-        assume the value in the center of their displacement range.
-
-        Parameters
-        ----------
-        best_config : list of int, optional
-            The current best configuration, to be used for parameters that
-            do not have usable parabola fit results. If not passed, centered
-            values will be used instead.
-        curv_cutoff : float, optional
-            The minimum curvature that a parameter parabola needs to have in
-            order to use the parabola minimum. The default is 1e-4.
-
-        Returns
-        -------
-        list of int
-            Parameter values for a new configuration.
-        """
-        out = []
-        for (i, sp) in enumerate(self.searchpars):
-            if (sp.parabolaFit['min'] is not None and
-                    not np.isnan(sp.parabolaFit['err_co']) and
-                    not np.isnan(sp.parabolaFit['err_unco'])):
-                # sp.parabolaFit['curv'] is not None and
-                # sp.parabolaFit['curv'] > curv_cutoff):
-                out.append(int(round(sp.parabolaFit['min'])))
-            else:
-                if best_config is not None:
-                    out.append(best_config[i])
-                else:
-                    out.append(int((sp.steps + 1)/2))
-        return self.renormalizeDomainParams(out)
 
     def getRandomConfig(self):
         """
@@ -1240,3 +1269,18 @@ class Rparams:
         self.search_maxconc = max(dp.rpars.search_maxconc
                                   for dp in self.domainParams)
         self.mncstep = max(dp.rpars.mncstep for dp in self.domainParams)
+
+
+def _gfortran_blas_flags():
+    """Return the BLAS and LAPACK link flags for gfortran."""
+    # On Linux and macOS, the generic flags let the system decide
+    # which BLAS implementation -lblas is. On Windows, the MSYS2
+    # OpenBLAS package provides only libopenblas.dll.a, which the
+    # generic flags never reach: link it explicitly if gfortran
+    # finds it, otherwise fall back to the generic flags.
+    if os.name == 'nt' and fortran_utils.gfortran_finds_openblas():
+        flags = _OPENBLAS_FLAGS
+    else:
+        flags = _GENERIC_BLAS_FLAGS
+    _LOGGER.debug(f'Linking gfortran with BLAS flags {flags}')
+    return flags

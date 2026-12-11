@@ -46,28 +46,13 @@ _RANGES = {
     # Shifts that are not exactly representable in binary floating point
     'step-tenths': ((-1.5, 1.5), 0.3),
     }
-# Cases only reachable via run_new_rfactor: an undefined step, a
-# second calculation for error curves after a normal one, and
+# Cases only reachable via run_new_rfactor: an undefined step and
 # fractional-order experimental beams.
 _SECTION_ONLY = {
     'undefined-step': {'step': None},
-    'for-error-step-one': {'step': 1.0, 'for_error': True},
-    'for-error-undefined-step': {'step': None, 'for_error': True},
     'fractional-beams': {'fractional': True},
     }
 _PDF_ENTRY_POINTS = ('run_new_rfactor', 'rfactor_from_csv')
-
-
-# Energy offset (eV) applied to the experimental beams in a calculation
-# for error curves, so the best V0r would differ from the fixed one.
-_FOR_ERROR_DATA_SHIFT = 2.0
-
-
-def _shift_beams(beams, delta):
-    """Add `delta` (eV) to all energies of `beams`."""
-    for beam in beams:
-        beam.intens = {energy + delta: intensity
-                       for energy, intensity in beam.intens.items()}
 
 
 def _run_section(dataset, r_type, monkeypatch, **options):
@@ -86,9 +71,6 @@ def _run_section(dataset, r_type, monkeypatch, **options):
             Start and stop of the V0r shifts. Default is _SHIFT_RANGE.
         step : float or None
             Step of the shifts. Default is _STEP.
-        for_error : bool
-            Whether the results are those of a calculation for error
-            curves, run after a normal one. Default is False.
         fractional : bool
             Whether some experimental beams are fractional-order.
             Default is False.
@@ -102,7 +84,6 @@ def _run_section(dataset, r_type, monkeypatch, **options):
     """
     shift_range = options.get('shift_range', _SHIFT_RANGE)
     step = options.get('step', _STEP)
-    for_error = options.get('for_error', False)
     expbeams = readOUTBEAMS(dataset['exp_file'])
     theobeams = readOUTBEAMS(dataset['theo_file'])
     if options.get('fractional', False):
@@ -112,45 +93,14 @@ def _run_section(dataset, r_type, monkeypatch, **options):
     shift = shift_range if step is None else (*shift_range, step)
     rpars.IV_SHIFT_RANGE = IVShiftRange(*shift)
     name = 'refcalc'
-    normal_pass = None
-    if for_error:
-        run_new_rfactor_with_correspondence(
-            monkeypatch,
-            dataset['beam_correspondence'],
-            rpars,
-            theobeams,
-            name=name,
-            )
-        normal_pass = rpars.best_v0r
-        _shift_beams(rpars.expbeams, _FOR_ERROR_DATA_SHIFT)
-        name = 'superpos'
     r_beams = run_new_rfactor_with_correspondence(
         monkeypatch,
         dataset['beam_correspondence'],
         rpars,
         theobeams,
-        for_error=for_error,
         name=name,
         )
     overall, integer, r_fractional = rpars.stored_R[name]
-    if normal_pass is not None:
-        # The data changed such that the optimum would move. Instead,
-        # R is evaluated at the fixed V0r of the normal pass.
-        assert rpars.best_v0r == normal_pass
-        reference = make_rparams(dataset, r_type, expbeams, theobeams)
-        reference.IV_SHIFT_RANGE = IVShiftRange(normal_pass,
-                                                normal_pass,
-                                                rpars.IV_SHIFT_RANGE.step)
-        run_new_rfactor_with_correspondence(
-            monkeypatch,
-            dataset['beam_correspondence'],
-            reference,
-            theobeams,
-            name=name,
-            )
-        np.testing.assert_allclose(rpars.stored_R[name],
-                                   reference.stored_R[name],
-                                   rtol=1e-12)
     return {
         'best_v0r': float(rpars.best_v0r),
         'r_overall': float(overall),
@@ -331,99 +281,14 @@ def test_run_new_rfactor_rejects_intpol_deg(fe2o3_012_1x1_dataset):
     with pytest.raises(ParameterConflictError, match='R_FACTOR_LEGACY'):
         rfactor_section.run_new_rfactor(None,
                                         rpars,
-                                        for_error=False,
                                         name='refcalc',
                                         theobeams=theobeams)
 
 
-# A V0r (eV) inside _SHIFT_RANGE, but away from the best V0r of every
-# R factor for the fe2o3-012-1x1 data (0.5 or 1.5 eV).
-_FIXED_V0R = -2.0
-
-
-def _run_section_at(dataset, r_type, monkeypatch, shift_range, **kwargs):
-    """Return the Rparams after run_new_rfactor and the scan it made.
-
-    Parameters
-    ----------
-    dataset : dict
-        The beam data.
-    r_type : str
-        Name of the R factor.
-    monkeypatch : pytest.MonkeyPatch
-        Used to fix the beam correspondence and to capture the scan.
-    shift_range : tuple of two float
-        Start and stop of the V0r shifts, with step _STEP.
-    **kwargs
-        best_v0r : float, optional
-            Value of best_v0r before the calculation.
-        for_error : bool, optional
-            Passed on to run_new_rfactor. Default is False.
-
-    Returns
-    -------
-    rpars : Rparams
-        The parameters after the calculation.
-    scan : V0rScanResult
-        The result of the only call to scan_v0r.
-    """
-    scans = []
-    scan_v0r = rfactor_section.v0r_scan.scan_v0r
-
-    def _record_scan(*args, **scan_kwargs):
-        scans.append(scan_v0r(*args, **scan_kwargs))
-        return scans[-1]
-
-    monkeypatch.setattr(rfactor_section.v0r_scan, 'scan_v0r', _record_scan)
-    theobeams = readOUTBEAMS(dataset['theo_file'])
-    rpars = make_rparams(dataset,
-                         r_type,
-                         readOUTBEAMS(dataset['exp_file']),
-                         theobeams)
-    rpars.IV_SHIFT_RANGE = IVShiftRange(*shift_range, _STEP)
-    rpars.best_v0r = kwargs.get('best_v0r')
-    run_new_rfactor_with_correspondence(
-        monkeypatch,
-        dataset['beam_correspondence'],
-        rpars,
-        theobeams,
-        for_error=kwargs.get('for_error', False),
-        )
-    assert len(scans) == 1
-    return rpars, scans[0]
-
-
-@pytest.mark.parametrize('r_type', _TYPES)
-def test_run_new_rfactor_for_error_uses_best_v0r(r_type,
-                                                 fe2o3_012_1x1_dataset,
-                                                 monkeypatch):
-    """Check that R for error curves is that at the fixed best V0r."""
-    dataset = fe2o3_012_1x1_dataset
-    rpars, scan = _run_section_at(dataset,
-                                  r_type,
-                                  monkeypatch,
-                                  _SHIFT_RANGE,
-                                  best_v0r=_FIXED_V0R,
-                                  for_error=True)
-    fixed, _ = _run_section_at(dataset,
-                               r_type,
-                               monkeypatch,
-                               (_FIXED_V0R, _FIXED_V0R))
-    best, _ = _run_section_at(dataset, r_type, monkeypatch, _SHIFT_RANGE)
-    assert best.best_v0r != _FIXED_V0R  # Otherwise the test is moot
-    assert rpars.best_v0r == _FIXED_V0R
-    assert scan.best_v0r == _FIXED_V0R
-    assert rpars.last_R == fixed.last_R
-    assert rpars.last_R > best.last_R
-
-
 @pytest.mark.parametrize('plot', [False, True], ids=['no-plot', 'plot'])
-@pytest.mark.parametrize('for_error', [False, True],
-                         ids=['normal', 'for-error'])
 @pytest.mark.parametrize('r_type', _TYPES)
 # pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def test_run_new_rfactor_no_warning(r_type,
-                                    for_error,
                                     plot,
                                     fe2o3_012_1x1_dataset,
                                     monkeypatch,
@@ -434,7 +299,6 @@ def test_run_new_rfactor_no_warning(r_type,
     _run_section(fe2o3_012_1x1_dataset,
                  r_type,
                  monkeypatch,
-                 for_error=for_error,
                  plot=plot)
     assert not caplog.records
     assert bool(calls) is plot

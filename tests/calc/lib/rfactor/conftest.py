@@ -277,8 +277,7 @@ def run_new_rfactor_with_correspondence(monkeypatch,
     theobeams : Sequence of Beam
         The theoretical beams.
     **kwargs
-        Passed on to run_new_rfactor. 'for_error' defaults to False
-        and 'name' to 'refcalc'.
+        Passed on to run_new_rfactor. 'name' defaults to 'refcalc'.
 
     Returns
     -------
@@ -288,7 +287,6 @@ def run_new_rfactor_with_correspondence(monkeypatch,
     monkeypatch.setattr(rfactor_section.leedbase,
                         'getBeamCorrespondence',
                         lambda *_: correspondence)
-    kwargs.setdefault('for_error', False)
     kwargs.setdefault('name', 'refcalc')
     return rfactor_section.run_new_rfactor(None,
                                            rpars,

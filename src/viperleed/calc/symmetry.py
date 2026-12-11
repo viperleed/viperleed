@@ -16,6 +16,9 @@ import numpy as np
 import scipy.spatial as sps
 
 from viperleed.calc.classes.atom_containers import AtomList
+from viperleed.calc.classes.rparams.special.beam_incidence import (
+    BeamIncidence,
+    )
 from viperleed.calc.classes.slab import AlreadyMinimalError
 from viperleed.calc.classes.sym_entity import SymPlane
 from viperleed.calc.files import parameters
@@ -162,7 +165,15 @@ def findBulkSymmetry(sl, rp):
 def findSymmetry(sl, rp, bulk=False, output=True, forceFindOri=False):
     """Reduces the unit cell if necessary and finds the plane group of the
     slab. Stores the plane group and the higher-symmetry direction of the
-    unit cell, if there is one."""
+    unit cell, if there is one.
+
+    .. versionchanged:: 0.15.0
+        With `bulk`, the search always runs on two bulk cells, so
+        that the plane group respects the stacking of the layers.
+        Previously, a single bulk cell was searched when it had at
+        least two sublayers, giving, e.g., p6m instead of p3m1 for
+        a bulk with one ABC-stacked layer of two elements.
+    """
     celltype = "ERROR - not recognized"
     planegroup = ""  # plane group will be stored in Hermann-Mauguin notation
     eps = rp.SYMMETRY_EPS
@@ -237,10 +248,13 @@ def findSymmetry(sl, rp, bulk=False, output=True, forceFindOri=False):
     sl.collapse_cartesian_coordinates()
     # create a testslab: C projected to Z
     ts = copy.deepcopy(sl)
-    if bulk:        # check whether there are at least 2 atomic layers
-        ts.create_sublayers(eps.z)
-        if ts.n_sublayers < 2:
-            ts = ts.with_double_thickness()
+    if bulk:
+        # In-plane operations of the bulk must also respect the
+        # stacking, i.e., the in-plane part of the repeat vector.
+        # Searching two bulk cells instead of one is enough: an
+        # operation that leaves both cells invariant leaves all
+        # of their periodic images invariant too.
+        ts = ts.with_double_thickness()
     ts.project_c_to_z()
     ts.sort_by_z()
 
@@ -1282,9 +1296,13 @@ def enforceSymmetry(sl, rp, planegroup="fromslab",
                         sl.ucell[i, j] = 0
             sl.update_cartesian_from_fractional()
             # modify BEAM_INCIDENCE
-            if rp.THETA != 0:
+            incidence = rp.BEAM_INCIDENCE
+            if not incidence.is_normal:
                 logger.debug("Modifying BEAM_INCIDENCE parameter")
-                rp.PHI += np.degrees(ang)
+                rp.BEAM_INCIDENCE = BeamIncidence(
+                    incidence.theta,
+                    incidence.phi + np.degrees(ang),
+                    )
                 parameters.modify(rp, "BEAM_INCIDENCE")
     return
 

@@ -264,6 +264,7 @@ def run_delta(runtask):
                                    stdout=log,
                                    stderr=log,
                                    stdin=din_file,
+                                   env=parallelization.blas_thread_env(),
                                    check=False)
                 except Exception:
                     logger.error('Error while executing delta-amplitudes '
@@ -838,6 +839,7 @@ def _run_deltas_in_parallel(rpars, run_tasks):
     if not run_tasks:  # Nothing to run
         return False
     logger.info('Running delta calculations...')
+    parallelization.log_blas_thread_env('delta calculations')
     poolsize = min(len(run_tasks), rpars.N_CORES)
     parallelization.monitoredPool(rpars, poolsize, run_delta, run_tasks)
     return True

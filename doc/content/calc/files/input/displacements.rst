@@ -42,7 +42,9 @@ an :ref:`element name collision<ElementNameCollision>`, the element will be
 interpreted as the POSCAR element, so the assignment will be made for *all*
 elements in :ref:`ELEMENT_MIX`. Supplying a list of atom numbers (**N** in
 :ref:`POSCAR`, or by layer number using ``L(x)`` for layer ``x``) to
-further limit which atoms are being addressed is optional. If no
+further limit which atoms are being addressed is optional. Both lists
+may contain :ref:`ranges<conventions_ranges>` (e.g., ``2-11`` or
+``L(2-4)``). If no
 numbers are given, the displacements on the right are applied to
 all atoms of the given element/site.
 
