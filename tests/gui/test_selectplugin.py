@@ -27,8 +27,6 @@ import viperleed
 from viperleed.plugins import _registry
 from viperleed.plugins import api as plugins_api
 
-from ..plugins.fake_environment import fake_environment
-
 _FAKE_WINDOWS = '''
 from viperleed.gui.window import ViPErLEEDWindow
 
@@ -65,7 +63,7 @@ def _collect_builtin_windows():
 
 
 @fixture(name='install_fake_plugin')
-def fixture_install_fake_plugin(tmp_path, monkeypatch):
+def fixture_install_fake_plugin(fake_plugins):
     """Return a function that installs a fake third-party plugin.
 
     The fake plugin is a package, with windows (BadIconWindow, whose
@@ -76,22 +74,19 @@ def fixture_install_fake_plugin(tmp_path, monkeypatch):
     dict of entry points of the viperleed.plugins group (values are
     window names, or 'module:attribute' for other targets), writes
     the metadata of a distribution with those entry points, and
-    returns the name of the distribution. Only the built-in windows
-    and those of the fake plugins are found.
+    returns the name of the distribution. The real built-in windows
+    are found too (see the fake_plugins fixture).
     """
-    env_maker = fake_environment(tmp_path, monkeypatch, keep_builtin=True)
-    env = next(env_maker)
     icon = Path(viperleed.__file__).parent / 'gui/icons/measure.png'
-    package = env.add_package('gui', {'windows.py': _FAKE_WINDOWS,
-                                      'icons/window.png': icon})
+    package = fake_plugins.add_package('gui', {'windows.py': _FAKE_WINDOWS,
+                                               'icons/window.png': icon})
 
     def _install(entry_points, name='fake-plugin'):
         targets = {key: t if ':' in t else f'{package}.windows:{t}'
                    for key, t in entry_points.items()}
-        env.add_distribution(name, targets, author='Jane Doe')
+        fake_plugins.add_distribution(name, targets, author='Jane Doe')
         return name
-    yield _install
-    next(env_maker, None)  # Clean up
+    return _install
 
 
 @fixture(name='make_selector')
