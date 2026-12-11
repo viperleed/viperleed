@@ -10,6 +10,7 @@ __license__ = 'GPLv3+'
 
 from copy import deepcopy
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 import pytest
@@ -891,62 +892,66 @@ def fixture_read_domain(domain, mocker, tmp_path, monkeypatch):
     return _read
 
 
-# One parameter of each D-017 group, with a main and a domain value
+class _Inherited(NamedTuple):
+    """A run-wide parameter, and its value in the main PARAMETERS."""
+
+    param: str
+    main_str: str
+    main_value: float
+
+
+# One experiment-wide and one per-domain parameter
 _INHERITED = {
-    'experiment-wide': ('V0_Z_ONSET', '1.5', '2.0', 1.5, 2.0),
-    'per-domain': ('BULKDOUBLING_EPS', '0.002', '0.01', 0.002, 0.01),
+    'experiment-wide': _Inherited('V0_Z_ONSET', '1.5', 1.5),
+    'per-domain': _Inherited('BULKDOUBLING_EPS', '0.002', 0.002),
     }
 
 
 class TestInheritRunWideParams:
     """Tests for domains inheriting run-wide parameters from main."""
 
-    @parametrize('param,main_str,_,main_value,__', _INHERITED.values(),
-                 ids=_INHERITED)
-    def test_main_value_inherited(self, param, main_str, _, main_value, __,
-                                  domain, read_domain):
-        """Check that a domain not giving a parameter gets the main one."""
+    @parametrize('case', _INHERITED.values(), ids=_INHERITED)
+    def test_main_value_inherited(self, case, domain, read_domain):
+        """Check that a domain not giving a parameter gets main's."""
         with pytest.raises(_StopReadingError):
-            read_domain(f'{param} = {main_str}\n', '')
-        assert getattr(domain.rpars, param) == main_value
-        assert param not in domain.rpars.readParams
+            read_domain(f'{case.param} = {case.main_str}\n', '')
+        assert getattr(domain.rpars, case.param) == case.main_value
+        assert case.param not in domain.rpars.readParams
 
-    @parametrize('param,main_str,_,__,___', _INHERITED.values(),
-                 ids=_INHERITED)
-    def test_nothing_given(self, param, main_str, _, __, ___, domain,
-                           read_domain):
-        """Check that the default stays when no file gives a parameter."""
+    @parametrize('case', _INHERITED.values(), ids=_INHERITED)
+    def test_nothing_given(self, case, domain, read_domain):
+        """Check that the default stays if no file gives a parameter."""
         with pytest.raises(_StopReadingError):
             read_domain('', '')
-        assert getattr(domain.rpars, param) == getattr(Rparams(), param)
+        assert (getattr(domain.rpars, case.param)
+                == getattr(Rparams(), case.param))
 
-    @parametrize('param,main_str,_,__,___', _INHERITED.values(),
-                 ids=_INHERITED)
-    def test_comment_only(self, param, main_str, _, __, ___, read_domain):
-        """Check that the domain file notes the value only as a comment."""
+    @parametrize('case', _INHERITED.values(), ids=_INHERITED)
+    def test_comment_only(self, case, read_domain):
+        """Check that the domain file notes the value as a comment."""
         with pytest.raises(_StopReadingError):
-            read_domain(f'{param} = {main_str}\n', 'N_BULK_LAYERS = 2\n')
+            read_domain(f'{case.param} = {case.main_str}\n',
+                        'N_BULK_LAYERS = 2\n')
         text = Path('PARAMETERS').read_text(encoding='utf-8')
-        assert f'! {param} = {main_str}' in text
+        assert f'! {case.param} = {case.main_str}' in text
         assert 'inherited' in text
         active = [line for line in text.splitlines()
                   if strip_comments(line).strip()]
         assert active == ['N_BULK_LAYERS = 2']
 
-    @parametrize('param,main_str,_,main_value,__', _INHERITED.values(),
-                 ids=_INHERITED)
-    def test_reread_inherits_new_value(self, param, main_str, _, main_value,
-                                       __, domain, read_domain):
+    @parametrize('case', _INHERITED.values(), ids=_INHERITED)
+    def test_reread_inherits_new_value(self, case, domain, read_domain):
         """Check that the written file does not freeze the old value."""
+        param = case.param
         with pytest.raises(_StopReadingError):
-            read_domain(f'{param} = {main_str}\n', '')
+            read_domain(f'{param} = {case.main_str}\n', '')
         stored = Path('PARAMETERS').read_text(encoding='utf-8')
         assert param not in parameters.read().readParams
 
-        new_str = f'{main_value + 1}'
+        new_str = f'{case.main_value + 1}'
         with pytest.raises(_StopReadingError):
             read_domain(f'{param} = {new_str}\n', stored)
-        assert getattr(domain.rpars, param) == main_value + 1
+        assert getattr(domain.rpars, param) == case.main_value + 1
         text = Path('PARAMETERS').read_text(encoding='utf-8')
         assert text.count(f'! {param} ') == 1
         assert f'! {param} = {new_str}' in text
@@ -975,9 +980,10 @@ class TestInheritRunWideParams:
         assert rpars.V0_Z_ONSET == 1.5
         assert rpars.BULKDOUBLING_EPS == 0.01
 
-    @parametrize('param,_,__,___,____', _INHERITED.values(), ids=_INHERITED)
-    def test_domain_value_kept(self, param, _, __, ___, ____):
+    @parametrize('case', _INHERITED.values(), ids=_INHERITED)
+    def test_domain_value_kept(self, case):
         """Check that a value given by the domain is not replaced."""
+        param = case.param
         main = Rparams()
         main.readParams[param].append('x')
         setattr(main, param, 'main')
@@ -985,7 +991,7 @@ class TestInheritRunWideParams:
         rpars.readParams[param].append('x')
         setattr(rpars, param, 'domain')
         # pylint: disable-next=protected-access
-        assert _init_module._inherit_run_wide_params(rpars, main) == ()
+        assert not _init_module._inherit_run_wide_params(rpars, main)
         assert getattr(rpars, param) == 'domain'
 
 
