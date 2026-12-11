@@ -7,8 +7,11 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-02-07'
 __license__ = 'GPLv3+'
 
+import shutil
+
 import pytest
 from pytest_cases import fixture
+from pytest_cases import parametrize
 
 from viperleed.calc.constants import DEFAULT_OUT
 from viperleed.calc.constants import DEFAULT_SUPP
@@ -165,23 +168,34 @@ _OWN_V0_REAL = {  # Resolved from the PHASESHIFTS of each domain
     'Ag': [-10.85, 0.0, -67.85, 13.74],
     'Bi': [-13.04, -0.03, -93.59, 18.72],
     }
+_DOMAIN_DIRS = {'Ag': 'silver', 'Bi': 'bismuth'}
+# Main V0_REAL, expected domain V0_REAL, whether domains have their
+# own PHASESHIFTS. The domain PHASESHIFTS are otherwise generated,
+# and their first line then does not come from V0_REAL.
 _MAIN_V0_REAL = {
     'explicit': ('RUNDGREN -9 -60 20 50',
-                 dict.fromkeys(_OWN_V0_REAL, [-9.0, -60.0, 20.0, 50.0])),
-    'default': ('default', _OWN_V0_REAL),
+                 {name: [-9.0, -60.0, 20.0, 50.0] for name in _OWN_V0_REAL},
+                 True),
+    'default': ('default', _OWN_V0_REAL, False),
     }
 _LMAX_MAX = {'Ag': 14, 'Bi': 15}  # With PHASESHIFT_EPS = 0.05
 
 
-@fixture(name='inherited_domains', scope='class',
-                params=_MAIN_V0_REAL.values(), ids=_MAIN_V0_REAL)
-def fixture_inherited_domains(request, tmp_path_factory, tensorleed_path):
+def _read_ps_firstline(ps_firstline):
+    """Return the four V0_REAL values in a PHASESHIFTS first line."""
+    _, *v0_real = ps_firstline.split()[:5]
+    return [float(v) for v in v0_real]
+
+
+@fixture(name='inherited_domains', scope='class')
+@parametrize(case=tuple(_MAIN_V0_REAL.values()), ids=tuple(_MAIN_V0_REAL))
+def fixture_inherited_domains(case, tmp_path_factory, tensorleed_path):
     """Return a setup, and the domains, after initialization.
 
     The main PARAMETERS gives only run-wide parameters (and no
     values for the domains) in addition to those of the test data.
     """
-    main_v0_real, expect_v0_real = request.param
+    main_v0_real, expect_v0_real, domains_have_ps = case
     setup = DomainsCalcFilesSetup(
         surface_dir='silver_and_bismuth',
         tmp_test_path=tmp_path_factory.mktemp('inherit_run_wide'),
@@ -191,6 +205,12 @@ def fixture_inherited_domains(request, tmp_path_factory, tensorleed_path):
     for path in (setup.test_path, setup.work_path):
         with (path/'PARAMETERS').open('a', encoding='utf-8') as params:
             params.write(_MAIN_RUN_WIDE.format(main_v0_real))
+        if not domains_have_ps:
+            continue
+        for domain_dir in _DOMAIN_DIRS.values():
+            shutil.copy2(setup.test_path/'_expect/work'/domain_dir
+                         /'PHASESHIFTS',
+                         path/domain_dir/'PHASESHIFTS')
 
     domains = []
     # pylint: disable-next=protected-access
@@ -205,7 +225,7 @@ def fixture_inherited_domains(request, tmp_path_factory, tensorleed_path):
                         _collect_domain)
         setup.run_calc_from_setup(
             source=tensorleed_path,
-            preset_params={'RUN': [0,], 'TL_VERSION': CURRENT_TL_VERSION},
+            preset_params={'RUN': [0], 'TL_VERSION': CURRENT_TL_VERSION},
             )
     assert not setup.failed
     return setup, {d.name: d for d in domains}, expect_v0_real
@@ -224,6 +244,17 @@ class TestDomainsInheritRunWide:
             assert rpars.PHASESHIFT_EPS == 0.05
             assert rpars.BULKDOUBLING_EPS == 0.002
             assert rpars.LMAX.max == _LMAX_MAX[name]
+
+    def test_v0_real_in_phaseshifts(self, inherited_domains):
+        """Check the first line of domain PHASESHIFTS for V0_REAL."""
+        _, domains, expect_v0_real = inherited_domains
+        for name, domain in domains.items():
+            expect = pytest.approx(expect_v0_real[name], abs=0.006)
+            on_disk = (domain.workdir/'PHASESHIFTS').read_text('utf-8')
+            first_line, *_ = on_disk.splitlines()
+            assert _read_ps_firstline(first_line) == expect
+            in_rpars = domain.rpars.phaseshifts_firstline
+            assert _read_ps_firstline(in_rpars) == expect
 
     def test_original_inputs_untouched(self, inherited_domains):
         """Check that original_inputs holds the user's PARAMETERS."""
