@@ -69,7 +69,8 @@ the target path is a directory in which previous ViPErLEED calculations
 have been executed, |calc| will check whether there is a :file:`Tensors`
 folder, and fetch the highest-number :file:`Tensors_<index>.zip` file.
 For more information, see the :ref:`DOMAIN` page. Use the :ref:`DOMAIN_STEP`
-parameter to define the step width for domain-area variations.
+parameter to define the step width for domain-area variations, as a
+fraction of the surface area (e.g., ``DOMAIN_STEP = 0.05`` for steps of 5 %).
 
 .. _list_domains_inputs:
 .. code-block:: console
@@ -173,16 +174,21 @@ after the :ref:`super_pos`).
     ├── PARAMETERS_ori
     └── viperleed-calc-<timestamp>.log
 
-To specify which segments should be run, either use the :ref:`RUN` parameter
-as usual, or set ``RUN = 4 1`` as a shorthand for a domain calculation, plus
-a final reference calculation for the result of the optimization. This will be
-interpreted as ``RUN = 2-3 1`` or ``RUN = 1-3 1``, depending on whether the
-input files are compatible :file:`Tensors.zip` files or whether a reference
-calculation is needed, respectively. For ``RUN = 4``, initial reference
-calculations will only be executed for the domains that need them. Specify
-``RUN = 1-3`` explicitly to rerun reference calculations for all domains.
-However, as discussed above, it is recommended to run the reference
-calculations separately beforehand for better control.
+To specify which segments should be run, use the :ref:`RUN` parameter as
+usual, e.g., ``RUN = 2-3 1`` to optimize the domains starting from compatible
+:file:`Tensors.zip` files, followed by a final reference calculation for the
+result of the optimization. An explicit reference calculation (``1`` in
+:ref:`RUN`) is always executed for all domains. Alternatively, ``RUN = 4 1``
+can be used as a shorthand: ``4`` runs reference calculations only for the
+domains that need one (e.g., those without compatible :file:`Tensors.zip`
+files), then the delta-amplitudes calculation and the search. A ``4`` that
+follows a search runs reference calculations for all domains, as the search
+changes all their structures. However, as discussed above, it is recommended
+to run the reference calculations separately beforehand for better control.
+
+.. versionchanged:: 0.15.0
+    ``RUN = 4`` is resolved when it is reached during execution, rather
+    than replaced at initialization by ``2-3`` or ``1-3``.
 
 .. warning::
     It is important to execute an explicit reference calculation at the end
@@ -226,6 +232,47 @@ See the :ref:`bookkeeper` page for more details.
     have names starting with ``t000``. For the same reason, all
     entries in the main :file:`history.info` file will have a
     ``# TENSORS    None`` field.
+
+
+.. _domain_calc_parameters:
+
+Parameters in the main and domain PARAMETERS files
+--------------------------------------------------
+
+Some parameters can be given in the main :ref:`PARAMETERS` file as well
+as in the |PARAMETERS| file of a domain. A domain that does not give
+one of those listed below takes the value of the main file, if it is
+given there. The inherited value is noted in the |PARAMETERS| file of
+the domain as a comment, marked ``[inherited]``. Parameters that
+define the structure of a domain (e.g., :ref:`LAYER_CUTS<layer_cuts>`)
+are an error in the main file: give them in the |PARAMETERS| file of
+each domain.
+
+-  Experiment-wide, the same for all domains: a value in a domain
+   that differs from the one in the main file is an error.
+
+   -  :ref:`FILAMENT_WF<filwf>`
+   -  :ref:`V0_REAL<muftin>`
+   -  :ref:`V0_Z_ONSET<v0_z_onset>`
+
+-  Per domain: the value in the domain overrides the one in the main
+   file for that domain only.
+
+   -  :ref:`LAYER_STACK_VERTICAL<layer_stack_vertical>`
+   -  :ref:`BULKDOUBLING_EPS<bulkdoubleeps>`
+   -  :ref:`BULKDOUBLING_MAX<bulkdoubleiter>`
+   -  :ref:`PHASESHIFT_EPS<phaseshiftmin>`
+   -  ``PHASESHIFTS_CALC_OLD`` and ``PHASESHIFTS_OUT_OLD``
+
+:ref:`ATTENUATION_EPS<attenuation_eps>` is not inherited. The value in
+the main file selects the beams of the whole calculation, the one in a
+domain is used for its reference calculation. If it is given in both
+files, the two values must agree.
+
+.. versionchanged:: 0.15.0
+    These parameters can be given in the main PARAMETERS file, and are
+    inherited by the domains. Earlier, they were ignored there, and each
+    domain used its own value or the default.
 
 
 The DISPLACEMENTS file for domains

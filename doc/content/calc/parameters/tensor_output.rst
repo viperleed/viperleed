@@ -51,3 +51,9 @@ on, and ``TENSOR_OUTPUT = False`` disables output for all layers.
    layers you are going to split your slab into. Therefore, it's a good idea
    to check layer numbering in the :ref:`POSCAR` file after
    initialization to make sure you are addressing the correct layers.
+
+.. versionchanged:: 0.15.0
+    TENSOR_OUTPUT in the main PARAMETERS file of a domain calculation is an
+    error whenever :ref:`DOMAIN<domain>` is given. Earlier, it was an
+    error only if :ref:`RUN` contained a domain search, and was
+    silently ignored otherwise.

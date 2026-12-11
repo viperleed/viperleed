@@ -31,6 +31,7 @@ from viperleed.calc.classes.slab import VacuumError
 from viperleed.calc.classes.slab import WrongVacuumPositionError
 from viperleed.calc.constants import DEFAULT_DOMAIN_FOLDER_PREFIX
 from viperleed.calc.constants import DEFAULT_SUPP
+from viperleed.calc.constants import DEFAULT_TENSORS
 from viperleed.calc.files import beams as iobeams
 from viperleed.calc.files import parameters
 from viperleed.calc.files import experiment_symmetry
@@ -48,6 +49,12 @@ from viperleed.calc.psgen import runPhaseshiftGen, runPhaseshiftGen_old
 from viperleed.calc.sections.cleanup import preserve_original_inputs
 
 logger = logging.getLogger(__name__)
+
+# The PARAMETERS of the Tensors of a domain that are compared with
+# the main ones. LMAX only matters for TensErLEED <= 1.6.0.
+_LMAX = 'LMAX'
+_TENSORS_CHECKED_PARAMS = frozenset({'THEO_ENERGIES', 'BEAM_INCIDENCE',
+                                     _LMAX})
 
 
 def initialization(sl, rp, subdomain=False):
@@ -353,8 +360,14 @@ def initialization(sl, rp, subdomain=False):
     except Exception:
         logger.warning("Failed to plot phaseshifts", exc_info=rp.is_debug_mode)
 
-    # generate beamlist
-    logger.info("Generating BEAMLIST...")                                       # TODO: this bit is largely repeated in init_domains
+    # Create directory compile_logs for logs from compilation
+    make_compile_logs_dir(rp)
+
+    if subdomain:
+        # everything below is dealt with in init_domains for subdomains
+        return
+
+    logger.info("Generating BEAMLIST...")
     calc_and_write_beamlist(sl, rp, beamlist_name="BEAMLIST")
 
     try:
@@ -364,40 +377,36 @@ def initialization(sl, rp, subdomain=False):
         logger.error("Error while reading required file BEAMLIST")
         raise
 
-    if not subdomain:
-        try:
-            experiment_symmetry.write(sl, rp)
-        except (OSError, ValueError):
-            # OSError: failed to write file. It's not that critical,
-            # so we can probably go ahead. We logged the problem
-            # already. If it is a more fundamental issue it will
-            # pop up when we try to do more file-system operations.
-            # ValueError: SUPERLATTICE not integer. Probably
-            # we complain already somewhere else. Surely in
-            # iobeams.writeIVBEAMS, likely already earlier
-            # when we work on the slab.
-            pass
+    try:
+        experiment_symmetry.write(sl, rp)
+    except (OSError, ValueError):
+        # OSError: failed to write file. It's not that critical,
+        # so we can probably go ahead. We logged the problem
+        # already. If it is a more fundamental issue it will
+        # pop up when we try to do more file-system operations.
+        # ValueError: SUPERLATTICE not integer. Probably
+        # we complain already somewhere else. Surely in
+        # iobeams.writeIVBEAMS, likely already earlier
+        # when we work on the slab.
+        pass
 
-        # if EXPBEAMS was loaded, it hasn't been checked yet - check now
-        if rp.fileLoaded["EXPBEAMS"]:
-            iobeams.checkEXPBEAMS(sl, rp)
-        # write and sort IVBEAMS
-        if not rp.fileLoaded["IVBEAMS"]:
-            try:
-                rp.ivbeams = iobeams.writeIVBEAMS(sl, rp)
-                rp.ivbeams_sorted = False
-                rp.fileLoaded["IVBEAMS"] = True
-                rp.manifest.add("IVBEAMS")
-            except Exception:
-                logger.error("Error while writing IVBEAMS file based on "
-                             "EXPBEAMS data.")
-                raise
+    # if EXPBEAMS was loaded, it hasn't been checked yet - check now
+    if rp.fileLoaded["EXPBEAMS"]:
+        iobeams.checkEXPBEAMS(sl, rp)
+    # write and sort IVBEAMS
+    if not rp.fileLoaded["IVBEAMS"]:
+        try:
+            rp.ivbeams = iobeams.writeIVBEAMS(sl, rp)
+            rp.ivbeams_sorted = False
+            rp.fileLoaded["IVBEAMS"] = True
+            rp.manifest.add("IVBEAMS")
+        except Exception:
+            logger.error("Error while writing IVBEAMS file based on "
+                         "EXPBEAMS data.")
+            raise
     if rp.fileLoaded["IVBEAMS"] and not rp.ivbeams_sorted:
         rp.ivbeams = iobeams.sortIVBEAMS(sl, rp)
         rp.ivbeams_sorted = True
-
-    # Create directory compile_logs in which logs from compilation will be saved
-    make_compile_logs_dir(rp)
 
     return
 
@@ -421,7 +430,10 @@ def init_domains(rp):
                                        rp.paths.home,
                                        must_use_auto_name)
         domain = DomainParameters(workdir, name)
-        domain.collect_input_files(path)
+        # Results are copied back to a folder of the same name in home
+        results_dir = (rp.paths.home / workdir.name if rp.paths.home
+                       else None)
+        domain.collect_input_files(path, results_dir)
         mod_path = Path(domain.workdir.name)
         mod_value = parameters.modify(rp, 'DOMAIN', f'./{mod_path}',
                                       original=user_given)
@@ -520,6 +532,11 @@ def init_domains(rp):
     except Exception:
         logger.error("Error while reading required file BEAMLIST")
         raise
+    # Each domain needs the BEAMLIST also if it does not require a
+    # new reference calculation, as it may be requested explicitly
+    for dp in rp.domainParams:
+        shutil.copy2('BEAMLIST', dp.workdir)
+        dp.rpars.fileLoaded['BEAMLIST'] = True
     # if EXPBEAMS was loaded, it hasn't been checked yet - check now
     if rp.fileLoaded["EXPBEAMS"]:
         iobeams.checkEXPBEAMS(None, rp, domains=True)
@@ -537,6 +554,12 @@ def init_domains(rp):
     if not rp.ivbeams_sorted:
         rp.ivbeams = iobeams.sortIVBEAMS(None, rp)
         rp.ivbeams_sorted = True
+    for dp in rp.domainParams:
+        # inherit the beamlist and sort IVBEAMS if present
+        dp.rpars.inherit_from(rp, 'beamlist')
+        if dp.rpars.fileLoaded['IVBEAMS']:
+            dp.rpars.ivbeams = iobeams.sortIVBEAMS(dp.slab, dp.rpars)
+            dp.rpars.ivbeams_sorted = True
 
     rp.updateDerivedParams()  # Also sets LMAX
     _set_lmax_from_domains(rp)
@@ -567,11 +590,19 @@ def init_domains(rp):
     sections_that_run_refcalc = {1, 4}
     sections_that_need_refcalc = {2, 3, 5}
 
-    # Check if a refcalc was explicitly requested,
-    # or one is required but it is missing
+    # Also domains that are consistent with the main PARAMETERS
+    # (e.g., their Tensors cover a wider energy range) must run with
+    # the main values: deltas and search are compared with the main
+    # BEAMLIST, and any later reference calculation (an explicit 1,
+    # or a 4 after a search) uses the main values too.
+    consistent = [d for d in rp.domainParams if not d.refcalc_required]
+    _inherit_from_main(consistent, rp, inconsistent_params_by_domain)
+
+    # Check if a refcalc was explicitly requested, or one is required
+    # but it is missing. A domain segment (4) is resolved later, when
+    # section_loop reaches it.
     for section in rp.RUN:
         if section == 1:
-            # Users explicitly requested a refcalc for all domains.
             for domain in rp.domainParams:
                 domain.refcalc_required = True
         if section in sections_that_run_refcalc:
@@ -586,13 +617,6 @@ def init_domains(rp):
                 )
             rp.setHaltingLevel(3)
             return
-
-    while 4 in rp.RUN:
-        if rr:
-            rp.RUN.insert(rp.RUN.index(4), 1)
-        rp.RUN.insert(rp.RUN.index(4), 2)
-        rp.RUN.insert(rp.RUN.index(4), 3)
-        rp.RUN.remove(4)
 
 
 def make_compile_logs_dir(rpars):
@@ -728,24 +752,43 @@ def _check_domain_consistent(domain, main_rpars):
         - BEAM_INCIDENCE: equal
         - LMAX, only for TL_VERSION <= 1.6.0: same maximum value
         - IVBEAMS file: present and identical
+    Note that identical IVBEAMS does not guarantee an identical
+    BEAMLIST, which may still cause issues down the line.
+
+    .. versionchanged:: 0.15.0
+        THEO_ENERGIES, BEAM_INCIDENCE and LMAX are those of the
+        PARAMETERS in the Tensors of `domain` (domain.tensors_dir),
+        i.e., those the Tensors were calculated with, rather than
+        those in domain.rpars. Values that this file does not give
+        are taken from domain.rpars. If the file cannot be read, a
+        new reference calculation is required.
     """
     inconsistent_params = []
     if domain.refcalc_required:  # No/incomplete tensors or supercell
         return inconsistent_params
     cmessage = f'Reference calculation required for {domain}: '
+    tensors_rpars = _read_tensors_parameters(domain)
+    if tensors_rpars is None:
+        domain.refcalc_required = True
+        return inconsistent_params
     # check energies
-    if not domain.rpars.THEO_ENERGIES.contains(main_rpars.THEO_ENERGIES):
+    if not tensors_rpars.THEO_ENERGIES.contains(main_rpars.THEO_ENERGIES):
         logger.info(f'{cmessage}Energy range is mismatched.')
         domain.refcalc_required = True
         inconsistent_params.append('THEO_ENERGIES')
     # check LMAX - should be obsolete since TensErLEED version 1.6
+    # The LMAX of the Tensors is derived from their PHASESHIFTS when
+    # not given: use the value derived for the domain in that case
+    tensors_lmax = (tensors_rpars.LMAX.max
+                    if _LMAX in tensors_rpars.readParams
+                    else domain.rpars.LMAX.max)
     if (main_rpars.TL_VERSION <= Version('1.6.0')
-            and main_rpars.LMAX.max != domain.rpars.LMAX.max):
+            and main_rpars.LMAX.max != tensors_lmax):
         logger.info(f'{cmessage}LMAX is mismatched.')
         domain.refcalc_required = True
         inconsistent_params.append('LMAX')
     # check beam incidence
-    if domain.rpars.BEAM_INCIDENCE != main_rpars.BEAM_INCIDENCE:
+    if tensors_rpars.BEAM_INCIDENCE != main_rpars.BEAM_INCIDENCE:
         logger.info(f'{cmessage}BEAM_INCIDENCE is mismatched.')
         domain.refcalc_required = True
         inconsistent_params.append('BEAM_INCIDENCE')
@@ -765,6 +808,133 @@ def _check_domain_consistent(domain, main_rpars):
         logger.info(f'{cmessage}IVBEAMS file mismatched with supercell.')
         domain.refcalc_required = True
     return inconsistent_params
+
+
+def _read_tensors_parameters(domain):
+    """Return the PARAMETERS that the Tensors of `domain` used.
+
+    Only the parameters compared in _check_domain_consistent
+    (_TENSORS_CHECKED_PARAMS) are interpreted.
+
+    Parameters
+    ----------
+    domain : DomainParameters
+        The domain whose Tensors' PARAMETERS should be read from
+        domain.tensors_dir.
+
+    Returns
+    -------
+    tensors_rpars : Rparams or None
+        The PARAMETERS read from the Tensors. None if there is no
+        such file or it cannot be read, in which case a warning
+        is logged.
+    """
+    tensors_dir = domain.tensors_dir
+    if tensors_dir is None:
+        logger.warning(f'Found no {DEFAULT_TENSORS} folder for {domain}. '
+                       'A new reference calculation is required.')
+        return None
+    params_file = tensors_dir / 'PARAMETERS'
+    if not params_file.is_file():  # parameters.read would log an error
+        logger.warning(f'Found no {params_file} for {domain}. A new '
+                       'reference calculation is required.')
+        return None
+    try:
+        return _read_parameters_checked_for_domain(params_file, domain.rpars)
+    except (OSError, ValueError, parameters.errors.ParameterError) as exc:
+        logger.warning(f'Could not read {params_file} for {domain} '
+                       f'({type(exc).__name__}: {exc}). A new reference '
+                       'calculation is required.')
+    return None
+
+
+def _read_parameters_checked_for_domain(params_file, domain_rpars):
+    """Return an Rparams with the checked parameters in `params_file`.
+
+    Only _TENSORS_CHECKED_PARAMS are interpreted. Other parameters
+    are ignored, so that they need no slab.
+    THEO_ENERGIES values that `params_file` does not give are
+    taken from `domain_rpars`, i.e., those derived for the domain.
+
+    Raises
+    ------
+    OSError
+        If `params_file` cannot be read.
+    ParameterError
+        If one of the parameters is not recognized, or one of the
+        parameters interpreted has an invalid value.
+    ValueError
+        If the THEO_ENERGIES completed from `domain_rpars` are
+        inconsistent.
+    """
+    rpars = parameters.read(params_file)
+    for param in set(rpars.readParams) - _TENSORS_CHECKED_PARAMS:
+        del rpars.readParams[param]
+    parameters.interpret(rpars, silent=True)
+    # Tensors made without THEO_ENERGIES in PARAMETERS (e.g., with
+    # energies from EXPBEAMS) do not store all the values used
+    rpars.THEO_ENERGIES.set_undefined_values(*domain_rpars.THEO_ENERGIES)
+    return rpars
+
+
+def _check_run_wide_params_consistent(domain, main_rpars):
+    """Complain if domain and main PARAMETERS differ in run-wide ones.
+
+    Experiment-wide parameters (those in ParameterInterpreter.
+    domains_experiment_wide_params) are inherited by the domains
+    from the main PARAMETERS: a domain may give the same value,
+    but not a different one. ATTENUATION_EPS is used in both: the
+    main value sets the energy cutoff of the BEAMLIST, the domain
+    value that of its reference calculation. Should a user give one
+    of these in both files, the values must agree, otherwise it is
+    unclear which one is meant. Per-domain parameters are not
+    checked: the value of the domain wins.
+
+    Parameters
+    ----------
+    domain : DomainParameters
+        The domain whose (already interpreted) PARAMETERS should be
+        checked.
+    main_rpars : Rparams
+        The PARAMETERS of the **main** calculation.
+
+    Raises
+    ------
+    ParameterConflictError
+        If any of these parameters is given in both the main and
+        the domain PARAMETERS with different values.
+    """
+    must_agree = (
+        parameters.ParameterInterpreter.domains_experiment_wide_params
+        | {'ATTENUATION_EPS'}
+        )
+    for param in sorted(must_agree):
+        if (param not in main_rpars.readParams
+                or param not in domain.rpars.readParams):
+            continue
+        main_value = getattr(main_rpars, param)
+        domain_value = getattr(domain.rpars, param)
+        if _same_interpreted_value(main_value, domain_value):
+            continue
+        raise parameters.errors.ParameterConflictError(
+            param,
+            message=(f'{param} is given in the main PARAMETERS file of '
+                     f'a DOMAIN calculation and in the one of {domain} '
+                     f'with different values ({main_value!r} and '
+                     f'{domain_value!r}). Give the same value in both '
+                     'files, or remove it from the main one.'),
+            )
+
+
+def _same_interpreted_value(first, second):
+    """Return whether two interpreted PARAMETERS values are the same.
+
+    Strings (e.g., a V0_REAL formula) that differ only in white
+    space are considered equal.
+    """
+    if isinstance(first, str) and isinstance(second, str):
+        return ''.join(first.split()) == ''.join(second.split())
+    return first == second
 
 
 def _check_slab_duplicates_and_vacuum(slab, rpars):
@@ -822,11 +992,13 @@ def _inherit_from_main(domains, main_rpars, inconsistent_params_by_domain):
 
     Notes
     -----
-    The following files are copied from the current directory into
+    The following file is copied from the current directory into
     each domain.workdir:
         IVBEAMS
     The following PARAMETERS values are written to each domain if
-    they were not given or they were inconsistent:
+    they were not given, they were inconsistent, or the inherited
+    value differs from the one given (so that the PARAMETERS stored
+    with the new Tensors match the reference calculation):
         THEO_ENERGIES
         BEAM_INCIDENCE
         LMAX (only for TL_VERSION <= 1.6.0)
@@ -839,27 +1011,40 @@ def _inherit_from_main(domains, main_rpars, inconsistent_params_by_domain):
         }
     inherited = (
         *inherited_params,
-        'ivbeams',
+        'ivbeams', 'ivbeams_sorted',
         )
-    params_to_write = {p for p in inherited_params.values() if p}
+    # The order is that in which lines are written to PARAMETERS
+    params_to_write = list(dict.fromkeys(
+        p for p in inherited_params.values() if p
+        ))
     if main_rpars.TL_VERSION <= Version('1.6.0'):
-        params_to_write.add('LMAX')
+        params_to_write.append('LMAX')
     for domain in domains:
+        given_values = {attr: copy.deepcopy(getattr(domain.rpars, attr))
+                        for attr, param in inherited_params.items()
+                        if param}
         domain.rpars.inherit_from(main_rpars, *inherited, override=True)
+        changed_params = {
+            inherited_params[attr]
+            for attr, given in given_values.items()
+            if getattr(domain.rpars, attr) != given
+            }
         if main_rpars.TL_VERSION <= Version('1.6.0'):
             domain.rpars.LMAX.max = main_rpars.LMAX.max
         # Copy over the IVBEAMS from the main work, otherwise
         # follow-up runs will again require a refcalc
         shutil.copy2('IVBEAMS', domain.workdir)
+        domain.rpars.fileLoaded['IVBEAMS'] = True
         # Edit the PARAMETERS file of this domain
         # for inconsistent or missing PARAMETERS.
         with execute_in_dir(domain.workdir):
             write_this_domain = (
                 p for p in params_to_write
                 # Don't overwrite user-given parameters
-                # as long as they're consistent
+                # as long as they're consistent and unchanged
                 if p not in domain.rpars.readParams
                 or p in inconsistent_params_by_domain[domain]
+                or p in changed_params
                 )
             for param_to_write in write_this_domain:
                 parameters.modify(domain.rpars, param_to_write)
@@ -909,6 +1094,38 @@ def _make_domain_workdir(name, src, calc_started_at, must_use_auto_name):
     return workdir.resolve()
 
 
+def _inherit_run_wide_params(rpars, main_rpars):
+    """Copy run-wide parameters given in the main PARAMETERS to rpars.
+
+    Only parameters in ParameterInterpreter.domains_run_wide_params
+    that the main PARAMETERS gives are copied (the main value of
+    the others may be derived rather than user-given), and only
+    those that `rpars` does not give itself. Call before interpreting
+    the PARAMETERS of the domain, so that, e.g., a V0_REAL copied
+    from the main file is not replaced, while a 'default' one is still
+    resolved from the PHASESHIFTS of the domain.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The PARAMETERS of a domain, just read from file.
+    main_rpars : Rparams
+        The PARAMETERS of the **main** calculation.
+
+    Returns
+    -------
+    inherited : tuple of str
+        Names of the parameters that were copied, sorted.
+    """
+    run_wide = parameters.ParameterInterpreter.domains_run_wide_params
+    inherited = tuple(sorted(
+        param for param in run_wide
+        if param in main_rpars.readParams and param not in rpars.readParams
+        ))
+    rpars.inherit_from(main_rpars, *inherited)
+    return inherited
+
+
 def _read_inputs_for_domain(domain, main_rpars):
     """Read input files for a single domain.
 
@@ -928,12 +1145,12 @@ def _read_inputs_for_domain(domain, main_rpars):
     Exception
         If reading VIBROCC or an existing IVBEAMS fails.
     """
-    # NB: if we are running from stored Tensors, then
-    # this PARAMETERS will be a copy of the one stored
-    # in the Tensors, not the one the user may have given
-    # in the current Domain directory (it is overwritten
-    # when fetching files in init_domains).
+    # NB: this PARAMETERS is the one in the domain source folder,
+    # if there is one, else the copy stored in the Tensors (see
+    # DomainParameters.collect_input_files). The consistency check
+    # reads the copy in the Tensors (domain.tensors_dir) instead.
     domain.rpars = rpars = parameters.read()
+    run_wide_inherited = _inherit_run_wide_params(rpars, main_rpars)
 
     # Inherit some values from the main PARAMETERS:
     # For some of these, keep user-given ones if they were:
@@ -957,6 +1174,8 @@ def _read_inputs_for_domain(domain, main_rpars):
 
     silent = rpars.LOG_LEVEL > logging.DEBUG
     parameters.interpret(rpars, slab=slab, silent=silent)
+    parameters.note_inherited(rpars, main_rpars, run_wide_inherited)
+    _check_run_wide_params_consistent(domain, main_rpars)
     slab.full_update(rpars)
     rpars.fileLoaded['POSCAR'] = True
     rpars.updateDerivedParams()

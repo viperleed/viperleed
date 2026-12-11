@@ -117,6 +117,116 @@ class TestInterpreterBasics:
             interpreter.interpret_bool_parameter(None, aliases)
 
 
+class TestDomainCalcMainParameters:
+    """Tests for invalid parameters in the main file of a DOMAIN run."""
+
+    # Rejected in the main PARAMETERS of a domain calculation
+    domain_only = (
+        'BULK_REPEAT', 'ELEMENT_MIX', 'ELEMENT_RENAME', 'LAYER_CUTS',
+        'N_BULK_LAYERS', 'SITE_DEF', 'SUPERLATTICE',
+        'SYMMETRY_CELL_TRANSFORM', 'TENSOR_INDEX', 'TENSOR_OUTPUT',
+        # Ignored in the main PARAMETERS, rejected since 0.15.0 (#145)
+        'SYMMETRIZE_INPUT', 'SYMMETRY_EPS', 'SYMMETRY_FIND_ORI',
+        'SYMMETRY_FIX', 'T_DEBYE', 'T_EXPERIMENT', 'VIBR_AMP_SCALE',
+        'BULK_LIKE_BELOW',
+        )
+
+    # Inherited by the domains from the main PARAMETERS. A different
+    # value in a domain is an error for experiment-wide ones only
+    experiment_wide = ('FILAMENT_WF', 'V0_REAL', 'V0_Z_ONSET')
+    per_domain = (
+        'BULKDOUBLING_EPS', 'BULKDOUBLING_MAX', 'LAYER_STACK_VERTICAL',
+        'PHASESHIFT_EPS', 'PHASESHIFTS_CALC_OLD', 'PHASESHIFTS_OUT_OLD',
+        )
+    run_wide = experiment_wide + per_domain
+
+    def test_domain_only_params(self):
+        """Check which parameters are rejected in the main file."""
+        interpreter = parameters.ParameterInterpreter
+        assert interpreter.domains_ignore_params == set(self.domain_only)
+
+    def test_run_wide_params(self):
+        """Check which parameters are inherited from the main file."""
+        interpreter = parameters.ParameterInterpreter
+        assert interpreter.domains_run_wide_params == set(self.run_wide)
+
+    def test_run_wide_param_groups(self):
+        """Check the experiment-wide and per-domain groups."""
+        interpreter = parameters.ParameterInterpreter
+        assert (interpreter.domains_experiment_wide_params
+                == set(self.experiment_wide))
+        assert interpreter.domains_per_domain_params == set(self.per_domain)
+
+    @staticmethod
+    def _add_param(rpars, param, value_str='1'):
+        """Add an assignment of value_str to param to rpars."""
+        rpars.readParams[param].append(Assignment(value_str, param))
+
+    @parametrize(param=domain_only)
+    def test_run_has_domain_segment(self, param, interpreter):
+        """Check complaints for domain-only parameters with RUN = 4."""
+        self._add_param(interpreter.rpars, 'RUN', '4')
+        self._add_param(interpreter.rpars, param)
+        with pytest.raises(err.SuperfluousParameterError, match=param):
+            interpreter.interpret(slab=None)
+
+    @parametrize(param=domain_only)
+    @parametrize(run=('1-3', None))
+    def test_domain_given(self, param, run, interpreter, tmp_path):
+        """Check complaints when DOMAIN is given, regardless of RUN."""
+        self._add_param(interpreter.rpars, 'DOMAIN', str(tmp_path))
+        self._add_param(interpreter.rpars, param)
+        if run is not None:
+            self._add_param(interpreter.rpars, 'RUN', run)
+        with pytest.raises(err.SuperfluousParameterError, match=param):
+            interpreter.interpret(slab=None)
+
+    @parametrize(param=run_wide)
+    def test_run_wide_param_no_warning(self, param, interpreter, caplog):
+        """Check no warning for a run-wide parameter given in main."""
+        caplog.set_level(logging.WARNING)
+        self._add_param(interpreter.rpars, 'DOMAIN', '.')
+        # pylint: disable-next=protected-access
+        interpreter._complain_if_invalid_param_in_domain_calc(param)
+        assert not caplog.text
+
+    @parametrize(param=run_wide)
+    def test_run_wide_param_no_domains(self, param, interpreter, caplog):
+        """Check no warning for a run-wide parameter without domains."""
+        caplog.set_level(logging.WARNING)
+        # pylint: disable-next=protected-access
+        interpreter._complain_if_invalid_param_in_domain_calc(param)
+        assert not caplog.text
+
+    @parametrize(param=domain_only)
+    def test_domains_present(self, param, interpreter):
+        """Check complaints for domain-only parameters with domains."""
+        interpreter.rpars.domainParams = ['fake domain']
+        self._add_param(interpreter.rpars, param)
+        with pytest.raises(err.SuperfluousParameterError, match=param):
+            interpreter.interpret(slab=None)
+
+    @parametrize(param=domain_only)
+    def test_no_complaint_single_domain(self, param, interpreter):
+        """Check no complaints for a calculation without domains."""
+        # pylint: disable-next=protected-access
+        interpreter._complain_if_invalid_param_in_domain_calc(param)
+
+    def test_no_complaint_other_param(self, interpreter, tmp_path):
+        """Check no complaints for a valid main-file parameter."""
+        self._add_param(interpreter.rpars, 'DOMAIN', str(tmp_path))
+        self._add_param(interpreter.rpars, 'RUN', '4')
+        self._add_param(interpreter.rpars, 'THEO_ENERGIES', '50 100 2')
+        interpreter.interpret(slab=None)
+        assert interpreter.rpars.THEO_ENERGIES == [50, 100, 2]
+
+    def test_domain_segment_without_domain(self, interpreter):
+        """Check that RUN = 4 needs DOMAIN in the main file."""
+        self._add_param(interpreter.rpars, 'RUN', '4')
+        with pytest.raises(err.ParameterConflictError, match='RUN'):
+            interpreter.interpret(slab=None)
+
+
 class TestDeprecatedParameter:
     """Tests for the interpretation of deprecated parameters."""
 
@@ -478,24 +588,81 @@ class TestDomainStep(_TestInterpretBase):
     """Tests for interpreting DOMAIN_STEP."""
 
     param = 'DOMAIN_STEP'
-    valid = {'value': ('10', 10), }
+    valid = {
+        'percent': ('10', 10),
+        'fraction': ('0.05', 5),
+        'fraction exponent': ('5e-2', 5),
+        'fraction half': ('0.5', 50),
+        'fraction one percent': ('0.01', 1),
+        'fraction no leading zero': ('.25', 25),
+        }
     invalid = {
         'value': ('200', err.ParameterRangeError),
         'out of range low': ('-5', err.ParameterRangeError),
-        'non integer': ('5.5', err.ParameterIntConversionError),
-        'does not divide 100': ('38', err.ParameterValueError),
+        'percent zero': ('0', err.ParameterRangeError),
+        'fraction zero': ('0.0', err.ParameterRangeError),
+        'fraction negative': ('-0.1', err.ParameterRangeError),
+        'fraction above one': ('1.5', err.ParameterRangeError),
+        'percent with decimal point': ('5.5', err.ParameterRangeError),
+        'percent exponent': ('1e1', err.ParameterRangeError),
+        'overflow': ('1e400', err.ParameterRangeError),
+        'infinity': ('inf', err.ParameterRangeError),
+        'negative infinity': ('-inf', err.ParameterRangeError),
+        'infinity long': ('Infinity', err.ParameterRangeError),
+        'nan': ('nan', err.ParameterRangeError),
+        'nan upper case': ('NaN', err.ParameterRangeError),
+        'not a number': ('abc', err.ParameterFloatConversionError),
+        'word with e': ('one', err.ParameterFloatConversionError),
+        'not a fraction': ('0.1.', err.ParameterFloatConversionError),
         'too many': ('12 13', err.ParameterNumberOfInputsError),
         }
 
     @parametrize('val,expect', valid.values(), ids=valid)
-    def test_interpret_valid(self, val, expect, interpreter):
+    def test_interpret_valid(self, val, expect, interpreter, caplog):
         """Check correct interpretation of valid DOMAIN_STEP."""
+        caplog.set_level(logging.WARNING)
         self.check_assigned(interpreter, val, expect)
+        assert not caplog.text
 
     @parametrize('val,exc', invalid.values(), ids=invalid)
     def test_interpret_invalid(self, val, exc, interpreter):
         """Ensure invalid DOMAIN_STEP raises exceptions."""
         self.check_raises(interpreter, val, exc)
+
+    rounded = {
+        'nearest up': ('38', 50, 'step 38 % does'),
+        'nearest down': ('12', 10, 'step 12 % does'),
+        'tie to finer': ('3', 2, 'step 3 % does'),
+        'fraction tie to finer': ('0.03', 2, 'step 0.03 (3 %) does'),
+        'fraction below one percent': ('0.001', 1, 'step 0.001 (0.1 %) does'),
+        'fraction tiny': ('5e-5', 1, 'step 5e-5 (0.005 %) does'),
+        'fraction very tiny': ('1e-9', 1, 'step 1e-9 (1e-07 %) does'),
+        'fraction nearest': ('0.3', 25, 'step 0.3 (30 %) does'),
+        }
+
+    @parametrize('val,expect,logged', rounded.values(), ids=rounded)
+    def test_interpret_rounded(self, val, expect, logged,
+                               interpreter, caplog):
+        """Check rounding of a non-divisor of 100 %, with a warning."""
+        caplog.set_level(logging.WARNING)
+        self.check_assigned(interpreter, val, expect)
+        assert logged in caplog.text
+        assert f'Using {expect} % instead' in caplog.text
+
+    def test_integer_one_warns(self, interpreter, caplog):
+        """Check that a plain 1 is 1 %, with a warning about 1.0."""
+        caplog.set_level(logging.WARNING)
+        self.check_assigned(interpreter, '1', 1)
+        assert 'step of 1 %' in caplog.text
+        assert 'Write 1.0 for a step of 100 %' in caplog.text
+
+    @parametrize(val=('1.0', '1.', '1e0'))
+    def test_fraction_one_warns(self, val, interpreter, caplog):
+        """Check that a fraction of 1 is 100 %, with a warning."""
+        caplog.set_level(logging.WARNING)
+        self.check_assigned(interpreter, val, 100)
+        assert f'fraction {val} is a step of 100 %' in caplog.text
+        assert 'Write 0.01 for a step of 1 %' in caplog.text
 
 
 class _TestSlabNotEmpty(_TestInterpretBase):
@@ -1124,6 +1291,8 @@ class TestRun(_TestInterpretBase):
         'single': ('1', [0, 1]),
         'multiple': ('1 2 3', [0, 1, 2, 3]),
         'range': ('1-3', [0, 1, 2, 3]),
+        'domains': ('4', [0, 4]),
+        'domains after refcalc': ('1 4', [0, 1, 4]),
         'colon range': ('ref:search', [0, 1, 2, 3]),
         'colon number': ('1:search', [0, 1, 2, 3]),
         'colon superpos': ('search:superpos', [0, 3, 31]),
@@ -1168,6 +1337,16 @@ class TestRun(_TestInterpretBase):
     def test_interpret_invalid(self, val, exc, match, interpreter):
         """Ensure invalid RUN raises exceptions."""
         self.check_raises(interpreter, val, exc, exc_match=match)
+
+    _domain_log = {'domains': ('4', True), 'domains, range': ('1-3 4', True),
+                   'no domains': ('1-3', False)}
+
+    @parametrize('val,logged', _domain_log.values(), ids=_domain_log)
+    def test_domain_segment_logged(self, val, logged, interpreter, caplog):
+        """Check the info message when RUN has a domain segment."""
+        caplog.set_level(logging.INFO)
+        self.interpret(interpreter, val)
+        assert ('Found domain search.' in caplog.text) == logged
 
 
 class TestSearchBeams(_TestInterpretBase):

@@ -28,3 +28,9 @@ that symmetry. The choice of SYMMETRY_EPS, in combination with :ref:`ISYM`,
 will therefore determine how strongly the atom positions in the :ref:`POSCAR`
 file are modified during initialization. You can use :ref:`SYMMETRIZE_INPUT`
 to suppress symmetrization.
+
+.. versionchanged:: 0.15.0
+    SYMMETRY_EPS has no effect in the main PARAMETERS file of a domain
+    calculation (with :ref:`DOMAIN<domain>`): each domain uses the value
+    in its own PARAMETERS file. Giving it there is an error. Earlier,
+    it was silently ignored.

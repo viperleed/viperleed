@@ -46,3 +46,9 @@ and two O atoms per unit cell:
 
    SITE_DEF Fe = atTop top(2)
    SITE_DEF O = atTop top(2)
+
+.. versionchanged:: 0.15.0
+    SITE_DEF in the main PARAMETERS file of a domain calculation is an
+    error whenever :ref:`DOMAIN<domain>` is given. Earlier, it was an
+    error only if :ref:`RUN` contained a domain search, and was
+    silently ignored otherwise.

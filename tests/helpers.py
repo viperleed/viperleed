@@ -30,8 +30,10 @@ from pytest_cases.case_funcs import is_case_class
 from pytest_cases.case_funcs import is_case_function
 from pytest_cases.filters import CaseFilter
 
+from viperleed.calc.files import tenserleed
 from viperleed.calc.lib.leedbase import HARTREE_TO_EV
 from viperleed.calc.lib.leedbase import HARTREE_TO_EV_V16
+from viperleed.calc.lib.version import Version
 
 
 # Think about a decorator for injecting fixtures.
@@ -282,6 +284,35 @@ def _wrap_method(method):
     def _wrapper(*args, **kwargs):
         return method(*args, **kwargs)
     return _wrapper
+
+
+def fail_if_tl_version_missing(source, version):
+    """Fail the current test/fixture if `source` lacks TL `version`.
+
+    The tests that call this are in the 'tensorleed' tier, where a
+    missing TensErLEED version is an error rather than a reason to skip.
+
+    Parameters
+    ----------
+    source : path-like
+        Folder with TensErLEED sources (e.g., $VIPERLEED_TENSORLEED).
+    version : Version or str
+        The TensErLEED version that is needed.
+
+    Raises
+    ------
+    Failed
+        If `version` is not among the TensErLEED sources in `source`.
+    Exception
+        Any error from looking up the TensErLEED sources in `source`
+        (e.g., an entry without a version).
+    """
+    version = Version(str(version))
+    available = [s.version
+                 for s in tenserleed.get_tenserleed_sources(source)]
+    if version not in available:
+        pytest.fail(f'TensErLEED v{version} is not available in {source}. '
+                    'Set VIPERLEED_TENSORLEED to a folder that contains it.')
 
 
 # ######################   CONTEXT MANAGERS   #########################

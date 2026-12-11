@@ -35,11 +35,32 @@ new reference calculation is needed. If the source is a Tensors.zip file, the
 input files saved in the .zip archive will be compared.
 If they are compatible (i.e. same number and order of beams, same unit cell,
 same energy range etc.), then no further reference calculation is executed,
-and the Tensor files are used as-is. If the right-hand side is a directory
+and the Tensor files are used as-is. Their energy range may be wider than
+the main one: all domains run with the :ref:`THEO_ENERGIES` and
+:ref:`BEAMINCIDENCE` of the main PARAMETERS file, which are also written
+to the PARAMETERS file of each domain, and with the main :ref:`IVBEAMS`
+file, which is copied to each domain directory.
+If the right-hand side is a directory
 instead, the program will first check for existing Tensors files in that
 directory, and check them as described above. If no Tensors files are found,
 or if the Tensors files are incompatible, the target path will be searched
 for the required input files, and a new reference calculation will be executed.
+If the directory contains both Tensors and input files (e.g., a POSCAR) in
+its root, the input files in the root take precedence over their copies in the
+most recent Tensors. Files that are missing from the root are taken from the
+Tensors. An IVBEAMS file in the domain directory is ignored; the one in the
+Tensors is used only to check compatibility.
+The Deltas file that belongs to the Tensors used (e.g., Deltas_003.zip for
+Tensors_003.zip, from the Deltas folder next to the Tensors folder) is also
+taken, so that existing delta files are reused rather than recalculated.
+When the right-hand side is a Tensors.zip file, or a directory that is not a
+direct subfolder of the one in which |calc| was started, the results of the
+domain are stored in a ``Domain_<name>`` directory (as also happens when two
+domains share the same path). The Tensors.zip file used is then copied to
+its Tensors folder, next to the Deltas, with the next free number there
+(e.g., as Tensors_003.zip if ``Domain_<name>`` already contains
+Tensors_002.zip), so that no earlier Tensors and Deltas are overwritten.
+Later calculations can then continue from that directory.
 
 The target directories or Tensor archives
 must contain the following input files:
@@ -58,3 +79,34 @@ will be generated automatically.
 .. versionchanged:: 0.13.0
     Relative ``DOMAIN`` paths also consider the folder in which |calc| was
     started. In earlier versions, only the work directory was searched.
+
+.. versionchanged:: 0.15.0
+    Parameters that only apply to the individual domains (e.g.,
+    :ref:`SITE_DEF<sitedef>` or :ref:`LAYER_CUTS<layer_cuts>`) are rejected
+    in the main PARAMETERS file whenever ``DOMAIN`` is given. Earlier,
+    they were rejected only if :ref:`RUN` contained a domain search,
+    and silently ignored otherwise.
+    Parameters that affect the whole calculation can be given in the main
+    PARAMETERS file, and are inherited by the domains that do not set them
+    (see :ref:`domain_calc_parameters`). The values of
+    :ref:`FILAMENT_WF<filwf>`, :ref:`V0_REAL<muftin>`, and
+    :ref:`V0_Z_ONSET<v0_z_onset>` must be the same in the main and in the
+    domain PARAMETERS files.
+    The values of :ref:`ATTENUATION_EPS<attenuation_eps>` must also be the
+    same: the main PARAMETERS file uses it to select the beams of the whole
+    calculation.
+
+.. versionchanged:: 0.15.0
+    Input files in the root of a domain directory take precedence over
+    their copies in the most recent Tensors of that directory. Earlier,
+    the input files in the Tensors were used. The Deltas file of the
+    Tensors used is taken as well, and the Tensors used are copied to
+    the Tensors folder of ``Domain_<name>``, with the next free number,
+    when the results of the domain are stored there.
+
+.. versionchanged:: 0.15.0
+    All domains take :ref:`THEO_ENERGIES`, :ref:`BEAMINCIDENCE` and
+    :ref:`IVBEAMS` from the main directory. Earlier, domains with
+    compatible Tensor files kept their own values unless a reference
+    calculation was requested, which gave wrong R factors when their
+    energy range was wider than the main one.

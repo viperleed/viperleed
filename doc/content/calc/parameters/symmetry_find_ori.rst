@@ -39,3 +39,9 @@ setting ``SYMMETRY_FIND_ORI = False`` is recommended.
 For POSCAR files optimized by ViPErLEED, the origin has been moved to a point
 of highest symmetry. These files can be recognized by the POSCAR header, which
 includes the symmetry group.
+
+.. versionchanged:: 0.15.0
+    SYMMETRY_FIND_ORI has no effect in the main PARAMETERS file of a domain
+    calculation (with :ref:`DOMAIN<domain>`): each domain uses the value
+    in its own PARAMETERS file. Giving it there is an error. Earlier,
+    it was silently ignored.
