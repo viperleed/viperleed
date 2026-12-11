@@ -9,15 +9,18 @@ __license__ = 'GPLv3+'
 
 from collections import defaultdict
 
+import numpy as np
 import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
 
+from viperleed.calc.classes.atom import Atom
 from viperleed.calc.classes.rparams.domain_params import DomainParameters
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.classes.rparams.special.max_tl_displacement import (
     MaxTLAction,
     )
+from viperleed.calc.classes.sitetype import Sitetype
 from viperleed.calc.sections.run_sections import run_section
 from viperleed.calc.sections.run_sections import section_loop
 
@@ -430,3 +433,94 @@ class TestDomainRefcalcFlags:
         assert exit_code == 0
         assert rpars.runHistory == [0, 2, 3, 31, 12, 1, 11, 2, 3, 31, 12]
         assert refcalcs == [['A']]
+
+
+@pytest.mark.usefixtures('patch_common')
+class TestDomainMaxTLDisplacement:
+    """Tests for MAX_TL_DISPLACEMENT checks on the slabs of all domains."""
+
+    @staticmethod
+    def _make_slab(mocker, shift):
+        """Return a slab with an atom `shift` Angstrom from its oriState."""
+        slab = mocker.MagicMock(preprocessed=True)
+        slab.ucell = 5 * np.identity(3)
+        site = Sitetype('Ni', 'top')
+        site.vibamp = {'Ni': 0.1}
+        site.oriState = Sitetype('Ni', 'top')
+        site.oriState.vibamp = {'Ni': 0.1}
+        atom = Atom('Ni', (0.2, 0.2, 0.2), 1, slab)
+        atom.site = site
+        atom.cartpos = np.array([1., 1., 1.]) + (shift, 0, 0)
+        atom.oriState = Atom('Ni', (0.2, 0.2, 0.2), 1, slab)
+        atom.oriState.cartpos = np.array([1., 1., 1.])
+        slab.__iter__.return_value = [atom]
+        return slab
+
+    @fixture(name='make_rpars')
+    def fixture_make_rpars(self, mocker):
+        """Return a factory of Rparams with domains A and B."""
+        def _make(action, shift_a, shift_b):
+            rpars = Rparams()
+            rpars.HALTING = 3
+            rpars.fileLoaded['EXPBEAMS'] = True
+            rpars.MAX_TL_DISPLACEMENT.action = action
+            rpars.disp_blocks = [('lines', 'block 1'), ('lines', 'block 2')]
+            rpars.RUN = [0, 2, 3]
+            rpars.domainParams = []
+            for name, shift in (('A', shift_a), ('B', shift_b)):
+                domain = DomainParameters('.', name)
+                domain.rpars = Rparams()
+                domain.rpars.HALTING = 3
+                domain.slab = self._make_slab(mocker, shift)
+                rpars.domainParams.append(domain)
+            return rpars
+        return _make
+
+    _over = 10 * Rparams().MAX_TL_DISPLACEMENT.geo
+    _cases = {  # name: (action, shifts, history)
+        'refcalc': (MaxTLAction.REFCALC, (0, _over),
+                    [0, 2, 3, 31, 12, 1, 11, 2, 3, 31, 12]),
+        'stop': (MaxTLAction.STOP, (0, _over), [0, 2, 3, 31, 12]),
+        'ignore': (MaxTLAction.IGNORE, (0, _over),
+                   [0, 2, 3, 31, 12, 2, 3, 31, 12]),
+        'refcalc, first over': (MaxTLAction.REFCALC, (_over, 0),
+                                [0, 2, 3, 31, 12, 1, 11, 2, 3, 31, 12]),
+        'refcalc, both under': (MaxTLAction.REFCALC, (0, 0),
+                                [0, 2, 3, 31, 12, 2, 3, 31, 12]),
+        'stop, both under': (MaxTLAction.STOP, (0, 0),
+                             [0, 2, 3, 31, 12, 2, 3, 31, 12]),
+        }
+
+    @parametrize('action,shifts,history', _cases.values(), ids=_cases)
+    def test_any_domain_over_limit(self, action, shifts, history,
+                                   make_rpars, mocker):
+        """Check the action taken if any domain exceeds the limit."""
+        rpars = make_rpars(action, *shifts)
+        mocker.patch(f'{_MODULE}.run_section', make_fake_run_section())
+        exit_code, _ = section_loop(rpars, mocker.MagicMock())
+        assert exit_code == 0
+        assert rpars.runHistory == history
+
+    _logged = {
+        'second': ((0, _over), 'domains B.'),
+        'first': ((_over, 0), 'domains A.'),
+        'both': ((_over, _over), 'domains A, B.'),
+        }
+
+    @parametrize('shifts,message', _logged.values(), ids=_logged)
+    def test_log_names_domains(self, shifts, message, make_rpars,
+                               caplog, mocker):
+        """Check that the domains over the limit are logged."""
+        rpars = make_rpars(MaxTLAction.IGNORE, *shifts)
+        mocker.patch(f'{_MODULE}.run_section', make_fake_run_section())
+        caplog.set_level('INFO')
+        section_loop(rpars, mocker.MagicMock())
+        assert f'exceed MAX_TL_DISPLACEMENT in {message}' in caplog.text
+
+    def test_no_log_both_under(self, make_rpars, caplog, mocker):
+        """Check that nothing is logged if no domain exceeds the limit."""
+        rpars = make_rpars(MaxTLAction.IGNORE, 0, 0)
+        mocker.patch(f'{_MODULE}.run_section', make_fake_run_section())
+        caplog.set_level('INFO')
+        section_loop(rpars, mocker.MagicMock())
+        assert 'MAX_TL_DISPLACEMENT' not in caplog.text
