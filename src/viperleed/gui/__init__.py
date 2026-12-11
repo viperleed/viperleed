@@ -43,6 +43,8 @@ Packages
 classes
     Qt-independent objects used in multiple places in the GUI
     as well as in calc.
+dialogs
+    Dialogs common to several windows (e.g., 'About'). Require PyQt5.
 leedsim
     The LEED Pattern Simulator plugin.
 measure

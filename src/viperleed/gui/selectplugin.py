@@ -27,7 +27,7 @@ from PyQt5 import QtWidgets as qtw
 from viperleed import __version__
 from viperleed.gui.helpers import resources_path
 from viperleed.gui.pluginsbase import ViPErLEEDPluginBase
-from viperleed.gui.pluginsbase import logo_one_line
+from viperleed.gui.widgets.lib import logo_one_line
 from viperleed.gui.widgets.lib import move_to_front
 from viperleed.plugins import api as plugins_api
 
