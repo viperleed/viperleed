@@ -1071,3 +1071,9 @@ class TestDomainParametersFile:
         with caplog.at_level('WARNING'), pytest.raises(_StopReadingError):
             read_domain('MAX_TL_DISPLACEMENT = 0.3\n', 'N_BULK_LAYERS = 2\n')
         assert 'MAX_TL_DISPLACEMENT' not in caplog.text
+
+    def test_run_4_without_domain_names_domain(self, read_domain):
+        """Check that the error for RUN 4 in a domain file names it."""
+        with pytest.raises(ParameterConflictError, match='domain A') as exc:
+            read_domain('', 'RUN = 1 2 3 4\n')
+        assert 'domain search (4)' in str(exc.value)

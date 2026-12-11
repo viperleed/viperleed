@@ -1173,7 +1173,13 @@ def _read_inputs_for_domain(domain, main_rpars):
     warn_if_slab_has_atoms_in_multiple_c_cells(slab, rpars, domain)
 
     silent = rpars.LOG_LEVEL > logging.DEBUG
-    parameters.interpret(rpars, slab=slab, silent=silent)
+    try:
+        parameters.interpret(rpars, slab=slab, silent=silent)
+    except parameters.errors.ParameterConflictError as exc:
+        raise parameters.errors.ParameterConflictError(
+            exc.parameter,
+            message=f'In the PARAMETERS of {domain}: {exc.message}',
+            ) from exc
     if 'MAX_TL_DISPLACEMENT' in rpars.readParams:
         logger.warning(
             f'MAX_TL_DISPLACEMENT is given in the PARAMETERS of {domain}. '
