@@ -34,6 +34,7 @@ _MODULE = 'viperleed.calc.files.parameters.write'
 _AUTO_COMMENT = '! line commented out automatically'
 _AUTO_DUPE = '! Duplicate values given. This was ignored.'
 _AUTO_EDIT = '! line automatically changed to:'
+_AUTO_HEADER = '! #  THE FOLLOWING LINES WERE GENERATED AUTOMATICALLY  #'
 
 
 class TestModifiedParameterValue:
@@ -368,6 +369,19 @@ class TestCommentOutAndModifyFunctions:
             rpars_again = parameters.read()
         check_file_modified(fpath, 'N_BULK_LAYERS = 1')
         check_marked_as_edited(rpars)
+        assert rpars.readParams == rpars_again.readParams
+
+    def test_add_new_param_no_final_newline(self, tmp_path):
+        """Check a new line after a header and no final newline."""
+        fpath = tmp_path/'PARAMETERS'
+        fpath.write_text(f'{_AUTO_HEADER}\nLMAX = 8', encoding='utf-8')
+        with execute_in_dir(tmp_path):
+            rpars = parameters.read()
+            modify(rpars, 'BULK_LIKE_BELOW', 0.3)
+            rpars_again = parameters.read()
+        read_again = rpars_again.readParams
+        assert read_again['LMAX'][-1].values_str == '8'
+        assert float(read_again['BULK_LIKE_BELOW'][-1].values_str) == 0.3
         assert rpars.readParams == rpars_again.readParams
 
     def test_comment_out_param(self, read_one_param_file):
