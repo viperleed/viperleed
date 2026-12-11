@@ -131,12 +131,14 @@ class TestDomainCalcMainParameters:
         'BULK_LIKE_BELOW',
         )
 
-    # Ignored in the main PARAMETERS, with a warning since 0.15.0
-    run_wide = (
-        'BULKDOUBLING_EPS', 'BULKDOUBLING_MAX', 'FILAMENT_WF',
-        'LAYER_STACK_VERTICAL', 'PHASESHIFT_EPS', 'PHASESHIFTS_CALC_OLD',
-        'PHASESHIFTS_OUT_OLD', 'V0_REAL', 'V0_Z_ONSET',
+    # Inherited by the domains from the main PARAMETERS. A different
+    # value in a domain is an error for experiment-wide ones only
+    experiment_wide = ('FILAMENT_WF', 'V0_REAL', 'V0_Z_ONSET')
+    per_domain = (
+        'BULKDOUBLING_EPS', 'BULKDOUBLING_MAX', 'LAYER_STACK_VERTICAL',
+        'PHASESHIFT_EPS', 'PHASESHIFTS_CALC_OLD', 'PHASESHIFTS_OUT_OLD',
         )
+    run_wide = experiment_wide + per_domain
 
     def test_domain_only_params(self):
         """Check which parameters are rejected in the main file."""
@@ -144,9 +146,16 @@ class TestDomainCalcMainParameters:
         assert interpreter.domains_ignore_params == set(self.domain_only)
 
     def test_run_wide_params(self):
-        """Check which parameters are ignored in the main file."""
+        """Check which parameters are inherited from the main file."""
         interpreter = parameters.ParameterInterpreter
         assert interpreter.domains_run_wide_params == set(self.run_wide)
+
+    def test_run_wide_param_groups(self):
+        """Check the experiment-wide and per-domain groups."""
+        interpreter = parameters.ParameterInterpreter
+        assert (interpreter.domains_experiment_wide_params
+                == set(self.experiment_wide))
+        assert interpreter.domains_per_domain_params == set(self.per_domain)
 
     @staticmethod
     def _add_param(rpars, param, value_str='1'):
@@ -173,14 +182,13 @@ class TestDomainCalcMainParameters:
             interpreter.interpret(slab=None)
 
     @parametrize(param=run_wide)
-    def test_run_wide_param_warns(self, param, interpreter, caplog):
-        """Check a warning for an ignored run-wide parameter."""
+    def test_run_wide_param_no_warning(self, param, interpreter, caplog):
+        """Check no warning for a run-wide parameter given in main."""
         caplog.set_level(logging.WARNING)
         self._add_param(interpreter.rpars, 'DOMAIN', '.')
         # pylint: disable-next=protected-access
         interpreter._complain_if_invalid_param_in_domain_calc(param)
-        assert f'Parameter {param} in the main PARAMETERS' in caplog.text
-        assert 'or their defaults' in caplog.text
+        assert not caplog.text
 
     @parametrize(param=run_wide)
     def test_run_wide_param_no_domains(self, param, interpreter, caplog):

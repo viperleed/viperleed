@@ -880,14 +880,15 @@ def _read_parameters_checked_for_domain(params_file, domain_rpars):
 def _check_run_wide_params_consistent(domain, main_rpars):
     """Complain if domain and main PARAMETERS differ in run-wide ones.
 
-    Parameters that affect the whole calculation (those in
-    ParameterInterpreter.domains_run_wide_params) are taken from
-    the PARAMETERS of each domain. They are ignored in the main
-    PARAMETERS. ATTENUATION_EPS is used in both: the main value
-    sets the energy cutoff of the BEAMLIST, the domain value that
-    of its reference calculation. Should a user give one of these
-    in both files, the values must agree, otherwise it is unclear
-    which one is meant.
+    Experiment-wide parameters (those in ParameterInterpreter.
+    domains_experiment_wide_params) are inherited by the domains
+    from the main PARAMETERS: a domain may give the same value,
+    but not a different one. ATTENUATION_EPS is used in both: the
+    main value sets the energy cutoff of the BEAMLIST, the domain
+    value that of its reference calculation. Should a user give one
+    of these in both files, the values must agree, otherwise it is
+    unclear which one is meant. Per-domain parameters are not
+    checked: the value of the domain wins.
 
     Parameters
     ----------
@@ -903,8 +904,10 @@ def _check_run_wide_params_consistent(domain, main_rpars):
         If any of these parameters is given in both the main and
         the domain PARAMETERS with different values.
     """
-    must_agree = (parameters.ParameterInterpreter.domains_run_wide_params
-                  | {'ATTENUATION_EPS'})
+    must_agree = (
+        parameters.ParameterInterpreter.domains_experiment_wide_params
+        | {'ATTENUATION_EPS'}
+        )
     for param in sorted(must_agree):
         if (param not in main_rpars.readParams
                 or param not in domain.rpars.readParams):

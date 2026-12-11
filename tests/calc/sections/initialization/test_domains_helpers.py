@@ -821,15 +821,20 @@ class TestInitDomainsBeamOrder:
 # a domain PARAMETERS file (#145), each with two values that differ
 _MUST_AGREE = {
     'ATTENUATION_EPS': ('0.001', '0.01'),
-    'BULKDOUBLING_EPS': ('0.001', '0.01'),
-    'BULKDOUBLING_MAX': ('10', '20'),
     'FILAMENT_WF': ('W', 'LaB6'),
-    'LAYER_STACK_VERTICAL': ('True', 'False'),
-    'PHASESHIFT_EPS': ('0.01', '0.05'),
-    'PHASESHIFTS_CALC_OLD': ('True', 'False'),
-    'PHASESHIFTS_OUT_OLD': ('True', 'False'),
     'V0_REAL': ('-10 - 76/sqrt(EEV+10)', 'rundgren 1 2 3 4'),
     'V0_Z_ONSET': ('1.5', '2.0'),
+    }
+
+# Parameters for which the domain value wins over the main one: main
+# value, domain value, and the interpreted value that a domain keeps
+_DOMAIN_WINS = {
+    'BULKDOUBLING_EPS': ('0.002', '0.01', 0.01),
+    'BULKDOUBLING_MAX': ('10', '20', 20),
+    'LAYER_STACK_VERTICAL': ('True', 'False', False),
+    'PHASESHIFT_EPS': ('0.01', '0.05', 0.05),
+    'PHASESHIFTS_CALC_OLD': ('True', 'False', False),
+    'PHASESHIFTS_OUT_OLD': ('True', 'False', False),
     }
 
 # Different spellings of the same value
@@ -955,6 +960,16 @@ class TestCheckRunWideParamsConsistent:
         with pytest.raises(ParameterConflictError, match=param):
             read_domain(f'{param} = {main_value}\n',
                         f'{param} = {domain_value}\n')
+
+    @parametrize('param,values', _DOMAIN_WINS.items(), idgen='{param}')
+    def test_per_domain_values_differ(self, param, values, domain,
+                                      read_domain):
+        """Check no complaints, and domain value, when values differ."""
+        main_value, domain_value, expect = values
+        with pytest.raises(_StopReadingError):
+            read_domain(f'{param} = {main_value}\n',
+                        f'{param} = {domain_value}\n')
+        assert getattr(domain.rpars, param) == expect
 
     @parametrize('param,values', _MUST_AGREE.items(), idgen='{param}')
     def test_same_values(self, param, values, read_domain):
