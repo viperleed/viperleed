@@ -80,20 +80,17 @@ def modify(rpars, modpar, new=None, comment='', original=None):
     return new_param
 
 
-# This is almost a dataclass (but not quite), all the
-# information is static and generated only once via
-# private methods. We don't really need public ones.
-# pylint: disable-next=too-few-public-methods
-def add_inherited_comments(rpars, main_rpars, params, origin):
+def note_inherited(rpars, main_rpars, params):
     """Note in the PARAMETERS file that `params` were inherited.
 
-    One comment line per parameter is added below the header of
-    automatically generated lines (which is written if missing),
-    e.g., `! V0_Z_ONSET = 1.5    ! [inherited] from the main PARAMETERS`.
+    One comment line per parameter is written below the header of
+    automatically generated lines (which is added if missing), e.g.,
+    `! V0_Z_ONSET = 1.5    ! [inherited] from the main PARAMETERS`.
     The lines are comments, so reading the file again does not give
-    a value for the parameter. Comment lines written by an earlier
-    call for the same parameters are replaced. Neither the parameters
-    in `rpars` nor any other line of the file change.
+    a value for the parameter. Notes written earlier for the same
+    parameters are replaced. Other lines of the file are not changed.
+    If the file is written, 'PARAMETERS' is added to
+    `rpars.files_to_out`.
 
     Parameters
     ----------
@@ -105,8 +102,6 @@ def add_inherited_comments(rpars, main_rpars, params, origin):
         the last assignment of each parameter in `readParams` is used.
     params : Sequence of str
         Names of the inherited parameters. Nothing is done if empty.
-    origin : str
-        Where the values come from, e.g., 'the main PARAMETERS'.
 
     Returns
     -------
@@ -115,9 +110,13 @@ def add_inherited_comments(rpars, main_rpars, params, origin):
     if not params:
         return
     with ParametersFileEditor(rpars) as editor:
-        editor.write_inherited_comments(main_rpars, params, origin)
+        editor.note_inherited(main_rpars, params)
 
 
+# This is almost a dataclass (but not quite), all the
+# information is static and generated only once via
+# private methods. We don't really need public ones.
+# pylint: disable-next=too-few-public-methods
 class ModifiedParameterValue:
     """A container for a single modified PARAMETER.
 
@@ -320,6 +319,8 @@ class ParametersFileEditor(AbstractContextManager):
         self._rpars = rpars
 
         self._to_modify = {}  # Parameters to modify/comment out
+        self._inherited_notes = None  # Lines noting inherited parameters
+        self._note_prefixes = ()  # Start of the old notes to replace
         self._has_header = False
         self._write_param_file = None  # The file object to write to
 
@@ -361,9 +362,24 @@ class ParametersFileEditor(AbstractContextManager):
         self._to_modify[(param, to_edit)] = modified
         return modified
 
+    def note_inherited(self, main_rpars, params):
+        """Mark `params` as to be noted as inherited from `main_rpars`.
+
+        Earlier notes for the same parameters are removed when
+        the file is written.
+        """
+        notes = []
+        for param in params:
+            assignment = main_rpars.readParams[param][-1]
+            lhs = ' '.join(s for s in (param, assignment.flags_str) if s)
+            notes.append(f'! {lhs} = {assignment.values_str}    '
+                         f'! {_INHERITED_MARK} from the main PARAMETERS\n')
+        self._inherited_notes = notes
+        self._note_prefixes = tuple(f'! {param} ' for param in params)
+
     def write_modified_parameters(self):
         """Write a new PARAMETERS, modifying all the requested lines."""
-        if not self._to_modify:
+        if not self._to_modify and not self._inherited_notes:
             return
 
         # Collect the contents of the PARAMETERS
@@ -374,34 +390,15 @@ class ParametersFileEditor(AbstractContextManager):
             for param, assignment, raw_line in lines:
                 if self._head_mark in raw_line:
                     self._has_header = True
+                if self._is_stale_note(param, raw_line):
+                    continue
                 self._write_one_line(param, assignment, raw_line)
-            self._write_missing_parameters()
+            needs_newline = bool(lines) and not lines[-1][2].endswith('\n')
+            self._write_missing_parameters(needs_newline=needs_newline)
         self._to_modify.clear()
+        self._inherited_notes = None
 
         # Finally, mark the file as being modified
-        self._rpars.files_to_out.add(self._filename)
-
-    def write_inherited_comments(self, main_rpars, params, origin):
-        """Write comment lines noting that `params` were inherited."""
-        lines = self._collect_lines()
-        prefixes = tuple(f'! {param} ' for param in params)
-        kept = [raw for *_, raw in lines
-                if not (_INHERITED_MARK in raw
-                        and raw.lstrip().startswith(prefixes))]
-        has_header = any(self._head_mark in raw for raw in kept)
-        new_lines = []
-        for param in params:
-            assignment = main_rpars.readParams[param][-1]
-            lhs = ' '.join(s for s in (param, assignment.flags_str) if s)
-            new_lines.append(f'! {lhs} = {assignment.values_str}    '
-                             f'! {_INHERITED_MARK} from {origin}\n')
-        with self._file.open('w', encoding='utf-8') as file:
-            file.writelines(kept)
-            if kept and not kept[-1].endswith('\n'):
-                file.write('\n')
-            if not has_header:
-                file.write(self._header)
-            file.writelines(new_lines)
         self._rpars.files_to_out.add(self._filename)
 
     def _collect_lines(self):
@@ -511,14 +508,32 @@ class ParametersFileEditor(AbstractContextManager):
         self._write_param_file.write(modified.line)
         modified.already_written = True
 
-    def _write_missing_parameters(self):
-        """Write all the parameters that were not found."""
+    def _is_stale_note(self, param, raw_line):
+        """Return whether `raw_line` is a note to be replaced."""
+        return (not param
+                and _INHERITED_MARK in raw_line
+                and raw_line.lstrip().startswith(self._note_prefixes))
+
+    def _write_missing_parameters(self, *, needs_newline=False):
+        """Write all the parameters that were not found, and the notes.
+
+        Parameters
+        ----------
+        needs_newline : bool, optional
+            Whether the last line written does not end with a newline
+            character. If so, one is written before any new line.
+            Default is False.
+        """
         to_be_written = [p for p in self._to_modify.values()
                          if not p.already_written]
-        if not to_be_written:
+        notes = self._inherited_notes or ()
+        if not to_be_written and not notes:
             return
+        if needs_newline:
+            self._write_param_file.write('\n')
         if not self._has_header:
             self._write_param_file.write(self._header)
         for modified in to_be_written:
             self._update_read_params(modified)
         self._write_param_file.writelines(p.line for p in to_be_written)
+        self._write_param_file.writelines(notes)

@@ -24,9 +24,9 @@ from viperleed.calc.files import parameters
 from viperleed.calc.files.parameters.utils import Assignment
 from viperleed.calc.files.parameters.write import ModifiedParameterValue
 from viperleed.calc.files.parameters.write import ParametersFileEditor
-from viperleed.calc.files.parameters.write import add_inherited_comments
 from viperleed.calc.files.parameters.write import comment_out
 from viperleed.calc.files.parameters.write import modify
+from viperleed.calc.files.parameters.write import note_inherited
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.string_utils import strip_comments
 
@@ -516,11 +516,10 @@ class TestCommentOutAndModifyFunctions:
         assert rpars.readParams == rpars_again.readParams
 
 
-class TestAddInheritedComments:
-    """Tests for the add_inherited_comments function."""
+class TestNoteInherited:
+    """Tests for the note_inherited function."""
 
     _main = 'V0_Z_ONSET = 1.5  ! main\nBULKDOUBLING_EPS = 0.002\n'
-    _origin = 'the main PARAMETERS'
 
     @staticmethod
     def _read(directory, contents):
@@ -539,7 +538,7 @@ class TestAddInheritedComments:
         """Write notes to a domain PARAMETERS. Return rpars, text."""
         rpars = self._read(tmp_path/'domain', contents)
         with execute_in_dir(tmp_path/'domain'):
-            add_inherited_comments(rpars, main, params, self._origin)
+            note_inherited(rpars, main, params)
         return rpars, (tmp_path/'domain'/'PARAMETERS').read_text('utf-8')
 
     def test_comment_written(self, tmp_path, main):
@@ -577,8 +576,7 @@ class TestAddInheritedComments:
                            'V0_Z_ONSET = 3.0\nBULKDOUBLING_EPS = 0.5\n')
         rpars = self._read(tmp_path/'copy', text)
         with execute_in_dir(tmp_path/'copy'):
-            add_inherited_comments(rpars, newer, ('V0_Z_ONSET',),
-                                   self._origin)
+            note_inherited(rpars, newer, ('V0_Z_ONSET',))
         text = (tmp_path/'copy'/'PARAMETERS').read_text('utf-8')
         assert text.count('! V0_Z_ONSET') == 1
         assert '! V0_Z_ONSET = 3.0' in text
