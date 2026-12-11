@@ -37,9 +37,9 @@ from viperleed.gui.leedsim.widgets.hoverannot import HoverAnnot
 from viperleed.gui.leedsim.widgets.leedcanvas import LEEDCanvas
 from viperleed.gui.leedsim.widgets.realcanvas import RealCanvas
 from viperleed.gui.leedsim.widgets.rotationblock import RotationBlock
-from viperleed.gui.pluginsbase import ViPErLEEDPluginBase
 from viperleed.gui.widgets.decorators import broadcast_mouse
 from viperleed.gui.widgets.lib import AllGUIFonts
+from viperleed.gui.window import ViPErLEEDWindow
 
 
 DEFAULT_EXPORT_FILE = (
@@ -171,8 +171,10 @@ def show_use_betatest_version_popup():
 # TODO: remember last directories, also across sessions
 
 @broadcast_mouse
-class LEEDPatternSimulator(ViPErLEEDPluginBase):
+class LEEDPatternSimulator(ViPErLEEDWindow):
     """A class that allows simulating LEED Patterns."""
+
+    selector_icon = 'gui/icons/pattern_simulator.png'
 
     def __init__(self, parent=None):
         """Initialize window."""
@@ -517,7 +519,7 @@ class LEEDPatternSimulator(ViPErLEEDPluginBase):
         """React to a change of screen.
 
         This is the slot connected to the screen_changed
-        signal, inherited from ViPErLEEDPluginBase.
+        signal, inherited from ViPErLEEDWindow.
 
         Parameters
         ----------

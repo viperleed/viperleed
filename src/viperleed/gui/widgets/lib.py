@@ -6,7 +6,7 @@ Library of functions that are common to several Qt objects.
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2020-01-12'
 __license__ = 'GPLv3+'
 
@@ -15,6 +15,8 @@ import re
 import PyQt5.QtCore as qtc
 import PyQt5.QtGui as qtg
 import PyQt5.QtWidgets as qtw
+
+from viperleed.gui.helpers import resources_path
 
 
 ###############################################################################
@@ -187,6 +189,16 @@ def get_all_children_widgets(parent, exclude_parent=False, recursive=True):
         childrenWidgs.discard(parent)
 
     return childrenWidgs
+
+
+def logo_one_line():
+    """Return a QLabel with the one-liner ViPErLEED logo."""
+    logo_pixmap = qtg.QPixmap(resources_path(
+            'gui/icons/viperleed_logo_oneline_200x38.png'
+            ))
+    logo = qtw.QLabel()
+    logo.setPixmap(logo_pixmap)
+    return logo
 
 
 def move_to_front(window):  # TODO: move to a nicer place

@@ -2,17 +2,22 @@
 
 Defines the ViPErLEEDSelectPlugin class, i.e., the primary window of
 the ViPErLEED Graphical User Interface that allows users to pick what
-they wants to do.
+they want to do. The windows that it can open are the extensions with
+key 'gui.window.<name>' (see viperleed.plugins), both built-in and
+from third-party plugins. They are loaded only when the selector is
+created, so that a broken window cannot break the selector.
 """
 
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2021-06-28'
 __license__ = 'GPLv3+'
 
-import os
+from dataclasses import dataclass
+import html
+import logging
 
 from PyQt5 import QtCore as qtc
 from PyQt5 import QtGui as qtg
@@ -20,19 +25,38 @@ from PyQt5 import QtWidgets as qtw
 
 from viperleed import __version__
 from viperleed.gui.helpers import resources_path
-# from viperleed.gui.leedsim.mainwindow import LEEDPatternSimulator
-from viperleed.gui.leedsim.mainwindow_old import LEEDPatternSimulator
-# from viperleed.gui.measure.uimeasurement import Measure                       # TODO: OSError on imagingsource dll inn py37
-from viperleed.gui.pluginsbase import ViPErLEEDPluginBase
-from viperleed.gui.pluginsbase import logo_one_line
+from viperleed.gui.widgets.lib import logo_one_line
 from viperleed.gui.widgets.lib import move_to_front
+from viperleed.gui.window import ViPErLEEDWindow
+from viperleed.plugins import api as plugins_api
 
 from viperleed.gui import decorators as dev_
 
+LOGGER = logging.getLogger(__name__)
 PRE_RELEASE = False
 PRE_RELEASE_MODULES = (
     'measure',
     )
+
+# The order in which built-in windows appear in the selector. Every
+# built-in window must be listed, placeholders included. Windows from
+# third-party plugins follow, sorted by key.
+_BUILTIN_ORDER = (  # Not alphabetical: this is the order of buttons
+    'pattern_simulator',
+    'measure',
+    )
+_ICON_SIZE = qtc.QSize(200, 122)
+
+# Built-in windows that are not available in this version, but will
+# be in the future. They appear as disabled buttons, unless a window
+# with the same name is registered as an extension. Keys are names,
+# values are the path to the icon (relative to the viperleed package)
+# and the tooltip.
+_PLACEHOLDERS = {
+    'measure': ('gui/icons/measure.png',
+                'Measuring LEED I(V) curves will be available in a future '
+                'version of ViPErLEED.'),
+    }
 
 
 def show_pre_release_popup(module_name=''):
@@ -62,17 +86,16 @@ def show_pre_release_popup(module_name=''):
     msg_box.exec()
 
 
-class ViPErLEEDSelectPlugin(ViPErLEEDPluginBase):
-    """Window to pick what to do."""
+class ViPErLEEDSelectPlugin(ViPErLEEDWindow):
+    """Window to pick what to do.
 
-    # modules is a dictionary of the available modules.
-    # Keys are tuples, with key[0] == filename of icon
-    # to use, and key[1] == class that opens the main
-    # window of the module
-    modules = {'pattern_simulator': ('pattern_simulator.png',
-                                     LEEDPatternSimulator),
-               # 'measure': ('measure.png', Measure),}
-               'measure': ('measure.png', None),}
+    The windows that can be opened are the extensions registered with
+    key 'gui.window.<name>' (see viperleed.plugins), both built-in and
+    from third-party plugins. They must be ViPErLEEDWindow
+    subclasses. They are loaded when the selector is created, not
+    when this module is imported. A window that cannot be loaded gets
+    a disabled button, whose tooltip explains why.
+    """
 
     def __init__(self, parent=None):
         """Initialize window."""
@@ -81,8 +104,10 @@ class ViPErLEEDSelectPlugin(ViPErLEEDPluginBase):
 
         super().__init__(parent)
 
-        self._btns = {k: qtw.QPushButton('') for k in self.modules}
-        self._open_modules = dict.fromkeys(self.modules)
+        self._windows = self._collect_windows()
+        self._btns = {name: qtw.QPushButton('') for name in self._windows}
+        self._btn_names = {btn: name for name, btn in self._btns.items()}
+        self._open_modules = dict.fromkeys(self._windows)
         self._compose()
 
     def closeEvent(self, event):
@@ -111,24 +136,58 @@ class ViPErLEEDSelectPlugin(ViPErLEEDPluginBase):
             self.close()
         super().keyPressEvent(event)
 
+    def _collect_windows(self):
+        """Return a dict of the windows that can be opened.
+
+        Returns
+        -------
+        windows : dict
+            Keys are the names of the windows, i.e., the keys of the
+            extensions without the 'gui.window.' prefix. Values are
+            _WindowEntry objects. Items are sorted in the order in
+            which they appear in the selector.
+        """
+        windows = {}
+        prefix_len = len(plugins_api.GUI_WINDOW) + 1
+        for extension in plugins_api.iter_extensions(plugins_api.GUI_WINDOW):
+            name = extension.key[prefix_len:]
+            windows[name] = self._load_window(name, extension)
+        for name, (icon, tooltip) in _PLACEHOLDERS.items():
+            placeholder = _WindowEntry(
+                name,
+                pixmap=qtg.QPixmap(resources_path(icon)),
+                tooltip=tooltip,
+                )
+            windows.setdefault(name, placeholder)
+        return dict(sorted(windows.items(),
+                           key=lambda item: item[1].sort_key))
+
     def _compose(self):
         """Place children widgets."""
         layout = qtw.QVBoxLayout()
 
         layout.addWidget(logo_one_line(), alignment=qtc.Qt.AlignHCenter)
 
-        for module, (icon_fname, cls) in self.modules.items():
-            icon = qtg.QIcon(os.path.join(resources_path('gui/icons'),
-                                          icon_fname))
-            button = self._btns[module]
-            button.setIcon(icon)
-            button.setIconSize(qtc.QSize(200, 122))
+        for name, window in self._windows.items():
+            button = self._btns[name]
+            if window.pixmap is not None:
+                button.setIcon(qtg.QIcon(window.pixmap))
+                button.setIconSize(_ICON_SIZE)
+            else:
+                button.setText(name)
+            button.setToolTip(window.tooltip)
             button.clicked.connect(self._on_module_open_requested)
-            button.setSizePolicy(qtw.QSizePolicy.Fixed, qtw.QSizePolicy.Fixed)
+            button.setEnabled(window.cls is not None)
             layout.addWidget(button)
 
-            if cls is None:
-                button.setEnabled(False)
+        # All buttons as large as the largest one, so that those with
+        # a name rather than an icon look the same as the others
+        hints = [button.sizeHint() for button in self._btns.values()]
+        if hints:
+            size = qtc.QSize(max(hint.width() for hint in hints),
+                             max(hint.height() for hint in hints))
+            for button in self._btns.values():
+                button.setFixedSize(size)
 
         central_widget = qtw.QWidget()
         central_widget.setLayout(layout)
@@ -144,6 +203,41 @@ class ViPErLEEDSelectPlugin(ViPErLEEDPluginBase):
 
         self.move(5, 5)
 
+    @staticmethod
+    def _load_window(name, extension):
+        """Return a _WindowEntry for the window of `extension`."""
+        try:
+            cls = extension.load(base=ViPErLEEDWindow)
+        except plugins_api.PluginLoadError as exc:
+            LOGGER.warning(f'{exc} It cannot be opened from the '
+                           'window selector.')
+            tooltip = ('<p>This window cannot be opened:</p>'
+                       f'<p>{html.escape(str(exc), quote=False)}</p>')
+            return _WindowEntry(name, extension=extension, tooltip=tooltip)
+        window = _WindowEntry(name, cls=cls, extension=extension)
+        if not extension.is_builtin:
+            window.tooltip = (f'Provided by {extension.distribution}. '
+                              'Not part of ViPErLEED core.')
+        try:
+            icon_path = cls.selector_icon_path()
+        # The method may be reimplemented by plugins
+        # pylint: disable-next=broad-exception-caught
+        except Exception as exc:  # noqa: BLE001
+            LOGGER.warning(f'Cannot find the icon of window {name!r} '
+                           f'from {extension.distribution}. {exc}')
+            return window
+        if not icon_path:
+            return window
+        # Load the image now: the file may disappear later
+        pixmap = qtg.QPixmap(icon_path)
+        if pixmap.isNull():
+            LOGGER.warning(f'Icon {icon_path} of window {name!r} from '
+                           f'{extension.distribution} not found, or '
+                           'not an image.')
+        else:
+            window.pixmap = pixmap
+        return window
+
     @dev_.print_call
     def _on_module_closed(self, module):
         """React to a module being closed."""
@@ -156,27 +250,14 @@ class ViPErLEEDSelectPlugin(ViPErLEEDPluginBase):
     def _on_module_open_requested(self, __checked):
         """Open the requested module.
 
-        If the module is already open, bring it to the front.
+        If the module is already open, bring it to the front. If it
+        cannot be created, show an error message.
 
         Returns
         -------
         None.
-
-        Raises
-        ------
-        RuntimeError
-            If the module being opened is not a valid ViPErLEED module
         """
-        # Disable pylint warning, as _on_module_open_requested can
-        # only run if there are buttons, one of which will always be
-        # the sender. Thus name always has a well-defined value.
-
-        # pylint: disable=undefined-loop-variable
-
-        for name, button in self._btns.items():
-            if self.sender() is button:
-                break
-
+        name = self._btn_names[self.sender()]
         module = self._open_modules[name]
 
         # Module is already open
@@ -184,18 +265,58 @@ class ViPErLEEDSelectPlugin(ViPErLEEDPluginBase):
             move_to_front(module)
             return
 
-        _, cls = self.modules[name]
-
-        module = cls()
+        window = self._windows[name]
+        try:
+            module = window.cls()
+        # Windows from plugins may raise anything
+        # pylint: disable-next=broad-exception-caught
+        except Exception as exc:  # noqa: BLE001
+            self._report_open_failure(window, exc)
+            return
+        module.extension = window.extension
         if name in PRE_RELEASE_MODULES:
             show_pre_release_popup(module.name or name)
 
         self._open_modules[name] = module
+        module.module_closed.connect(self._on_module_closed)
         module.show()
+
+    def _report_open_failure(self, window, exc):
+        """Log and show why `window` could not be opened."""
+        provider = window.extension.distribution
+        msg = (f'Cannot open window {window.name!r} from {provider}. '
+               f'{type(exc).__name__}: {exc}')
+        LOGGER.error(msg, exc_info=exc)
+        if not window.extension.is_builtin:
+            msg += ('\n\nThis window is not part of ViPErLEED core. '
+                    'Please report the problem to the authors of '
+                    f'{provider.name}.')
+        qtw.QMessageBox.critical(self, 'Cannot open window', msg)
+
+
+@dataclass
+class _WindowEntry:
+    """A window that the selector shows a button for."""
+
+    name: str
+    cls: type = None            # None if it cannot be opened
+    extension: plugins_api.Extension = None  # None for placeholders
+    pixmap: qtg.QPixmap = None  # The icon, if any
+    tooltip: str = ''
+
+    @property
+    def sort_key(self):
+        """Return a key for sorting windows in the selector.
+
+        Raises
+        ------
+        RuntimeError
+            If this is a built-in window that is not in _BUILTIN_ORDER.
+        """
+        if self.extension is not None and not self.extension.is_builtin:
+            return (1, self.extension.key)
         try:
-            module.module_closed.connect(self._on_module_closed)
-        except AttributeError as err:
-            raise RuntimeError(f"Module {module.__class__.__name__} is "
-                               "not a valid ViPErLEED module. All modules "
-                               "should be a concrete implementation of the "
-                               "ViPErLEEDPluginBase class") from err
+            return (0, _BUILTIN_ORDER.index(self.name))
+        except ValueError:
+            raise RuntimeError(f'Built-in window {self.name!r} is missing '
+                               f'in {__name__}._BUILTIN_ORDER.') from None

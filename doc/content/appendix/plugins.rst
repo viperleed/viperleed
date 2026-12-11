@@ -145,10 +145,54 @@ Information about your plugin
 
 ViPErLEED reads information about a plugin (e.g., its name, version,
 summary, authors, and URLs) from the standard metadata of the package that
-provides it. It uses them, for example, in log messages. Fill in the
+provides it. It uses them, for example, in log messages, and in the
+:guilabel:`About` dialog of :ref:`windows<plugin_gui_windows>`. Fill in the
 ``name``, ``version``, ``description``, ``authors``, and ``urls`` fields of
 the ``[project]`` table of your :file:`pyproject.toml`. Provide a URL for
 reporting problems (e.g., ``Issues``).
+
+
+.. _plugin_gui_windows:
+
+Windows of the graphical user interface
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Extensions with key ``gui.window.<name>`` appear as buttons in the window
+that opens when starting the ViPErLEED graphical user interface. Windows
+that come with ViPErLEED come first, then those of plugins, sorted by key.
+The target of the entry point must be a subclass of
+``viperleed.gui.window.ViPErLEEDWindow`` (a ``QMainWindow``) that
+can be created without arguments. For example:
+
+.. code-block:: toml
+
+    [project.entry-points.'viperleed.plugins']
+    'gui.window.my_tool' = 'my_plugin.window:MyToolWindow'
+
+Your class may define the following class attributes:
+
+- ``selector_icon``: the path to the image shown on the button, relative to
+  the top-level package of the module that defines the class. For example,
+  ``selector_icon = 'icons/my_tool.png'`` for :file:`my_plugin/icons/my_tool.png`.
+  Include the image in the package data of your plugin. Buttons have no text
+  labels: make the image (about 200×122 pixels) self-explanatory. Without an
+  image, the button shows the name of the extension. The image is loaded from
+  a file on disk: it is not found if your plugin is imported directly from a
+  zip file (a normal installation, e.g., with ``pip``, is never zipped).
+- ``about_text``: optional rich text (a subset of HTML) about your window.
+
+Every window has an :guilabel:`About` menu. For windows of plugins, it shows,
+separately from the information about ViPErLEED itself, which plugin provides
+the window (name, version, and authors, from the metadata of your package),
+that it is not part of ViPErLEED, and where to report problems: the URL
+labelled ``Issues`` (or ``Bug Tracker``, ...), or ``Homepage``. Your
+``about_text`` goes there too. The text of the dialog scrolls if it does not
+fit into the screen. After creating your window, the selector sets
+its ``extension`` attribute to the ``Extension`` it was loaded from.
+
+A window that cannot be loaded (e.g., because of a missing dependency) gets
+a disabled button, with the reason in its tooltip. Errors raised while
+creating the window are shown in a message box.
 
 
 .. _plugin_clashes:
