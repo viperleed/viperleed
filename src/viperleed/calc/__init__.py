@@ -43,10 +43,30 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2020-08-03'
 __license__ = 'GPLv3+'
 
 import logging
+import multiprocessing as mp
+
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _in_main_process():
+    """Return whether this is the main (i.e., not a child) process."""
+    # multiprocessing.parent_process() needs Python >= 3.8. Besides,
+    # in a spawned child it is still None while the child unpickles
+    # its target (i.e., while this module is imported), since it is
+    # set only when the child starts running. The name is instead
+    # set to the child's one (e.g., 'Process-1') before that.
+    return mp.current_process().name == 'MainProcess'
+
+
+if _in_main_process():
+    try:
+        mp.set_start_method("spawn", force=False)                               # TODO: we could add a command-line option that allows the use of force=True
+    except RuntimeError:
+        # don't do anything for now, will be checked later
+        pass

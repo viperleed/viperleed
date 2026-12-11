@@ -110,6 +110,7 @@ class Rparams:
         # FROM PARAMETERS FILE
         self.ATTENUATION_EPS = 0.001
         self.AVERAGE_BEAMS = None
+        self.BACKEND = self.get_default("BACKEND")
         self.BEAM_INCIDENCE = self.get_default('BEAM_INCIDENCE')
         self.BULKDOUBLING_EPS = 0.001
         self.BULKDOUBLING_MAX = 10
@@ -145,8 +146,8 @@ class Rparams:
                         'overbar': False, 'perpage': 2,
                         }
         self.RUN = self.get_default('RUN')        # what segments should be run
-        self.R_FACTOR_LEGACY = True # use old runtime-compiled R-factor calculation
-        self.R_FACTOR_TYPE = 1  # 1: Pendry, 2: R2, 3: Zanazzi-Jona
+        self.R_FACTOR_LEGACY = True  # TensErLEED (Fortran) R factor
+        self.R_FACTOR_TYPE = self.get_default('R_FACTOR_TYPE')
         self.R_FACTOR_SMOOTHING = 0
         self.S_OVL = 0.3 # Muffin tin overlap parameter after Rundgren 2021, default is 0.3 - set or optimize in FD
         self.SCREEN_APERTURE = 110.
@@ -188,6 +189,15 @@ class Rparams:
         self.V0_Z_ONSET = 1.0
         self.VIBR_AMP_SCALE = []   # read as list of strings, interpret later
         self.ZIP_COMPRESSION_LEVEL = DEFAULTS['ZIP_COMPRESSION_LEVEL']
+
+        # ViPErLEED JAX plugin parameters
+        # VLJ_ALGO: algorithms to be used; VLJ_BATCH: batch sizes;
+        # VLJ_CONFIG: configuration; vlj_algo_settings: settings of
+        # each algorithm
+        self.VLJ_ALGO = self.get_default('VLJ_ALGO')
+        self.VLJ_BATCH = self.get_default('VLJ_BATCH')
+        self.VLJ_CONFIG = self.get_default('VLJ_CONFIG')
+        self.vlj_algo_settings = self.get_default('vlj_algo_settings')
 
         # RUN VARIABLES
         self.timer = ExecutionTimer()
@@ -312,10 +322,9 @@ class Rparams:
             value = DEFAULTS[param]
         except KeyError as err:
             raise ValueError(f'No default found for parameter {param}') from err
+        value = copy.deepcopy(value)  # Callers may edit it in place
         if isinstance(value, tuple):
             value = list(value)
-        elif isinstance(value, dict):
-            value = copy.deepcopy(value)
 
         # See if param is a special one
         return cls._to_simple_or_special_param(param, value)

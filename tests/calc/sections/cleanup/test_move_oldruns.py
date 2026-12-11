@@ -176,8 +176,13 @@ class TestFindNextWorkistoryContents:
 
     def test_prerun(self, rpars, mocker):
         """Check expected results for a prerun call."""
-        mocker.patch(f'{_MODULE}._OUT_FILES', ('output1.dat',))
-        mocker.patch(f'{_MODULE}._SUPP_FILES', ('supp1.txt',))
+        # Skipped files would be collected as OUT/SUPP if they were
+        # not excluded for another reason
+        mocker.patch(f'{_MODULE}._OUT_FILES', ('output1.dat',
+                                               'io_file.ext',
+                                               'ignore_me.dat'))
+        mocker.patch(f'{_MODULE}._SUPP_FILES', ('supp1.txt',
+                                                'this_file_was_generated'))
         mocker.patch(f'{_MODULE}._IOFILES', ('io_file.ext',))
         rpars.manifest.add('ignore_me.dat')
         rpars.files_to_out.add('this_file_was_generated')
@@ -188,7 +193,7 @@ class TestFindNextWorkistoryContents:
             }
         skipped_files = {
             'another_file.txt',         # Not a known file
-            'io_file.ext'               # IO
+            'io_file.ext',              # IO
             'ignore_me.dat',            # in manifest
             'this_file_was_generated',  # in files_to_out
             }
@@ -211,6 +216,45 @@ class TestFindNextWorkistoryContents:
         files, directories = _find_next_workistory_contents(rpars, prerun=True)
         assert set(files) == collected_files
         assert set(directories) == collected_dirs
+
+    _wildcard_files = {
+        'POSCAR_TLOpt_1_CMAES_intermediate',   # POSCAR_TLOpt_*_intermediate
+        'VIBROCC_TLOpt_1_CMAES_intermediate',  # VIBROCC_TLOpt_*_intermediate
+        'TLOpt_1_CMAES_history.npz',           # TLOpt_*_history.npz
+        }
+
+    def test_prerun_wildcards(self, rpars, tmp_path):
+        """Check that prerun collects files matching wildcard entries."""
+        plain_files = {'POSCAR_bulk', 'THEOBEAMS.csv'}  # SUPP, OUT
+        not_matching = {  # Not written by viperleed
+            'POSCAR_TLOpt_1_CMAES',
+            'POSCAR_user_intermediate',
+            'VIBROCC_user_intermediate',
+            'history.npz',
+            'my_history.npz',
+            }
+        collected = self._wildcard_files | plain_files
+        for name in (*collected, *not_matching):
+            (tmp_path / name).touch()
+        with execute_in_dir(tmp_path):
+            files, _ = _find_next_workistory_contents(rpars, prerun=True)
+        assert set(files) == collected
+
+    def test_prerun_wildcards_other_dir(self, rpars, tmp_path):
+        """Check that prerun collects matching files only from the cwd."""
+        other_dir = tmp_path / 'other'
+        work_dir = tmp_path / 'work'
+        other_dir.mkdir()
+        work_dir.mkdir()
+        in_other = {'POSCAR_TLOpt_2_SLSQP_intermediate',
+                    'TLOpt_2_SLSQP_history.npz'}
+        for name in in_other:
+            (other_dir / name).touch()
+        for name in self._wildcard_files:
+            (work_dir / name).touch()
+        with execute_in_dir(work_dir):
+            files, _ = _find_next_workistory_contents(rpars, prerun=True)
+        assert set(files) == self._wildcard_files
 
 
 class TestFindNextWorkistoryDirName:

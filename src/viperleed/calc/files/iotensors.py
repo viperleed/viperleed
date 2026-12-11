@@ -107,7 +107,12 @@ def getTensorOriStates(sl, path):
         # Parameters removed from ViPErLEED cannot affect the
         # Tensors: ignore them in the inputs stored with old ones
         trp = parameters.read(filename=path/'PARAMETERS', skip_removed=True)
-        parameters.interpret(trp, slab=tsl, silent=True)
+        parameters.interpret(
+            trp,
+            slab=tsl,
+            silent=True,
+            check_rfactor=False,
+            )
         tsl.full_update(trp)
         vibrocc.readVIBROCC(trp, tsl, filename=path/"VIBROCC", silent=True)
         tsl.full_update(trp)
