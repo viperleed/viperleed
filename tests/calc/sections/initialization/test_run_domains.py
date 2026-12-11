@@ -8,6 +8,7 @@ __created__ = '2025-02-07'
 __license__ = 'GPLv3+'
 
 import pytest
+from pytest_cases import fixture
 
 from viperleed.calc.constants import DEFAULT_OUT
 from viperleed.calc.constants import DEFAULT_SUPP
@@ -15,9 +16,12 @@ from viperleed.calc.constants import DEFAULT_TENSORS
 from viperleed.calc.constants import LOG_PREFIX
 from viperleed.calc.constants import ORIGINAL_INPUTS_DIR_NAME
 from viperleed.calc.files import parameters
+from viperleed.calc.files.tenserleed import CURRENT_TL_VERSION
 from viperleed.calc.lib.string_utils import strip_comments
+from viperleed.calc.sections import initialization as _init_module
 
 from ....helpers import filesystem_to_dict
+from ..conftest import DomainsCalcFilesSetup
 from .test_run_one_domain import TestInitialization as _TestBasic
 
 
@@ -150,3 +154,91 @@ class TestInitializationDomains:
     def test_successful_run(self, init_domains):
         """Check that initialization exits without errors."""
         _TestBasic.test_successful_run(self, init_domains)
+
+
+_MAIN_RUN_WIDE = '''
+PHASESHIFT_EPS = 0.05
+BULKDOUBLING_EPS = 0.002
+V0_REAL = {}
+'''
+_OWN_V0_REAL = {  # Resolved from the PHASESHIFTS of each domain
+    'Ag': [-10.85, 0.0, -67.85, 13.74],
+    'Bi': [-13.04, -0.03, -93.59, 18.72],
+    }
+_MAIN_V0_REAL = {
+    'explicit': ('RUNDGREN -9 -60 20 50',
+                 dict.fromkeys(_OWN_V0_REAL, [-9.0, -60.0, 20.0, 50.0])),
+    'default': ('default', _OWN_V0_REAL),
+    }
+_LMAX_MAX = {'Ag': 14, 'Bi': 15}  # With PHASESHIFT_EPS = 0.05
+
+
+@fixture(name='inherited_domains', scope='class',
+                params=_MAIN_V0_REAL.values(), ids=_MAIN_V0_REAL)
+def fixture_inherited_domains(request, tmp_path_factory, tensorleed_path):
+    """Return a setup, and the domains, after initialization.
+
+    The main PARAMETERS gives only run-wide parameters (and no
+    values for the domains) in addition to those of the test data.
+    """
+    main_v0_real, expect_v0_real = request.param
+    setup = DomainsCalcFilesSetup(
+        surface_dir='silver_and_bismuth',
+        tmp_test_path=tmp_path_factory.mktemp('inherit_run_wide'),
+        required_files=['PHASESHIFTS'],
+        copy_dirs=['initialization'],
+        )
+    for path in (setup.test_path, setup.work_path):
+        with (path/'PARAMETERS').open('a', encoding='utf-8') as params:
+            params.write(_MAIN_RUN_WIDE.format(main_v0_real))
+
+    domains = []
+    # pylint: disable-next=protected-access
+    original = _init_module._run_initialization_for_domain
+
+    def _collect_domain(domain, main_rpars):
+        original(domain, main_rpars)
+        domains.append(domain)
+
+    with pytest.MonkeyPatch.context() as patcher:
+        patcher.setattr(_init_module, '_run_initialization_for_domain',
+                        _collect_domain)
+        setup.run_calc_from_setup(
+            source=tensorleed_path,
+            preset_params={'RUN': [0,], 'TL_VERSION': CURRENT_TL_VERSION},
+            )
+    assert not setup.failed
+    return setup, {d.name: d for d in domains}, expect_v0_real
+
+
+class TestDomainsInheritRunWide:
+    """Tests for domains inheriting run-wide parameters from main."""
+
+    def test_values_reach_domains(self, inherited_domains):
+        """Check the values that domain inputs end up with."""
+        _, domains, expect_v0_real = inherited_domains
+        assert set(domains) == set(_LMAX_MAX)
+        for name, domain in domains.items():
+            rpars = domain.rpars
+            assert rpars.V0_REAL == pytest.approx(expect_v0_real[name])
+            assert rpars.PHASESHIFT_EPS == 0.05
+            assert rpars.BULKDOUBLING_EPS == 0.002
+            assert rpars.LMAX.max == _LMAX_MAX[name]
+
+    def test_original_inputs_untouched(self, inherited_domains):
+        """Check that original_inputs holds the user's PARAMETERS."""
+        setup, *_ = inherited_domains
+        source = setup.input_files_paths[0]
+        for src, domain_work in setup.work_domains.items():
+            stored = (domain_work/DEFAULT_SUPP/ORIGINAL_INPUTS_DIR_NAME
+                      /'PARAMETERS').read_text(encoding='utf-8')
+            assert stored == (source/src/'PARAMETERS').read_text('utf-8')
+            assert 'inherited' not in stored
+
+    def test_notes_in_domain_parameters(self, inherited_domains):
+        """Check that PARAMETERS of domains notes inherited values."""
+        setup, *_ = inherited_domains
+        for domain_work in setup.work_domains.values():
+            text = (domain_work/'PARAMETERS').read_text(encoding='utf-8')
+            for param in ('V0_REAL', 'PHASESHIFT_EPS', 'BULKDOUBLING_EPS'):
+                assert f'! {param} = ' in text
