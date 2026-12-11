@@ -67,7 +67,9 @@ the action apply to every domain: after each block in
 :ref:`DISPLACEMENTS`, the atoms of all domains are checked, and one atom
 of any domain displaced by more than the threshold triggers the action.
 The log names the domains over the limit. A new reference calculation
-(``action = refcalc``) is performed for all domains. A
+(``action = refcalc``) is performed for all domains. The time limit of
+``action = refcalc`` is therefore compared with the total time taken by
+the previous reference calculations of all domains. A
 MAX_TL_DISPLACEMENT in the |PARAMETERS| file of a domain is ignored
 with a warning.
 
@@ -78,3 +80,5 @@ with a warning.
 .. versionchanged:: 0.15.0
     MAX_TL_DISPLACEMENT is checked for all domains in a domain
     calculation. Earlier, it never triggered in a domain calculation.
+    A MAX_TL_DISPLACEMENT in the |PARAMETERS| file of a domain now
+    causes a warning.
