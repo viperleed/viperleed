@@ -656,7 +656,7 @@ class TestInitDomainsBeamOrder:
         run_init((0, 1), (0, 1), home=home)
         # pylint: disable-next=no-member  # A mock
         calls = _init_module.DomainParameters.collect_input_files.mock_calls
-        results = [c.args[1] for c in calls]
+        results = [c[1][1] for c in calls]
         assert results == ([home / 'a', home / 'b'] if has_home
                            else [None, None])
 
@@ -668,7 +668,7 @@ class TestInitDomainsBeamOrder:
         assert spy.call_count == len(rpars.domainParams)
         # Domains are sorted with their own slab: only the slab of the
         # domain can be used to find symmetry-equivalent beams
-        sorted_with = [c.args[0] for c in sort_spy.call_args_list]
+        sorted_with = [c[0][0] for c in sort_spy.call_args_list]
         assert sorted_with == [None] + [d.slab for d in rpars.domainParams]
         expect_hk = list(self.beams)
         for domain in rpars.domainParams:
@@ -812,8 +812,8 @@ class TestInitDomainsBeamOrder:
         expect = ['THEO_ENERGIES', 'BEAM_INCIDENCE']
         if tl_version == '1.6.0':  # LMAX is the last one
             expect.append('LMAX')
-        written = [c.args[1] for c in modify_mock.call_args_list
-                   if c.args[1] in {'THEO_ENERGIES', 'BEAM_INCIDENCE', 'LMAX'}]
+        written = [c[0][1] for c in modify_mock.call_args_list
+                   if c[0][1] in {'THEO_ENERGIES', 'BEAM_INCIDENCE', 'LMAX'}]
         assert written == expect * n_domains
 
 

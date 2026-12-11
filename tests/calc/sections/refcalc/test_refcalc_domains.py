@@ -48,7 +48,7 @@ class TestRefcalcDomains:
     def test_flags_reset(self, rpars, mock_run, mock_average):
         """Check that the domains calculated are no longer flagged."""
         refcalc_domains(rpars)
-        assert [d.name for d in (c.args[0] for c in mock_run.call_args_list)
+        assert [d.name for d in (c[0][0] for c in mock_run.call_args_list)
                 ] == ['A', 'C']
         assert not any(d.refcalc_required for d in rpars.domainParams)
         mock_average.assert_not_called()
@@ -77,7 +77,7 @@ class TestRefcalcDomains:
         refcalc_domains(rpars)
         assert mock_run.call_count == 3
         mock_average.assert_called_once()
-        assert mock_average.call_args.kwargs['weights'] is None
+        assert mock_average.call_args[1]['weights'] is None
 
     @pytest.mark.usefixtures('all_flagged', 'mock_run')
     def test_all_domains_weighted(self, rpars, mock_average):
@@ -86,7 +86,7 @@ class TestRefcalcDomains:
         rpars.searchResultConfig = [[(20, 0), (30, 0), (50, 0)]]
         refcalc_domains(rpars)
         mock_average.assert_called_once()
-        assert mock_average.call_args.kwargs['weights'] == [20, 30, 50]
+        assert mock_average.call_args[1]['weights'] == [20, 30, 50]
         assert not any(d.refcalc_required for d in rpars.domainParams)
 
     def test_none_flagged(self, rpars, mock_run, mock_average, caplog):
