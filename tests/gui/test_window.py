@@ -1,4 +1,4 @@
-"""Tests for module pluginsbase of viperleed.gui."""
+"""Tests for module window of viperleed.gui."""
 
 __authors__ = (
     'Michele Riva (@michele-riva)',
@@ -16,16 +16,16 @@ from pytest_cases import parametrize
 
 from viperleed.plugins.api import DistributionInfo
 
-_MODULE = 'viperleed.gui.pluginsbase'
+_MODULE = 'viperleed.gui.window'
 
 
 @fixture(name='module')
 def fixture_module(import_with_qt):
-    """Return the pluginsbase module."""
+    """Return the window module."""
     return import_with_qt(_MODULE)
 
 
-class TestViPErLEEDPluginBase:
+class TestViPErLEEDWindow:
     """Tests for the base class of ViPErLEED windows."""
 
     # Values are: whether the class is not in viperleed, whether the
@@ -41,7 +41,7 @@ class TestViPErLEEDPluginBase:
     @fixture(name='make_window')
     def fixture_make_window(self, module, qtbot):
         """Return a function that makes windows, closed at teardown."""
-        def _make(cls=module.ViPErLEEDPluginBase):
+        def _make(cls=module.ViPErLEEDWindow):
             window = cls()
             qtbot.addWidget(window)
             return window
@@ -51,7 +51,7 @@ class TestViPErLEEDPluginBase:
     def fixture_third_party_cls(self, module):
         """Return a window class that is not part of viperleed."""
         # pylint: disable-next=too-few-public-methods
-        class _ThirdParty(module.ViPErLEEDPluginBase):
+        class _ThirdParty(module.ViPErLEEDWindow):
             about_text = 'Extra text'
         _ThirdParty.__module__ = 'some_plugin.window'
         return _ThirdParty
@@ -125,7 +125,7 @@ class TestViPErLEEDPluginBase:
 
     def test_name(self, module, qtbot):
         """Check that the name of a window is read-only."""
-        window = module.ViPErLEEDPluginBase(name='my window')
+        window = module.ViPErLEEDWindow(name='my window')
         qtbot.addWidget(window)
         assert window.name == 'my window'
         with pytest.raises(AttributeError):
@@ -133,7 +133,7 @@ class TestViPErLEEDPluginBase:
 
     def test_selector_icon_path(self, module, import_with_qt):
         """Check the path to the icon of a built-in window."""
-        cls = module.ViPErLEEDPluginBase
+        cls = module.ViPErLEEDWindow
         assert not cls.selector_icon_path()
         mainwindow = import_with_qt('viperleed.gui.leedsim.mainwindow_old')
         path = Path(mainwindow.LEEDPatternSimulator.selector_icon_path())

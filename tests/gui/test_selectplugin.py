@@ -30,19 +30,19 @@ from viperleed.plugins import api as plugins_api
 from ..plugins.fake_environment import fake_environment
 
 _FAKE_WINDOWS = '''
-from viperleed.gui.pluginsbase import ViPErLEEDPluginBase
+from viperleed.gui.window import ViPErLEEDWindow
 
 
-class BadIconWindow(ViPErLEEDPluginBase):
+class BadIconWindow(ViPErLEEDWindow):
     selector_icon = 'windows.py'
 
 
-class FailingWindow(ViPErLEEDPluginBase):
+class FailingWindow(ViPErLEEDWindow):
     def __init__(self):
         raise RuntimeError('fake failure')
 
 
-class NoIconWindow(ViPErLEEDPluginBase):
+class NoIconWindow(ViPErLEEDWindow):
     selector_icon = 'missing.png'
 
 
@@ -50,7 +50,7 @@ class NotAWindow:
     pass
 
 
-class Window(ViPErLEEDPluginBase):
+class Window(ViPErLEEDWindow):
     about_text = 'Extra <b>information</b>'
     selector_icon = 'icons/window.png'
 '''
@@ -71,7 +71,7 @@ def fixture_install_fake_plugin(tmp_path, monkeypatch):
     The fake plugin is a package, with windows (BadIconWindow, whose
     icon is not an image, FailingWindow, which raises when created,
     NoIconWindow, whose icon does not exist,
-    NotAWindow, which is not a ViPErLEEDPluginBase, and Window) in
+    NotAWindow, which is not a ViPErLEEDWindow, and Window) in
     module 'windows', and an icon. The returned function takes a
     dict of entry points of the viperleed.plugins group (values are
     window names, or 'module:attribute' for other targets), writes

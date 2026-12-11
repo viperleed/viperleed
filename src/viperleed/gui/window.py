@@ -1,9 +1,10 @@
-"""Module pluginsbase of viperleed.gui.
+"""Module window of viperleed.gui.
 
-Defines the ViPErLEEDPluginBase class from which all top-level GUI
-"plugins" of ViPErLEED should inherit. Any concrete implementation
-of a plugin should use super().closeEvent() if it wants to accept a
-closeEvent() rather than just .accept()ing the event.
+Defines the ViPErLEEDWindow class from which all top-level windows
+of the ViPErLEED graphical user interface, also those of plugins,
+should inherit. Any concrete implementation of a window should use
+super().closeEvent() if it wants to accept a closeEvent() rather
+than just .accept()ing the event.
 """
 
 __authors__ = (
@@ -14,7 +15,7 @@ __created__ = '2021-06-29'
 __license__ = 'GPLv3+'
 
 __all__ = (
-    'ViPErLEEDPluginBase',
+    'ViPErLEEDWindow',
     )
 
 import sys
@@ -35,15 +36,15 @@ else:
 
 
 # TODO: find a nice way to set up a default menu with
-# icons that are common to all ViPErLEEDPluginBase windows.
+# icons that are common to all ViPErLEEDWindow windows.
 # The main difficulty is having instance-dependent tool-tips.
 
 # Probably best to rather load settings from a settings.ini
 # file (or similarly named) that must be contained in the
-# __path__ of the __module__ that defines the plug-in class.
+# __path__ of the __module__ that defines the window class.
 
-class ViPErLEEDPluginBase(qtw.QMainWindow):
-    """Base class for the main window of a ViPErLEED plug-in.
+class ViPErLEEDWindow(qtw.QMainWindow):
+    """Base class for the top-level windows of ViPErLEED.
 
     Windows are registered as extensions with key 'gui.window.<name>'
     (see viperleed.plugins), and can then be opened from the window
@@ -91,9 +92,9 @@ class ViPErLEEDPluginBase(qtw.QMainWindow):
         Parameters
         ----------
         parent : QWidget, optional
-            The parent widget of this plug-in window. Typically
-            not given as plug-ins are usually independent, top
-            level windows. Default is None.
+            The parent widget of this window. Typically not given,
+            as windows are usually independent, top-level ones.
+            Default is None.
         name : str. optional
             Name of the window. Default is an empty string.
         """
@@ -112,7 +113,7 @@ class ViPErLEEDPluginBase(qtw.QMainWindow):
         self.setAttribute(qtc.Qt.WA_NativeWindow)
 
         # __screens keeps track of the old
-        # and new screens of the plug-in
+        # and new screens of the window
         self.__screens = {'old': self.screen(),
                           'new': self.screen()}
 
@@ -193,22 +194,22 @@ class ViPErLEEDPluginBase(qtw.QMainWindow):
 
     @property
     def old_screen(self):
-        """Return the last screen of the plug-in."""
+        """Return the last screen of the window."""
         return self.__screens['old']
 
     @old_screen.setter
     def old_screen(self, old_screen):
-        """Set the last screen of the plug-in."""
+        """Set the last screen of the window."""
         self.__screens['old'] = old_screen
 
     @property
     def new_screen(self):
-        """Return the new screen of the plug-in."""
+        """Return the new screen of the window."""
         return self.__screens['new']
 
     @new_screen.setter
     def new_screen(self, new_screen):
-        """Set the new screen of the plug-in.
+        """Set the new screen of the window.
 
         This is also the slot connected to the screenChanged
         signal of the native QWindow holding this QMainWindow

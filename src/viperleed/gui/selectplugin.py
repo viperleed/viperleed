@@ -25,9 +25,9 @@ from PyQt5 import QtWidgets as qtw
 
 from viperleed import __version__
 from viperleed.gui.helpers import resources_path
-from viperleed.gui.pluginsbase import ViPErLEEDPluginBase
 from viperleed.gui.widgets.lib import logo_one_line
 from viperleed.gui.widgets.lib import move_to_front
+from viperleed.gui.window import ViPErLEEDWindow
 from viperleed.plugins import api as plugins_api
 
 from viperleed.gui import decorators as dev_
@@ -86,12 +86,12 @@ def show_pre_release_popup(module_name=''):
     msg_box.exec()
 
 
-class ViPErLEEDSelectPlugin(ViPErLEEDPluginBase):
+class ViPErLEEDSelectPlugin(ViPErLEEDWindow):
     """Window to pick what to do.
 
     The windows that can be opened are the extensions registered with
     key 'gui.window.<name>' (see viperleed.plugins), both built-in and
-    from third-party plugins. They must be ViPErLEEDPluginBase
+    from third-party plugins. They must be ViPErLEEDWindow
     subclasses. They are loaded when the selector is created, not
     when this module is imported. A window that cannot be loaded gets
     a disabled button, whose tooltip explains why.
@@ -207,7 +207,7 @@ class ViPErLEEDSelectPlugin(ViPErLEEDPluginBase):
     def _load_window(name, extension):
         """Return a _WindowEntry for the window of `extension`."""
         try:
-            cls = extension.load(base=ViPErLEEDPluginBase)
+            cls = extension.load(base=ViPErLEEDWindow)
         except plugins_api.PluginLoadError as exc:
             LOGGER.warning(f'{exc} It cannot be opened from the '
                            'window selector.')

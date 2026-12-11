@@ -41,13 +41,13 @@ from viperleed.gui.leedsim.widgets.hoverannot import HoverAnnot
 from viperleed.gui.leedsim.widgets.leedcanvas import LEEDCanvas
 from viperleed.gui.leedsim.widgets.realcanvas import RealCanvas
 from viperleed.gui.leedsim.widgets.rotationblock import RotationBlock
-from viperleed.gui.pluginsbase import ViPErLEEDPluginBase
 from viperleed.gui.widgets.decorators import broadcast_mouse
 from viperleed.gui.widgets.lib import AllGUIFonts
+from viperleed.gui.window import ViPErLEEDWindow
 
 
 @broadcast_mouse
-class LEEDPatternSimulator(ViPErLEEDPluginBase):
+class LEEDPatternSimulator(ViPErLEEDWindow):
 
     selector_icon = 'gui/icons/pattern_simulator.png'
     version = __version__

@@ -161,7 +161,7 @@ Extensions with key ``gui.window.<name>`` appear as buttons in the window
 that opens when starting the ViPErLEED graphical user interface. Windows
 that come with ViPErLEED come first, then those of plugins, sorted by key.
 The target of the entry point must be a subclass of
-``viperleed.gui.pluginsbase.ViPErLEEDPluginBase`` (a ``QMainWindow``) that
+``viperleed.gui.window.ViPErLEEDWindow`` (a ``QMainWindow``) that
 can be created without arguments. For example:
 
 .. code-block:: toml
