@@ -11,6 +11,7 @@ __created__ = '2023-07-28'
 __license__ = 'GPLv3+'
 
 from pathlib import Path
+from subprocess import CompletedProcess
 
 from pytest_cases import fixture
 
@@ -173,6 +174,33 @@ class TestRunDelta:
         expect_log = 'Error while executing delta-amplitudes calculation'
         assert expect_error in result
         assert expect_log in caplog.text
+
+    def test_nonzero_exit_keeps_partial_delta_out_of_results(
+            self, runtask, run, tmp_path, mocker, caplog):
+        """Keep the worker log but do not publish an incomplete result."""
+        root_files = {
+            DEFAULT_TENSORS: {runtask.tensorname: 'tensor contents'},
+            runtask.comptask.foldername: {runtask.comptask.exename: ''},
+            }
+        filesystem_from_dict(root_files, tmp_path)
+
+        def _failed_worker(command, *, stdout, check, **_):
+            Path('DELWV').write_text('partial delta', encoding='utf-8')
+            stdout.write('synthetic worker failure')
+            result = CompletedProcess(command, 2)
+            if check:
+                result.check_returncode()
+            return result
+
+        mocker.patch('subprocess.run', side_effect=_failed_worker)
+        result = run(fails=True, mock=False)
+        local_log = tmp_path / runtask.foldername / 'delta.log'
+        assert 'exit code 2' in result
+        assert runtask.deltaname in caplog.text
+        assert str(local_log) in caplog.text
+        assert local_log.read_text(encoding='utf-8') == 'synthetic worker failure'
+        assert not (tmp_path / runtask.deltaname).exists()
+        assert not (local_log.parent / 'DELWV').exists()
 
     def test_log_read_fails(self, run, caplog):
         """Check warnings when failing to read the local log file."""
