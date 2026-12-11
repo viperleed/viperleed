@@ -516,7 +516,7 @@ class TestStopAfterFirstBlock:
             )
 
     def test_search_stops(self, stop_after_first_block):
-        """Check that the search stops, and runs only for the first block."""
+        """Check that the search stops and runs only the first block."""
         _, log = stop_after_first_block
         assert (
             'Displacements exceed MAX_TL_DISPLACEMENT. Search will stop.'
