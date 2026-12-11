@@ -637,7 +637,9 @@ class TestInitDomainsBeamOrder:
     @staticmethod
     def unpack_tensors(domain, params):
         """Make the Tensors that collect_input_files would unpack."""
-        domain.tensors_dir = Path('Tensors/Tensors_001').resolve()
+        # Not Path(...).resolve(): on Windows, Python < 3.10 leaves a
+        # missing path relative (bpo-38671), and the cwd changes
+        domain.tensors_dir = Path.cwd() / 'Tensors/Tensors_001'
         domain.tensors_dir.mkdir(parents=True)
         (domain.tensors_dir / 'PARAMETERS').write_text(params,
                                                        encoding='utf-8')
