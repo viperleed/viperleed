@@ -31,6 +31,7 @@ from viperleed.calc.sections.initialization import _check_domain_consistent
 from viperleed.calc.sections.initialization import _inherit_from_main
 from viperleed.calc.sections.initialization import _make_domain_workdir
 from viperleed.calc.sections.initialization import _read_inputs_for_domain
+from viperleed.calc.sections.initialization import _replace_domain_search
 from viperleed.calc.sections.initialization import _set_lmax_from_domains
 
 _MAIN_LMAX = {  # id: (main LMAX, expected LMAX)
@@ -450,6 +451,28 @@ class TestReadInputsForDomain:
         domain_rpars = read_domain(main_rpars, phaseshifts='eeasisss')
         assert domain_rpars.BACKEND == Rparams().BACKEND
         assert main_rpars.BACKEND['phaseshifts'] == 'fake'
+
+
+class TestReplaceDomainSearch:
+    """Tests for the _replace_domain_search function."""
+
+    _cases = {  # RUN, refcalc required, requires deltas, expected
+        'refcalc': ([0, 4], True, True, [0, 1, 2, 3]),
+        'no refcalc': ([0, 4], False, True, [0, 2, 3]),
+        'twice': ([0, 4, 5, 4], False, True, [0, 2, 3, 5, 2, 3]),
+        'no deltas': ([0, 4], True, False, [0, 1, 3]),
+        'no 4': ([0, 1, 2], True, True, [0, 1, 2]),
+        }
+
+    @parametrize('run,refcalc,deltas,expect', _cases.values(), ids=_cases)
+    def test_replace(self, run, refcalc, deltas, expect, fake_backend):
+        """Check the sections that replace a domain search."""
+        rpars = Rparams()
+        fake_backend('search', requires_deltas=deltas)
+        rpars.BACKEND['search'] = 'fake'
+        rpars.RUN = run
+        _replace_domain_search(rpars, refcalc_required=refcalc)
+        assert rpars.RUN == expect
 
 
 @parametrize('main_lmax,expect', _MAIN_LMAX.values(), ids=_MAIN_LMAX)

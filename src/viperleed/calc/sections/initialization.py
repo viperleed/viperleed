@@ -573,12 +573,7 @@ def init_domains(rp):
             rp.setHaltingLevel(3)
             return
 
-    while 4 in rp.RUN:
-        if rr:
-            rp.RUN.insert(rp.RUN.index(4), 1)
-        rp.RUN.insert(rp.RUN.index(4), 2)
-        rp.RUN.insert(rp.RUN.index(4), 3)
-        rp.RUN.remove(4)
+    _replace_domain_search(rp, refcalc_required=bool(rr))
 
 
 def make_compile_logs_dir(rpars):
@@ -1002,6 +997,32 @@ def _read_inputs_for_domain(domain, main_rpars):
     else:
         rpars.ivbeams_sorted = False
         rpars.fileLoaded['IVBEAMS'] = True
+
+
+def _replace_domain_search(rpars, refcalc_required):
+    """Replace each section 4 in rpars.RUN with the sections it runs.
+
+    Section 4 becomes 1 (only if `refcalc_required`), 2, 3. Sections
+    that the selected backends skip are left out (see
+    viperleed.calc.backends.registry.remove_skipped_sections).
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The PARAMETERS of the **main** calculation. Its RUN is
+        modified in place.
+    refcalc_required : bool
+        Whether any domain needs a new reference calculation.
+
+    Returns
+    -------
+    None.
+    """
+    sections = [1, 2, 3] if refcalc_required else [2, 3]
+    sections = backends.remove_skipped_sections(rpars, sections)
+    while 4 in rpars.RUN:
+        index = rpars.RUN.index(4)
+        rpars.RUN[index:index+1] = sections
 
 
 def _run_initialization_for_domain(domain, main_rpars):
