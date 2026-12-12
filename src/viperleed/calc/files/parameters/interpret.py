@@ -28,6 +28,9 @@ import re
 import numpy as np
 
 from viperleed import __version__
+from viperleed.calc.backends import registry as backends
+from viperleed.calc.backends import roles as backend_roles
+from viperleed.calc.backends.errors import UnknownBackendError
 from viperleed.calc.classes.rparams.special.beam_incidence import (
     BeamIncidence,
     )
@@ -87,8 +90,6 @@ _LOGGER = logging.getLogger(parent_name(__name__))
 _SIMPLE_BOOL_PARAMS = {
     'LAYER_STACK_VERTICAL' : ({False: 'c', True: 'z'},),
     'LOG_SEARCH' : (),
-    'PHASESHIFTS_CALC_OLD' : (),
-    'PHASESHIFTS_OUT_OLD' : (),
     'R_FACTOR_LEGACY' : (),
     'STOP': (),
     'SUPPRESS_EXECUTION' : (),
@@ -569,6 +570,23 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
         angles = self._parse_incidence_angles(param, assignment)
         incidence = BeamIncidence(angles['THETA'], angles['PHI'])
         self.rpars.AVERAGE_BEAMS = tuple(incidence)
+
+    def interpret_backend(self, assignment):
+        """Assign parameter BACKEND for one role."""
+        param = 'BACKEND'
+        self._ensure_single_flag_and_value_assignment(assignment)
+        role = assignment.flag.lower()
+        if role not in backend_roles.ROLES:
+            self.rpars.setHaltingLevel(2)
+            message = (f'Unknown role {assignment.flag!r}. Roles are: '
+                       + ', '.join(backend_roles.ROLES))
+            raise ParameterUnknownFlagError(param, message=message)
+        try:
+            name = backends.resolve_backend_name(role, assignment.value)
+        except UnknownBackendError as exc:
+            self.rpars.setHaltingLevel(2)
+            raise ParameterValueError(param, message=str(exc)) from None
+        self.rpars.BACKEND[role] = name
 
     def interpret_beam_incidence(self, assignment):
         """Assign parameter BEAM_INCIDENCE."""

@@ -143,8 +143,6 @@ class Rparams:
         self.PARABOLA_FIT = {'type': 'none', 'alpha': 1e-2, 'mincurv': 5e-3,
                              'localize': 0}
         self.PHASESHIFT_EPS = DEFAULTS['PHASESHIFT_EPS']['d'] # changed in updateDerivedParams
-        self.PHASESHIFTS_CALC_OLD = True # use old EEASiSSS version # TODO: once established, set to False or remove
-        self.PHASESHIFTS_OUT_OLD = True  # output old PHASESHIFTS file # TODO: once established, set to False or remove
         self.PLOT_IV = {'plot': True, 'axes': 'all', 'colors': [],
                         'font_size': 10, 'legend': 'all', 'line_width': 1,
                         'overbar': False, 'perpage': 2,

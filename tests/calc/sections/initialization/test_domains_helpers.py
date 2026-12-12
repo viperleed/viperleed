@@ -9,21 +9,28 @@ __created__ = '2025-02-07'
 __license__ = 'GPLv3+'
 
 from copy import deepcopy
+import logging
 
 import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
 
+from viperleed.calc.backends.errors import BackendCheckError
 from viperleed.calc.classes.rparams.defaults import NO_VALUE
+from viperleed.calc.classes.rparams.domain_params import DomainParameters
+from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.classes.rparams.special.beam_incidence import (
     BeamIncidence,
     )
 from viperleed.calc.classes.rparams.special.l_max import LMax
+from viperleed.calc.files.parameters.utils import Assignment
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
+from viperleed.calc.sections.initialization import _check_domain_backends
 from viperleed.calc.sections.initialization import _check_domain_consistent
 from viperleed.calc.sections.initialization import _inherit_from_main
 from viperleed.calc.sections.initialization import _make_domain_workdir
+from viperleed.calc.sections.initialization import _read_inputs_for_domain
 from viperleed.calc.sections.initialization import _set_lmax_from_domains
 
 _MAIN_LMAX = {  # id: (main LMAX, expected LMAX)
@@ -32,6 +39,52 @@ _MAIN_LMAX = {  # id: (main LMAX, expected LMAX)
     'range': (LMax(7, 10), LMax(7, 10)),
     }
 _MODULE = 'viperleed.calc.sections.initialization'
+
+
+class TestCheckDomainBackends:
+    """Tests for the _check_domain_backends domain helper function."""
+
+    @fixture(name='domain')
+    def fixture_domain(self):
+        """Return a domain with default backends."""
+        domain = DomainParameters('.', 'dummy')
+        domain.rpars = Rparams()
+        return domain
+
+    def test_check_fails(self, domain, fake_backend):
+        """Check complaints for a domain backend that cannot be used."""
+        fake_backend('phaseshifts', check_error='not for this domain')
+        domain.rpars.BACKEND['phaseshifts'] = 'fake'
+        with pytest.raises(BackendCheckError, match='not for this domain'):
+            _check_domain_backends(domain, Rparams())
+
+    def test_per_domain_role(self, domain, fake_backend, caplog):
+        """Check that a domain can select its phase-shift backend."""
+        fake_backend('phaseshifts')
+        domain.rpars.BACKEND['phaseshifts'] = 'fake'
+        with caplog.at_level(logging.INFO):
+            _check_domain_backends(domain, Rparams())
+        assert domain.rpars.BACKEND['phaseshifts'] == 'fake'
+        assert 'Using phaseshifts backend fake' in caplog.text
+        assert not domain.rpars.halt
+
+    def test_same_as_main(self, domain, caplog):
+        """Check that nothing happens with the backends of the main."""
+        caplog.set_level(logging.DEBUG, logger=_MODULE)
+        _check_domain_backends(domain, Rparams())
+        assert domain.rpars.BACKEND == Rparams().BACKEND
+        assert not caplog.records
+
+    def test_other_role_ignored(self, domain, fake_backend, caplog):
+        """Check that other roles use the backends of the main."""
+        caplog.set_level(logging.DEBUG, logger=_MODULE)
+        fake_backend('search')
+        domain.rpars.BACKEND['search'] = 'fake'
+        _check_domain_backends(domain, Rparams())
+        assert domain.rpars.BACKEND['search'] == 'tenserleed'
+        assert 'BACKEND search = fake' in caplog.text
+        assert 'is ignored' in caplog.text
+        assert domain.rpars.halt == 1
 
 
 class TestCheckDomainConsistent:
@@ -351,6 +404,52 @@ class TestMakeDomainWork:
         work = make_work(name=name)
         assert work.is_dir()
         assert work.name == f'Domain_{name}'
+
+
+class TestReadInputsForDomain:
+    """Tests for the _read_inputs_for_domain function."""
+
+    @fixture(name='read_domain')
+    def fixture_read_domain(self, mocker):
+        """Return a function that reads a domain with given BACKENDs."""
+        for func in ('preserve_original_inputs',
+                     'poscar.read',
+                     'vibrocc.readVIBROCC',
+                     'warn_if_slab_has_atoms_in_multiple_c_cells'):
+            mocker.patch(f'{_MODULE}.{func}')
+        mocker.patch(f'{_MODULE}.iobeams.readIVBEAMS',
+                     side_effect=FileNotFoundError)
+        mocker.patch.object(Rparams, 'updateDerivedParams')
+
+        def _read(main_rpars, **backends):
+            rpars = Rparams()
+            for role, name in backends.items():
+                rpars.readParams['BACKEND'].append(
+                    Assignment(name, 'BACKEND', flags_str=role)
+                    )
+            mocker.patch(f'{_MODULE}.parameters.read', return_value=rpars)
+            domain = DomainParameters('.', 'dummy')
+            _read_inputs_for_domain(domain, main_rpars)
+            return domain.rpars
+        return _read
+
+    def test_backends_inherited(self, fake_backend, read_domain):
+        """Check that domains use the backends of the main run."""
+        fake_backend('phaseshifts')
+        main_rpars = Rparams()
+        main_rpars.BACKEND['phaseshifts'] = 'fake'
+        domain_rpars = read_domain(main_rpars)
+        assert domain_rpars.BACKEND == main_rpars.BACKEND
+        assert domain_rpars.BACKEND is not main_rpars.BACKEND
+
+    def test_backends_override(self, fake_backend, read_domain):
+        """Check that a domain may select its phase-shift backend."""
+        fake_backend('phaseshifts')
+        main_rpars = Rparams()
+        main_rpars.BACKEND['phaseshifts'] = 'fake'
+        domain_rpars = read_domain(main_rpars, phaseshifts='eeasisss')
+        assert domain_rpars.BACKEND == Rparams().BACKEND
+        assert main_rpars.BACKEND['phaseshifts'] == 'fake'
 
 
 @parametrize('main_lmax,expect', _MAIN_LMAX.values(), ids=_MAIN_LMAX)

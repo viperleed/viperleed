@@ -259,6 +259,60 @@ class TestAverageBeams(_TestInterpretBase):
         self.check_raises(interpreter, val, exc)
 
 
+class TestBackend(_TestInterpretBase):
+    """Tests for interpreting BACKEND."""
+
+    param = 'BACKEND'
+    valid = {  # flag, value, role, expected name
+        'name': ('search', 'tenserleed', 'search', 'tenserleed'),
+        'case': ('refcalc', 'TensErLEED', 'refcalc', 'tenserleed'),
+        'flag case': ('PhaseShifts', 'eeasisss', 'phaseshifts', 'eeasisss'),
+        }
+    invalid = {  # flag, value, exception, match
+        'no flag': ('', 'tenserleed', err.ParameterNeedsFlagError, None),
+        'two flags': ('search refcalc', 'tenserleed',
+                      err.ParameterUnknownFlagError, None),
+        'unknown role': ('rfactor', 'tenserleed',
+                         err.ParameterUnknownFlagError, 'Roles are'),
+        'unknown name': ('search', 'unknown', err.ParameterValueError,
+                         'Available search backends: tenserleed.*plugins'),
+        'two values': ('search', 'tenserleed eeasisss',
+                       err.ParameterNumberOfInputsError, None),
+        'no value': ('search', '', err.ParameterHasNoValueError, None),
+        }
+
+    @parametrize('flag,val,exc,match', invalid.values(), ids=invalid)
+    def test_interpret_invalid(self, flag, val, exc, match, interpreter):
+        """Ensure invalid BACKEND raises exceptions."""
+        self.check_raises(interpreter, val, exc, exc_match=match,
+                          flags_str=flag)
+
+    @parametrize('flag,val,role,expect', valid.values(), ids=valid)
+    def test_interpret_valid(self, flag, val, role, expect, interpreter):
+        """Check correct interpretation of valid BACKEND."""
+        defaults = Rparams().BACKEND
+        self.interpret(interpreter, val, flags_str=flag)
+        assert interpreter.rpars.BACKEND == {**defaults, role: expect}
+
+    def test_multiple_assignments(self, fake_backend, interpreter):
+        """Check that one BACKEND can be given for each role."""
+        fake_backend('phaseshifts')
+        rpars = interpreter.rpars
+        rpars.readParams['BACKEND'].extend((
+            self.assignment('fake', flags_str='phaseshifts'),
+            self.assignment('tenserleed', flags_str='search'),
+            self.assignment('eeasisss', flags_str='phaseshifts'),
+            ))
+        interpreter.interpret(slab=None)
+        assert rpars.BACKEND == Rparams().BACKEND  # Last one wins
+
+    def test_third_party_alias(self, fake_backend, interpreter):
+        """Check selection of a plugin backend via its alias."""
+        fake_backend('search', aliases=('my-search',))
+        self.interpret(interpreter, 'MY-SEARCH', flags_str='search')
+        assert interpreter.rpars.BACKEND['search'] == 'fake'
+
+
 class TestBeamIncidence(_TestInterpretBase):
     """Tests for interpreting BEAM_INCIDENCE."""
 
