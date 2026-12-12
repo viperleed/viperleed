@@ -54,9 +54,11 @@ from .defaults import NO_VALUE
 from .limits import PARAM_LIMITS
 from .special.base import NotASpecialParameterError
 from .special.base import SpecialParameter
-# Register BEAM_INCIDENCE with SpecialParameter, so that the
-# default BEAM_INCIDENCE is a BeamIncidence also when the
+# Register BACKEND and BEAM_INCIDENCE with SpecialParameter, so that
+# their defaults are a Backends and a BeamIncidence also when the
 # PARAMETERS interpreter has not been imported
+# pylint: disable-next=unused-import
+from .special.backends import Backends  # noqa: F401
 # pylint: disable-next=unused-import
 from .special.beam_incidence import BeamIncidence  # noqa: F401
 
@@ -110,6 +112,7 @@ class Rparams:
         # FROM PARAMETERS FILE
         self.ATTENUATION_EPS = 0.001
         self.AVERAGE_BEAMS = None
+        self.BACKEND = self.get_default('BACKEND')  # Backends
         self.BEAM_INCIDENCE = self.get_default('BEAM_INCIDENCE')
         self.BULKDOUBLING_EPS = 0.001
         self.BULKDOUBLING_MAX = 10
@@ -345,10 +348,16 @@ class Rparams:
             raise ValueError(f'No limits found for parameter {param}') from err
 
     def update(self, presets):
-        """Load presets into this Rparams object."""
+        """Load presets into this Rparams object.
+
+        A preset for BACKEND changes only the roles it contains: the
+        backends selected for the other roles are kept.
+        """
         for param_name, param_value in presets.items():
             param_name = param_name.upper()
-            getattr(self, param_name)  # Raise AttributeError if wrong
+            current = getattr(self, param_name)  # AttributeError if wrong
+            if param_name == 'BACKEND':
+                param_value = {**current, **param_value}
             value = self._to_simple_or_special_param(param_name, param_value)
             setattr(self, param_name, value)
 

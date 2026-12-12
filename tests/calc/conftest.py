@@ -8,6 +8,8 @@ ag100
     A Ag(100) slab, an Rparams, and a TestInfo.
 ag100_with_displacements_and_offsets
     A Ag(100) Slab and an Rparams, after reading a DISPLACEMENTS block.
+fake_backend (factory)
+    Register a fake third-party backend, and return its class.
 make_poscar (factory)
     Return a Slab from POSCAR, an Rparams and a TestInfo from a TestInfo.
 mock_path
@@ -29,12 +31,14 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-02-28'
 __license__ = 'GPLv3+'
 
+import importlib
 from pathlib import Path
 
 import pytest
 import pytest_cases
 
 from viperleed.calc import psgen
+from viperleed.calc.backends import registry
 from viperleed.calc.files import displacements
 from viperleed.calc.files import vibrocc
 from viperleed.calc.files.tenserleed import get_tensorleed_path
@@ -87,6 +91,74 @@ def ag100_with_displacements_and_offsets(ag100, data_path):
     displacements.readDISPLACEMENTS(param, str(displacements_path))
     displacements.readDISPLACEMENTS_block(param, slab, param.disp_blocks[0])
     return slab, param
+
+
+_FAKE_BACKEND_SOURCE = '''\
+from contextlib import contextmanager
+
+from viperleed.calc.backends import base
+from viperleed.calc.backends import errors
+
+
+class Fake(base.{base}):
+{attributes}
+    calls = []
+
+    def check(self, rpars):
+        if self.check_error:
+            raise errors.BackendCheckError(self.check_error)
+
+    @contextmanager
+    def numerical_library(self):
+        self.calls.append('enter')
+        yield
+        self.calls.append('exit')
+
+    def run(self, slab, rpars, **kwargs):
+        self.calls.append(('run', slab, rpars, kwargs))
+        return self.result
+{methods}'''
+
+_FAKE_SUPERPOS_SOURCE = '''
+    def superpos(self, slab, rpars, **kwargs):
+        self.calls.append(('superpos', slab, rpars, kwargs))
+        return self.result
+'''
+
+
+@pytest_cases.fixture(name='fake_backend')
+def factory_fake_backend(fake_plugins):
+    """Return a factory that registers a fake third-party backend.
+
+    The backend records the calls to its run method, and entering and
+    exiting its numerical library, in its `calls` list attribute. Its
+    check method raises BackendCheckError if `check_error` is given.
+    A search backend also implements superpos, unless `superpos` is
+    False. Calls to superpos are also recorded.
+    """
+    def _make(role, name='fake', *, load=True, superpos=True, **attributes):
+        attributes = {'check_error': '',
+                      'name': name,
+                      'result': None,
+                      **attributes}
+        base = registry.get_base_class(role).__name__
+        lines = (f'    {attr} = {value!r}'
+                 for attr, value in sorted(attributes.items()))
+        has_superpos = role == 'search' and superpos
+        source = _FAKE_BACKEND_SOURCE.format(
+            base=base,
+            attributes='\n'.join(lines),
+            methods=_FAKE_SUPERPOS_SOURCE if has_superpos else '',
+            )
+        module = fake_plugins.add_module(f'{role}_{name}', source)
+        fake_plugins.add_distribution(
+            f'fake-backend-{role}-{name}',
+            {f'calc.backend.{role}.{name}': f'{module}:Fake'},
+            )
+        if not load:
+            return module
+        return importlib.import_module(module).Fake
+    return _make
 
 
 @pytest_cases.fixture
