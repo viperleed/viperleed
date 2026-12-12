@@ -9,10 +9,11 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2021-06-04'
 __license__ = 'GPLv3+'
 
+from fnmatch import fnmatch
 from functools import wraps
 import logging
 from pathlib import Path
@@ -21,6 +22,7 @@ import shutil
 from zipfile import ZIP_DEFLATED
 from zipfile import ZipFile
 
+from viperleed.calc.backends import registry as backends
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.constants import DEFAULT_DELTAS
 from viperleed.calc.constants import DEFAULT_OUT
@@ -262,11 +264,38 @@ def organize_workdir(rpars,
         _collect_out_contents(rpars)
 
 
+def _backend_paths(rpars, kind):
+    """Return files and directories declared by the selected backends.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The run parameters, with the backends selected.
+    kind : {'out_files', 'supp_files'}
+        Which of the paths declared by the backends to return.
+
+    Returns
+    -------
+    files, directories : set of Path
+        The paths in the current directory that match the glob
+        patterns declared by the backends.
+    """
+    paths = {path
+             for pattern in backends.get_file_patterns(rpars, kind)
+             for path in Path().glob(pattern)}
+    directories = {path for path in paths if path.is_dir()}
+    return paths - directories, directories
+
+
 def _collect_supp_contents(rpars):
     """Store relevant files/folder from the current directory to SUPP."""
     files_to_copy = set(Path(f) for f in _SUPP_FILES
                         if f not in rpars.files_to_out)
-    directories_to_copy = (Path(d) for d in _SUPP_DIRS)
+    directories_to_copy = set(Path(d) for d in _SUPP_DIRS)
+    backend_files, backend_directories = _backend_paths(rpars, 'supp_files')
+    files_to_copy.update(f for f in backend_files
+                         if f.name not in rpars.files_to_out)
+    directories_to_copy.update(backend_directories)
 
     # Also add log files into SUPP: skip calc logs (they go to
     # main dir), and compile logs (they go to compile_logs dir)
@@ -299,10 +328,14 @@ def _collect_out_contents(rpars):
     # They may be the ones created at initialization, or those from
     # an optimization.
     out_files.update(Path(f) for f in rpars.files_to_out)
-    copied_files, _ = _copy_files_and_directories(out_files,
-                                                  (),
-                                                  Path(DEFAULT_OUT))
-    if any(copied_files):
+    backend_files, backend_directories = _backend_paths(rpars, 'out_files')
+    out_files.update(backend_files)
+    copied_files, copied_dirs = _copy_files_and_directories(
+        out_files,
+        backend_directories,
+        Path(DEFAULT_OUT),
+        )
+    if any(copied_files) or any(copied_dirs):
         rpars.manifest.add(DEFAULT_OUT)
 
 
@@ -514,12 +547,17 @@ def _find_next_workistory_contents(rpars, prerun):
         # may have already been copied to SUPP/OUT: the sole purpose
         # is **removing them** from the root directory (via
         # fs_utils.move in _collect_worhistory_contents).
+        backend_patterns = (
+            backends.get_file_patterns(rpars, 'out_files')
+            | backends.get_file_patterns(rpars, 'supp_files')
+            )
         files = [
             f for f in all_files
             if f not in rpars.manifest
             and f not in rpars.files_to_out
             and f not in _IOFILES
-            and (f.endswith('.log') or f in _OUT_FILES or f in _SUPP_FILES)
+            and (f.endswith('.log') or f in _OUT_FILES or f in _SUPP_FILES
+                 or any(fnmatch(f, p) for p in backend_patterns))
             ]
         directories = [d for d in all_dirs if d in (DEFAULT_SUPP, DEFAULT_OUT)]
     else:
