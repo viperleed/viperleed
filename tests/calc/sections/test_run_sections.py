@@ -3,11 +3,12 @@
 __authors__ = (
     'Florian Kraushofer (@fkraushofer)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-05-28'
 __license__ = 'GPLv3+'
 
 from collections import defaultdict
+import logging
 
 import pytest
 from pytest_cases import fixture
@@ -27,6 +28,37 @@ _MODULE = 'viperleed.calc.sections.run_sections'
 
 class TestRunSection:
     """Tests for the run_section function."""
+
+    _roles = {  # index: (role, method)
+        1: ('refcalc', 'run'),
+        2: ('deltas', 'run'),
+        3: ('search', 'run'),
+        31: ('search', 'superpos'),
+        5: ('errorcalc', 'run'),
+        }
+
+    @fixture(name='rpars')
+    def fixture_rpars(self):
+        """Return an Rparams with all files already loaded."""
+        rpars = Rparams()
+        for file in rpars.fileLoaded:
+            # Fake that all files have been read already to skip
+            # all the code that loads files before running.
+            rpars.fileLoaded[file] = True
+        return rpars
+
+    @parametrize('index,role,method', ((i, *r) for i, r in _roles.items()),
+                 ids=(str(i) for i in _roles))
+    # pylint: disable-next=too-many-arguments,too-many-positional-arguments
+    def test_runs_backend(self, index, role, method,
+                          rpars, fake_backend, mocker):
+        """Check that sections run the backends selected."""
+        backend_cls = fake_backend(role)
+        rpars.BACKEND[role] = 'fake'
+        slab = mocker.MagicMock(name='slab')
+        run_section(index, slab, rpars)
+        expect = ['enter', (method, slab, rpars, {}), 'exit']
+        assert backend_cls.calls == expect
 
     def test_search_marks_domains_as_require_refcalc(self, mocker):
         """Check that all domains require a refcalc after a search."""
@@ -308,3 +340,185 @@ class TestSectionLoop:
 
         assert exit_code == expect_code
         assert dummy_rp.runHistory == expect_history
+
+
+class TestSectionLoopBackends:
+    """Tests for the handling of backends in section_loop."""
+
+    @fixture(name='patch_common', autouse=True)
+    def patch_common(self, mocker):
+        """Replace implementation details with mocks."""
+        for func in ('viperleed.calc.files.parameters.update',
+                     f'{_MODULE}.cleanup',
+                     f'{_MODULE}.move_oldruns'):
+            mocker.patch(func, return_value=None)
+
+    @fixture(name='rpars')
+    def fixture_rpars(self):
+        """Return an Rparams with an experiment."""
+        rpars = Rparams()
+        rpars.HALTING = 3    # don't halt unless specified
+        rpars.fileLoaded['EXPBEAMS'] = True
+        return rpars
+
+    @fixture(name='run')
+    def fixture_run(self, rpars, mocker, monkeypatch):
+        """Return a function running section_loop with fake sections."""
+        slab = mocker.MagicMock()
+        slab.preprocessed = False
+        slab.__iter__.return_value = []
+
+        def _fake_run_section(index, _, rpars_):
+            rpars_.runHistory.append(index)
+
+        def _run(sections, blocks=1):
+            rpars.RUN = list(sections)
+            rpars.disp_blocks = [('', f'block {i}') for i in range(blocks)]
+            monkeypatch.setattr(f'{_MODULE}.run_section', _fake_run_section)
+            exit_code, _ = section_loop(rpars, slab)
+            return exit_code, rpars.runHistory
+        return _run
+
+    @fixture(name='unit_search')
+    def fixture_unit_search(self, fake_backend, rpars):
+        """Select a search backend that does superpos and R factor."""
+        fake_backend('search', includes_superpos_and_rfactor=True)
+        rpars.BACKEND['search'] = 'fake'
+
+    _cannot_run = {  # RUN, role, backend attributes
+        'check fails': ([0, 1, 2, 3], 'search',
+                        {'check_error': 'nope', 'supports_domains': True}),
+        'domains': ([0, 4], 'deltas', {}),
+        'refcalc after search': ([0, 2, 3], 'refcalc',
+                                 {'check_error': 'nope'}),
+        'errorcalc': ([0, 5], 'errorcalc', {'check_error': 'nope'}),
+        'search for superpos': ([0, 31], 'search',
+                                {'check_error': 'nope'}),
+        'search without superpos': ([0, 3], 'search', {'superpos': False}),
+        }
+    _search_unit = {  # RUN, number of blocks, expected history
+        'one block': ([0, 1, 2, 3], 1, [0, 1, 11, 2, 3]),
+        'two blocks': ([0, 1, 2, 3], 2, [0, 1, 11, 2, 3, 2, 3]),
+        'superpos dropped': ([0, 2, 3, 31], 1, [0, 2, 3]),
+        'superpos and rfactor dropped': ([0, 1, 2, 3, 31, 12], 1,
+                                         [0, 1, 11, 2, 3]),
+        'rfactor dropped': ([0, 2, 3, 12], 1, [0, 2, 3]),
+        }
+    _search_unit_invalid = {
+        'superpos': [0, 31],
+        'rfactor': [0, 12],
+        'superpos after refcalc': [0, 1, 2, 3, 1, 31],
+        }
+    _search_unit_with_superpos = {  # RUN, expected history
+        'superpos dropped': ([0, 2, 3, 31], [0, 2, 3]),
+        'superpos alone': ([0, 31], [0, 31, 12]),
+        'superpos after refcalc': ([0, 1, 2, 3, 1, 31],
+                                   [0, 1, 11, 2, 3, 1, 11, 31, 12]),
+        }
+
+    @parametrize('sections,role,attributes', _cannot_run.values(),
+                 ids=_cannot_run)
+    # pylint: disable-next=too-many-arguments,too-many-positional-arguments
+    def test_cannot_run(self, sections, role, attributes,
+                        fake_backend, rpars, run, caplog):
+        """Check that nothing runs if a backend cannot be used."""
+        caplog.set_level(logging.ERROR, logger=_MODULE)
+        fake_backend(role, **attributes)
+        rpars.BACKEND[role] = 'fake'
+        exit_code, history = run(sections)
+        assert exit_code == 2
+        assert not history
+        assert 'Cannot run the calculation' in caplog.text
+
+    def test_deltas_without_search(self, fake_backend, rpars, run):
+        """Check that deltas run if no search follows them."""
+        fake_backend('search', requires_deltas=False)
+        fake_backend('deltas', check_error='checked')
+        rpars.BACKEND['search'] = 'fake'
+        rpars.BACKEND['deltas'] = 'fake'
+        exit_code, _ = run([0, 1, 2])
+        assert exit_code == 2  # deltas checked, as they would run
+        rpars.BACKEND['deltas'] = 'tenserleed'
+        rpars.runHistory.clear()
+        exit_code, history = run([0, 1, 2])
+        assert not exit_code
+        assert history == [0, 1, 11, 2]
+
+    def test_log(self, fake_backend, rpars, run, caplog):
+        """Check that the backends that may run are logged."""
+        fake_backend('deltas')
+        rpars.BACKEND['deltas'] = 'fake'
+        with caplog.at_level(logging.INFO):
+            exit_code, _ = run([0, 1])
+        assert not exit_code
+        assert 'phaseshifts: eeasisss (from viperleed' in caplog.text
+        assert 'refcalc: tenserleed (from viperleed' in caplog.text
+        assert 'deltas' not in caplog.text
+
+    def test_only_roles_that_may_run(self, fake_backend, rpars, run):
+        """Check that backends that cannot run are not checked."""
+        fake_backend('search', check_error='nope')
+        rpars.BACKEND['search'] = 'fake'
+        exit_code, history = run([0, 1])
+        assert not exit_code
+        assert history == [0, 1, 11]
+
+    @pytest.mark.usefixtures('unit_search')
+    @parametrize('sections,blocks,expect', _search_unit.values(),
+                 ids=_search_unit)
+    def test_search_unit(self, sections, blocks, expect, run):
+        """Check that 31 and 12 do not run if the backend does them."""
+        exit_code, history = run(sections, blocks)
+        assert not exit_code
+        assert history == expect
+
+    @parametrize(sections=_search_unit_invalid.values(),
+                 ids=_search_unit_invalid)
+    def test_search_unit_invalid(self, sections, fake_backend,
+                                 rpars, run, caplog):
+        """Check complaints for 31 or 12 without a search before."""
+        caplog.set_level(logging.ERROR, logger=_MODULE)
+        fake_backend('search', includes_superpos_and_rfactor=True,
+                     superpos=False)
+        rpars.BACKEND['search'] = 'fake'
+        exit_code, history = run(sections)
+        assert exit_code == 2
+        assert not history
+        assert 'cannot run on its own' in caplog.text
+
+    @pytest.mark.usefixtures('unit_search')
+    @parametrize('sections,expect', _search_unit_with_superpos.values(),
+                 ids=_search_unit_with_superpos)
+    def test_search_unit_with_superpos(self, sections, expect, run):
+        """Check 31 and 12 elsewhere with a backend that can."""
+        exit_code, history = run(sections)
+        assert not exit_code
+        assert history == expect
+
+    _no_deltas = {  # RUN, number of blocks, expected history
+        'one block': ([0, 1, 3], 1, [0, 1, 11, 3, 31, 12]),
+        'two blocks': ([0, 1, 3], 2, [0, 1, 11, 3, 31, 12, 3, 31, 12]),
+        }
+
+    @parametrize('sections,blocks,expect', _no_deltas.values(),
+                 ids=_no_deltas)
+    # pylint: disable-next=too-many-arguments,too-many-positional-arguments
+    def test_search_without_deltas(self, sections, blocks, expect,
+                                   fake_backend, rpars, run):
+        """Check that section 2 is not added for a search without it."""
+        fake_backend('search', requires_deltas=False)
+        fake_backend('deltas', check_error='not needed')
+        rpars.BACKEND['search'] = 'fake'
+        rpars.BACKEND['deltas'] = 'fake'
+        exit_code, history = run(sections, blocks)
+        assert not exit_code
+        assert history == expect
+
+    def test_unknown_backend(self, rpars, run, caplog):
+        """Check that nothing runs with a nonexistent backend."""
+        caplog.set_level(logging.ERROR, logger=_MODULE)
+        rpars.BACKEND['refcalc'] = 'does_not_exist'
+        exit_code, history = run([0, 1])
+        assert exit_code == 2
+        assert not history
+        assert 'does_not_exist' in caplog.text

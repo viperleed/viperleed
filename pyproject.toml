@@ -89,6 +89,15 @@ classifiers = [
 
     # TODO: add [project.gui_scripts]
 
+    # Built-in extensions, registered like those of plugins. See
+    # module viperleed.plugins. Re-install after changing them.
+    [project.entry-points.'viperleed.plugins']
+    'calc.backend.deltas.tenserleed' = 'viperleed.calc.backends.tenserleed:TensErLEEDDeltas'
+    'calc.backend.errorcalc.tenserleed' = 'viperleed.calc.backends.tenserleed:TensErLEEDErrorcalc'
+    'calc.backend.phaseshifts.eeasisss' = 'viperleed.calc.backends.eeasisss:EEASiSSSPhaseshifts'
+    'calc.backend.refcalc.tenserleed' = 'viperleed.calc.backends.tenserleed:TensErLEEDRefcalc'
+    'calc.backend.search.tenserleed' = 'viperleed.calc.backends.tenserleed:TensErLEEDSearch'
+
     [project.optional-dependencies]
     GUI = [
         'PyQt5>=5.15',  # As MIN_VERSIONS in gui.qt_compat.binding

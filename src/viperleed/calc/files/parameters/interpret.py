@@ -28,6 +28,10 @@ import re
 import numpy as np
 
 from viperleed import __version__
+from viperleed.calc.backends import registry as backends
+from viperleed.calc.backends import roles as backend_roles
+from viperleed.calc.backends.errors import BackendCheckError
+from viperleed.calc.backends.errors import UnknownBackendError
 from viperleed.calc.classes.rparams.special.beam_incidence import (
     BeamIncidence,
     )
@@ -87,8 +91,6 @@ _LOGGER = logging.getLogger(parent_name(__name__))
 _SIMPLE_BOOL_PARAMS = {
     'LAYER_STACK_VERTICAL' : ({False: 'c', True: 'z'},),
     'LOG_SEARCH' : (),
-    'PHASESHIFTS_CALC_OLD' : (),
-    'PHASESHIFTS_OUT_OLD' : (),
     'R_FACTOR_LEGACY' : (),
     'STOP': (),
     'SUPPRESS_EXECUTION' : (),
@@ -235,6 +237,8 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
                 self._interpret_param(param, assignment)
                 _LOGGER.log(LOG_VERY_VERBOSE,
                             f'Successfully interpreted parameter {param}')
+            if 'RUN' not in self.rpars.readParams:
+                self._skip_default_sections()
 
             # Make sure there is no inconsistent combination of parameters
             checker = ParametersChecker()
@@ -271,15 +275,41 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
             raise ParameterNotRecognizedError(param)
         interpreter(assignment)
 
+    def _skip_default_sections(self):
+        """Remove from the default RUN the sections that do not run.
+
+        The default RUN is treated like a range: sections that the
+        selected backends skip are removed silently.
+        """
+        run = self.rpars.RUN
+        self.rpars.RUN = backends.remove_skipped_sections(self.rpars, run)
+
     def _update_param_order(self):
         """Define order in which parameters should be read."""
-        ordered_params = 'LOG_LEVEL', 'RUN'
+        # BACKEND comes before RUN, as the sections
+        # in RUN depend on which backends are selected
+        ordered_params = 'LOG_LEVEL', 'BACKEND', 'RUN'
         self._param_names = [p for p in ordered_params
                              if p in self.rpars.readParams]
         self._param_names.extend(
             p for p in KNOWN_PARAMS
             if p in self.rpars.readParams and p not in self._param_names
             )
+
+    def _warn_skipped_section(self, section):
+        """Warn that a section given explicitly in RUN will not run."""
+        search = self.rpars.BACKEND[backend_roles.SEARCH]
+        reason = (
+            'is not needed by'
+            if section is Section.DELTAS
+            else 'is done as part of the search by'
+            )
+        _LOGGER.warning(
+            f'Section {section.value} ({section.long_name}) in RUN '
+            f'{reason} the search backend selected ({search}), and will '
+            'not run separately.'
+            )
+        self.rpars.setHaltingLevel(1)
 
     # ---------- Methods for interpreting simple parameters -----------
     # Disable pylint warning since, while 6 is a bit many, we can't
@@ -569,6 +599,23 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
         angles = self._parse_incidence_angles(param, assignment)
         incidence = BeamIncidence(angles['THETA'], angles['PHI'])
         self.rpars.AVERAGE_BEAMS = tuple(incidence)
+
+    def interpret_backend(self, assignment):
+        """Assign parameter BACKEND for one role."""
+        param = 'BACKEND'
+        self._ensure_single_flag_and_value_assignment(assignment)
+        role = assignment.flag.lower()
+        if role not in backend_roles.ROLES:
+            self.rpars.setHaltingLevel(2)
+            message = (f'Unknown role {assignment.flag!r}. Roles are: '
+                       + ', '.join(backend_roles.ROLES))
+            raise ParameterUnknownFlagError(param, message=message)
+        try:
+            name = backends.resolve_backend_name(role, assignment.value)
+        except UnknownBackendError as exc:
+            self.rpars.setHaltingLevel(2)
+            raise ParameterValueError(param, message=str(exc)) from None
+        self.rpars.BACKEND[role] = name
 
     def interpret_beam_incidence(self, assignment):
         """Assign parameter BEAM_INCIDENCE."""
@@ -1268,24 +1315,45 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
             )
 
     def interpret_run(self, assignment):
-        """Assign parameter RUN, inserting an initialization if needed."""
+        """Assign parameter RUN, inserting an initialization if needed.
+
+        Sections that the selected backends skip are removed (see
+        viperleed.calc.backends.registry.get_skipped_sections): those
+        from ranges silently, those given explicitly with a warning.
+        BACKEND must be interpreted before RUN.
+        """
         param = 'RUN'
         segments = []
+        explicit = set()  # Positions of sections not from ranges
         for section_str in assignment.values:
             try:
-                segments.extend(Section.sequence_from_string(section_str))
+                sections = Section.sequence_from_string(section_str)
             except ValueError as exc:
                 self.rpars.setHaltingLevel(2)
                 raise ParameterValueError(param, section_str,
                                           message=str(exc)) from exc
+            if len(sections) == 1:
+                explicit.add(len(segments))
+            segments.extend(sections)
         if Section.DOMAINS in segments:
             _LOGGER.info('Found domain search.')
         if not segments:
             self.rpars.setHaltingLevel(3)
             message = f'{param} was defined, but no values were read'
             raise ParameterHasNoValueError(param, message)
+        try:
+            skipped = backends.get_skipped_sections(
+                self.rpars,
+                [s.value for s in segments],
+                )
+        except BackendCheckError as exc:
+            self.rpars.setHaltingLevel(2)
+            raise ParameterValueError(param, message=str(exc)) from None
+        for position in sorted(skipped & explicit):
+            self._warn_skipped_section(segments[position])
+        segments = [s for i, s in enumerate(segments) if i not in skipped]
         # Insert initialization section if not present
-        if segments[0] is not Section.INITIALIZATION:
+        if not segments or segments[0] is not Section.INITIALIZATION:
             segments.insert(0, Section.INITIALIZATION)
         self.rpars.RUN = [s.value for s in segments]                            # TODO: replace with "segments" to keep Section objects
 

@@ -28,6 +28,8 @@ Alternatively, these pages contain the same information:
   +----------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------+
   | :ref:`AVERAGEBEAMS`              | Set beam averaging to assume an incidence other than :ref:`BEAMINCIDENCE`                                                               |
   +----------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------+
+  | :ref:`BACKEND`                   | Which programs perform the steps of the calculation (e.g., the search)                                                                  |
+  +----------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------+
   | :ref:`BEAMINCIDENCE`             | Incidence angle and direction of the electron beam in experiment                                                                        |
   +----------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------+
   | :ref:`BULKDOUBLEEPS`             | Convergence criterion for bulk thickness in the TensErLEED calculation                                                                  |

@@ -21,6 +21,8 @@ import shutil
 import numpy as np
 
 from viperleed.calc import symmetry
+from viperleed.calc.backends import registry as backends
+from viperleed.calc.backends import roles as backend_roles
 from viperleed.calc.classes.rparams.domain_params import DomainParameters
 from viperleed.calc.classes.slab import AlreadyMinimalError
 from viperleed.calc.classes.slab import BulkSlab
@@ -44,7 +46,6 @@ from viperleed.calc.lib.matrix import NonIntegerMatrixError
 from viperleed.calc.lib.matrix import rotation_matrix
 from viperleed.calc.lib.version import Version
 from viperleed.calc.lib.woods_notation import writeWoodsNotation
-from viperleed.calc.psgen import runPhaseshiftGen, runPhaseshiftGen_old
 from viperleed.calc.sections.cleanup import preserve_original_inputs
 
 logger = logging.getLogger(__name__)
@@ -313,26 +314,11 @@ def initialization(sl, rp, subdomain=False):
                     + rp.phaseshifts_firstline[36:]
                     )
     if newpsGen:
-        tensorleed = rp.paths.tensorleed
-        # Check for old executable. Used to be called EEASiSSS.x
-        if (not (tensorleed / 'eeasisss').is_file()
-                and (tensorleed / 'EEASiSSS.x').is_file()):
-            rundgrenpath = 'EEASiSSS.x'
-        else:
-            # let psgen catch the error if neither executable is found
-            rundgrenpath = 'eeasisss'
-        serneliuspath = 'seSernelius'
-        atom_density_path = 'atom_density_files'
         logger.info("Generating phaseshifts data... ")
-        ps_gen, kwargs = runPhaseshiftGen, {}
-        if rp.PHASESHIFTS_CALC_OLD:
-            ps_gen = runPhaseshiftGen_old
-            kwargs = {"excosource": serneliuspath,
-                      "atdenssource": atom_density_path}
         try:
             (rp.phaseshifts_firstline,
-             rp.phaseshifts) = ps_gen(sl, rp, psgensource=rundgrenpath,
-                                      **kwargs)
+             rp.phaseshifts) = backends.run_backend(backend_roles.PHASESHIFTS,
+                                                    sl, rp)
         except Exception:
             logger.error("Exception while calling phaseshiftgen: ")
             raise
@@ -587,12 +573,7 @@ def init_domains(rp):
             rp.setHaltingLevel(3)
             return
 
-    while 4 in rp.RUN:
-        if rr:
-            rp.RUN.insert(rp.RUN.index(4), 1)
-        rp.RUN.insert(rp.RUN.index(4), 2)
-        rp.RUN.insert(rp.RUN.index(4), 3)
-        rp.RUN.remove(4)
+    _replace_domain_search(rp, refcalc_required=bool(rr))
 
 
 def make_compile_logs_dir(rpars):
@@ -698,6 +679,47 @@ def _log_auto_layer_cuts(rpars, slab, user_auto_cuts):
     cuts_str = ' '.join(f'{cut:.4f}' for cut in cuts)
     logger.info('Layer cuts (fractions of c), including automatically '
                 f'detected ones: {cuts_str}')
+
+
+def _check_domain_backends(domain, main_rpars):
+    """Make sure that the backends selected for `domain` can be used.
+
+    Only the backends of roles that run separately for each domain
+    (e.g., phase shifts) can differ from those of the main PARAMETERS.
+    Others are reset to those of the main PARAMETERS, with a warning.
+    The log messages of a third-party backend selected only for
+    `domain` are shown like those of viperleed.calc.
+
+    Parameters
+    ----------
+    domain : DomainParameters
+        The domain whose backends should be checked. Its .rpars
+        must already be interpreted.
+    main_rpars : Rparams
+        The PARAMETERS of the **main** calculation.
+
+    Raises
+    ------
+    BackendError
+        If a backend selected only for `domain` cannot be used.
+    """
+    selected = domain.rpars.BACKEND
+    for role, name in selected.items():
+        main_name = main_rpars.BACKEND[role]
+        if name == main_name:
+            continue
+        if role in backend_roles.PER_DOMAIN_ROLES:
+            backends.attach_plugin_loggers(domain.rpars, (role,))
+            backends.check_backends(domain.rpars, (role,))
+            logger.info(f'Using {role} backend {name} for {domain}.')
+            continue
+        logger.warning(
+            f'BACKEND {role} = {name} in the PARAMETERS of {domain} is '
+            f'ignored: the {role} backend of the main PARAMETERS '
+            f'({main_name}) is used for all domains.'
+            )
+        domain.rpars.setHaltingLevel(1)
+        selected[role] = main_name
 
 
 def _check_domain_consistent(domain, main_rpars):
@@ -945,6 +967,7 @@ def _read_inputs_for_domain(domain, main_rpars):
     rpars.inherit_from(main_rpars, *inherited)
     # It is crucial that some others are identical:
     inherit_and_override = (
+        'BACKEND',  # The domain's PARAMETERS may change some roles
         'TL_VERSION',
         )
     rpars.inherit_from(main_rpars, *inherit_and_override, override=True)
@@ -957,6 +980,7 @@ def _read_inputs_for_domain(domain, main_rpars):
 
     silent = rpars.LOG_LEVEL > logging.DEBUG
     parameters.interpret(rpars, slab=slab, silent=silent)
+    _check_domain_backends(domain, main_rpars)
     slab.full_update(rpars)
     rpars.fileLoaded['POSCAR'] = True
     rpars.updateDerivedParams()
@@ -976,6 +1000,32 @@ def _read_inputs_for_domain(domain, main_rpars):
     else:
         rpars.ivbeams_sorted = False
         rpars.fileLoaded['IVBEAMS'] = True
+
+
+def _replace_domain_search(rpars, refcalc_required):
+    """Replace each section 4 in rpars.RUN with the sections it runs.
+
+    Section 4 becomes 1 (only if `refcalc_required`), 2, 3. Sections
+    that the selected backends skip are left out (see
+    viperleed.calc.backends.registry.remove_skipped_sections).
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The PARAMETERS of the **main** calculation. Its RUN is
+        modified in place.
+    refcalc_required : bool
+        Whether any domain needs a new reference calculation.
+
+    Returns
+    -------
+    None.
+    """
+    sections = [1, 2, 3] if refcalc_required else [2, 3]
+    sections = backends.remove_skipped_sections(rpars, sections)
+    while 4 in rpars.RUN:
+        index = rpars.RUN.index(4)
+        rpars.RUN[index:index+1] = sections
 
 
 def _run_initialization_for_domain(domain, main_rpars):

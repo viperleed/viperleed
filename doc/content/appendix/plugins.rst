@@ -119,7 +119,7 @@ contain only letters, digits, underscores, and dashes, separated by dots.
 The extension points currently known are:
 
 - ``calc.backend.<role>.<name>``: implementations of a step of a |calc|
-  run, e.g., the structure search;
+  run, e.g., the structure search (see :ref:`plugin_calc_backends`);
 - ``calc.parameters.<name>``: additional |calc| parameters;
 - ``gui.window.<name>``: windows of the graphical user interface.
 
@@ -211,6 +211,117 @@ if this fails. See the docstrings in the module for details.
 
 Other parts of ViPErLEED are not part of the plugin API, unless documented
 otherwise: use them at your own risk, as they may change without notice.
+
+
+.. _plugin_calc_backends:
+
+Backends for |calc|
+^^^^^^^^^^^^^^^^^^^
+
+The steps of a |calc| run that can be performed by different programs are
+called *roles*: ``phaseshifts``, ``refcalc``, ``deltas``, ``search``, and
+``errorcalc``. An implementation of a role is a *backend*. Users select the
+backend for each role with the :ref:`BACKEND` parameter, by its name or by
+one of its aliases. The built-in backends (e.g., ``tenserleed``) are
+registered in the same way as those of plugins.
+
+Register a backend with key ``calc.backend.<role>.<name>``. Its target must
+be a subclass of the base class for its role, all defined in module
+``viperleed.calc.backends.base``: ``PhaseshiftsBackend``,
+``RefcalcBackend``, ``DeltasBackend``, ``SearchBackend``, or
+``ErrorcalcBackend``. The exceptions are in module
+``viperleed.calc.backends.errors``. The name of
+the backend (the last part of the key) must be the same as its ``name``
+class attribute. For example:
+
+.. code-block:: toml
+
+    [project.entry-points.'viperleed.plugins']
+    'calc.backend.search.jax' = 'viperleed_jax.backend:JaxSearch'
+
+.. code-block:: python
+
+    from viperleed.calc.backends.base import SearchBackend
+    from viperleed.calc.backends.errors import BackendCheckError
+
+    class JaxSearch(SearchBackend):
+        name = 'jax'
+        aliases = ('vlj', 'viperleed-jax')
+        supports_domains = False
+        includes_superpos_and_rfactor = True
+        requires_deltas = False
+        supp_files = ('jax_*.log',)
+
+        def check(self, rpars):
+            ...  # raise BackendCheckError if it can't be used
+
+        def run(self, slab, rpars):
+            ...
+
+ViPErLEED creates an instance of the backend class (without arguments)
+every time it uses it. The class attributes of a backend are:
+
+- ``name``: the unique name of the backend;
+- ``aliases``: alternative names that users may give in :ref:`BACKEND`.
+  Names and aliases are compared ignoring case. They must be unique among
+  the backends for the same role: a backend of a plugin whose name or alias
+  is also the name or an alias of another backend is skipped, with a
+  warning (see also :ref:`plugin_clashes`). Backends that come with
+  ViPErLEED are never skipped;
+- ``supports_domains``: whether the backend can be used in a
+  :ref:`calculation with multiple structural domains<domain_calculation>`
+  (default: ``False``). In this case, ``run`` receives the parameters of
+  the main calculation, whose ``domainParams`` hold those of each domain.
+  Not used for phase shifts, which are calculated for each domain
+  separately;
+- ``supp_files`` and ``out_files``: glob patterns of the files (or
+  directories) produced by the backend in the work directory that should be
+  stored in the :ref:`SUPP<supp_files>` and :ref:`OUT<output_files>`
+  folders at the end of the calculation;
+- ``includes_superpos_and_rfactor`` (only for search backends): whether
+  ``run`` also calculates the I(V) curves of the best structure and their
+  |R factor|, i.e., the work of sections 31 and 12 (default: ``False``).
+  Such a backend must store the |R factor| in ``rpars.last_R``. Sections 31
+  and 12 that directly follow a search in :ref:`RUN` are then skipped.
+- ``requires_deltas`` (only for search backends): whether the search needs
+  the delta amplitudes of section 2 (default: ``True``). If ``False``,
+  section 2 does not run before the searches: a section 2 that comes before
+  a search in :ref:`RUN` is skipped (e.g., ``1-3`` runs ``0 1 3``), with a
+  warning if users list it explicitly. Section 2 still runs if no search
+  follows it (e.g., ``1-2``).
+
+The methods of a backend are:
+
+- ``check(rpars)``: called once, before the first section of the
+  calculation, for each backend that may be used. It should raise
+  ``BackendCheckError``, with a message for users, if the backend cannot be
+  used (e.g., unsupported parameters or missing inputs). The default
+  implementation does nothing;
+- ``run(slab, rpars, ...)``: performs the work. Its signature and return
+  value depend on the role: see the docstrings of the base classes;
+- ``superpos(slab, rpars)`` (only for search backends): calculates the
+  I(V) curves of the best structure found (section 31, superpos), which
+  is part of the search unit. It runs after each search (unless
+  ``includes_superpos_and_rfactor`` is ``True``), and when users request
+  section 31 on their own in :ref:`RUN`. Implement it unless ``run`` already
+  does this work: without it, sections 31 and 12 cannot run on their own;
+- ``numerical_library()``: returns a context manager, entered around every
+  call to ``run`` (and ``superpos``). Use it, for example, to set up the numerical library
+  that your backend needs. The default does nothing.
+
+ViPErLEED logs which backend is used for each role, together with the name
+and version of the package that provides it.
+
+For your own log messages, use the standard :mod:`logging` module, with a
+logger for each of your modules (``logging.getLogger(__name__)``). During a
+|calc| run, the messages of the loggers of your package (e.g.,
+``viperleed_jax`` and all its children) appear in the log file and on the
+console, with the same format and log level (see :ref:`LOG_LEVEL`) as those
+of ViPErLEED, if one of your backends is selected. Do not add handlers
+(e.g., a :class:`logging.StreamHandler`) to your loggers, as is good practice
+for any library: their messages would appear twice on the console during a
+|calc| run. Leave it to the applications that use your package (e.g., your
+own command-line tools) to configure logging.
 
 
 .. note::

@@ -17,6 +17,8 @@ __license__ = 'GPLv3+'
 
 import logging
 
+from viperleed.calc.backends import roles as backend_roles
+
 
 # The name we expect for folders containing TensErLEED Fortran code
 TENSERLEED_FOLDER_NAME = 'TensErLEED'
@@ -33,6 +35,13 @@ NO_VALUE = None
 # are used for them.
 DEFAULTS = {
     # BASIC PARAMETERS
+    'BACKEND': {  # {role: name}, see viperleed.calc.backends
+        backend_roles.DELTAS: 'tenserleed',
+        backend_roles.ERRORCALC: 'tenserleed',
+        backend_roles.PHASESHIFTS: 'eeasisss',
+        backend_roles.REFCALC: 'tenserleed',
+        backend_roles.SEARCH: 'tenserleed',
+        },
     'FILAMENT_WF': {
         'lab6': 2.65,  # This is the default if nothing is given
         'w': 4.5,
