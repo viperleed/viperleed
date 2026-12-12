@@ -63,7 +63,8 @@ reference calculation (e.g., ``2-11``), and reversed ranges (e.g.,
 |     | :ref:`Superpos <super_pos>`      | ``rfactor_superpos``,             |
 |     | results (automatically inserted  | ``rfac_sup``                      |
 |     | after superpos calculation, if   |                                   |
-|     | experimental beam file is found) |                                   |
+|     | experimental beam file is found; |                                   |
+|     | see also :ref:`BACKEND`)         |                                   |
 +-----+----------------------------------+-----------------------------------+
 | 2   | DeltaAmplitudes                  | ``del``, ``delta``, ``deltas``,   |
 |     |                                  | ``delta_calculation``,            |
@@ -74,7 +75,9 @@ reference calculation (e.g., ``2-11``), and reversed ranges (e.g.,
 +-----+----------------------------------+-----------------------------------+
 | 31  | :ref:`Superpos <super_pos>`      | ``sup``, ``super``, ``superpos``  |
 |     | calculation (automatically       |                                   |
-|     | inserted after search)           |                                   |
+|     | inserted after search; performed |                                   |
+|     | by the search backend, see       |                                   |
+|     | :ref:`BACKEND`)                  |                                   |
 +-----+----------------------------------+-----------------------------------+
 | 4   | :ref:`Domain calculation         | ``dom``, ``domain``, ``domains``, |
 |     | <domain_calculation>`            | ``domain_calculation``            |
@@ -135,3 +138,22 @@ and use RUN as normal, without setting it to 4. In that case, the program will
 try to execute the specified segments, and stop if that's not possible (e.g.,
 if no reference calculation was specified, but the Tensors are missing or
 incompatible).
+
+The sections that run also depend on the backends selected with
+:ref:`BACKEND`. Some search backends do not need the delta amplitudes
+(section 2). When such a backend is selected, section 2 does not run before
+a search: ranges skip it (e.g., ``RUN = 1-3`` runs ``0 1 3``), as do the
+default RUN (if RUN is not given) and a domain calculation (index 4), and
+section 2 is not inserted before the search of the next block of
+:ref:`DISPLACEMENTS`. If section 2 is listed explicitly before a search
+(e.g., ``RUN = 1 2 3``), it is skipped, with a warning. Section 2 runs if no
+search follows it (e.g., ``RUN = 1-2``), for example to calculate the delta
+amplitudes for a later run with another search backend.
+
+Superpos (31) is part of the *search unit*, and is performed by the search
+backend selected with :ref:`BACKEND`. Some search backends calculate superpos
+and the |R-factor| (12) as part of the search. When such a backend is
+selected, 31 and 12 are not inserted after a search, and those that directly
+follow a search in RUN are skipped (with a warning, if listed explicitly). If
+such a backend cannot run superpos on its own, giving 31 or 12 without a
+search right before them (e.g., ``RUN = 31``) is an error.
