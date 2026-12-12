@@ -312,6 +312,17 @@ The methods of a backend are:
 ViPErLEED logs which backend is used for each role, together with the name
 and version of the package that provides it.
 
+For your own log messages, use the standard :mod:`logging` module, with a
+logger for each of your modules (``logging.getLogger(__name__)``). During a
+|calc| run, the messages of the loggers of your package (e.g.,
+``viperleed_jax`` and all its children) appear in the log file and on the
+console, with the same format and log level (see :ref:`LOG_LEVEL`) as those
+of ViPErLEED, if one of your backends is selected. Do not add handlers
+(e.g., a :class:`logging.StreamHandler`) to your loggers, as is good practice
+for any library: their messages would appear twice on the console during a
+|calc| run. Leave it to the applications that use your package (e.g., your
+own command-line tools) to configure logging.
+
 
 .. note::
     **For ViPErLEED developers:** the functionality that comes with ViPErLEED

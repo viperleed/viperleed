@@ -1,7 +1,8 @@
 """Module registry of viperleed.calc.backends.
 
 Functions for finding, selecting, checking, and running the backends
-of viperleed.calc. Backends are registered as entry points with keys
+of viperleed.calc, and for showing the log messages of third-party
+ones. Backends are registered as entry points with keys
 'calc.backend.<role>.<name>' (see viperleed.plugins). The backends
 selected for a calculation are in the BACKEND attribute of its Rparams
 (a Backends, i.e., a {role: name} dict).
@@ -41,8 +42,50 @@ _BASES = {
     backend_roles.REFCALC: RefcalcBackend,
     backend_roles.SEARCH: SearchBackend,
     }
+_CALC_LOGGER = logging.getLogger('viperleed.calc')
 _LOGGER = logging.getLogger(__name__)
 
+# The loggers of plugins that attach_plugin_loggers gave the handlers
+# of viperleed.calc: {logger name: (handlers added, previous level)}
+_PLUGIN_LOGGERS = {}
+
+
+def attach_plugin_loggers(rpars, roles=backend_roles.ROLES):
+    """Show the log messages of the third-party backends selected.
+
+    viperleed.calc writes to its log file and to the console only the
+    messages of its own loggers. Give the logger of the top-level
+    package of each third-party backend selected for `roles` (e.g.,
+    'viperleed_jax') the same handlers as the viperleed.calc logger,
+    and its effective level. Built-in backends, which log under
+    viperleed.calc, and backends that cannot be loaded are skipped.
+    Whether the loggers propagate their messages is not changed.
+    Call detach_plugin_loggers to undo.
+
+    It is safe to call this function more than once (e.g., again for
+    a backend selected only for one structural domain): handlers are
+    never added twice to the same logger, so messages are never
+    duplicated, and detach_plugin_loggers restores the state before
+    the first call.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The parameters of the calculation. Its BACKEND attribute
+        holds the names of the backends selected.
+    roles : Iterable of str, optional
+        The roles whose backends should be considered. Default is
+        all the roles.
+
+    Returns
+    -------
+    None.
+    """
+    for package in _get_plugin_packages(rpars, roles):
+        plugin_logger = logging.getLogger(package)
+        added, _ = _PLUGIN_LOGGERS.setdefault(package,
+                                              ([], plugin_logger.level))
+        added.extend(_share_calc_handlers(plugin_logger))
 
 
 def available_backends(role):
@@ -117,6 +160,16 @@ def check_backends(rpars, roles, multi_domain=False):
                 f'Select another one via BACKEND {role} = <name>.'
                 )
         backend_cls().check(rpars)
+
+
+def detach_plugin_loggers():
+    """Undo attach_plugin_loggers: remove handlers, restore levels."""
+    while _PLUGIN_LOGGERS:
+        package, (added, level) = _PLUGIN_LOGGERS.popitem()
+        plugin_logger = logging.getLogger(package)
+        for handler in added:
+            plugin_logger.removeHandler(handler)
+        plugin_logger.setLevel(level)
 
 
 def get_backend_class(role, name):
@@ -473,6 +526,32 @@ def _get_extension_point(role):
     return f'{plugins_api.CALC_BACKEND}.{role}'
 
 
+def _get_plugin_packages(rpars, roles):
+    """Return the top-level packages of selected third-party backends.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The parameters of the calculation. Its BACKEND attribute
+        holds the names of the backends selected.
+    roles : Iterable of str
+        The roles whose backends should be considered.
+
+    Returns
+    -------
+    packages : set of str
+        The names of the top-level packages of the modules defining
+        the classes of the third-party backends selected for `roles`
+        that can be loaded. Never includes 'viperleed', as messages
+        of its loggers would otherwise reach viperleed.calc twice.
+    """
+    own_package = _CALC_LOGGER.name.split('.')[0]
+    packages = {backend_cls.__module__.split('.')[0]
+                for backend_cls in _iter_selected_classes(rpars, roles)}
+    packages.discard(own_package)
+    return packages
+
+
 def _iter_selected_classes(rpars, roles=None):
     """Yield the classes of the backends selected in `rpars`.
 
@@ -574,6 +653,27 @@ def _load_backends(role, backends):
         except UnknownBackendError:
             continue
     return classes
+
+
+def _share_calc_handlers(plugin_logger):
+    """Give `plugin_logger` the handlers and level of viperleed.calc.
+
+    Parameters
+    ----------
+    plugin_logger : logging.Logger
+        The logger that should get the handlers it does not have yet.
+
+    Returns
+    -------
+    added : list of logging.Handler
+        The handlers that were added to `plugin_logger`.
+    """
+    added = [handler for handler in _CALC_LOGGER.handlers
+             if handler not in plugin_logger.handlers]
+    for handler in added:
+        plugin_logger.addHandler(handler)
+    plugin_logger.setLevel(_CALC_LOGGER.getEffectiveLevel())
+    return added
 
 
 def _unknown_backend_message(role, name):

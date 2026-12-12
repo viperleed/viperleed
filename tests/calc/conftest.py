@@ -134,7 +134,9 @@ def factory_fake_backend(fake_plugins):
     exiting its numerical library, in its `calls` list attribute. Its
     check method raises BackendCheckError if `check_error` is given.
     A search backend also implements superpos, unless `superpos` is
-    False. Calls to superpos are also recorded.
+    False. Calls to superpos are also recorded. At teardown, loggers
+    of plugins that were given the handlers of viperleed.calc (see
+    registry.attach_plugin_loggers) are restored.
     """
     def _make(role, name='fake', *, load=True, superpos=True, **attributes):
         attributes = {'check_error': '',
@@ -158,7 +160,8 @@ def factory_fake_backend(fake_plugins):
         if not load:
             return module
         return importlib.import_module(module).Fake
-    return _make
+    yield _make
+    registry.detach_plugin_loggers()  # In case a test attached them
 
 
 @pytest_cases.fixture

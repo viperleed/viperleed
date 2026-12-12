@@ -15,6 +15,7 @@ import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
 
+from viperleed.calc.backends import registry as backends
 from viperleed.calc.backends.errors import BackendCheckError
 from viperleed.calc.classes.rparams.defaults import NO_VALUE
 from viperleed.calc.classes.rparams.domain_params import DomainParameters
@@ -68,6 +69,15 @@ class TestCheckDomainBackends:
         assert domain.rpars.BACKEND['phaseshifts'] == 'fake'
         assert 'Using phaseshifts backend fake' in caplog.text
         assert not domain.rpars.halt
+
+    def test_per_domain_role_logs(self, domain, fake_backend, mocker):
+        """Check that a phase-shift backend of a domain shows its logs."""
+        backend_cls = fake_backend('phaseshifts')
+        domain.rpars.BACKEND['phaseshifts'] = 'fake'
+        attach = mocker.spy(backends, 'attach_plugin_loggers')
+        _check_domain_backends(domain, Rparams())
+        attach.assert_called_once_with(domain.rpars, ('phaseshifts',))
+        assert backend_cls.__module__ in backends._PLUGIN_LOGGERS
 
     def test_same_as_main(self, domain, caplog):
         """Check that nothing happens with the backends of the main."""

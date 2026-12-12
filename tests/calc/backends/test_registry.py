@@ -35,6 +35,116 @@ def fixture_rpars():
     return Rparams()
 
 
+@fixture(name='calc_handler')
+def fixture_calc_handler():
+    """Give the viperleed.calc logger a real handler, and a level."""
+    calc_logger = logging.getLogger('viperleed.calc')
+    handler = _ListHandler()
+    old_level = calc_logger.level
+    calc_logger.addHandler(handler)
+    calc_logger.setLevel(logging.DEBUG)
+    yield handler
+    calc_logger.removeHandler(handler)
+    calc_logger.setLevel(old_level)
+
+
+class TestAttachPluginLoggers:
+    """Tests for the attach_plugin_loggers function."""
+
+    @fixture(name='selected')
+    def fixture_selected(self, fake_backend, rpars):
+        """Select a fake third-party search backend. Return its logger."""
+        backend_cls = fake_backend('search')
+        rpars.BACKEND['search'] = 'fake'
+        return logging.getLogger(backend_cls.__module__)
+
+    def test_builtin(self, rpars, calc_handler):
+        """Check that nothing happens for built-in backends."""
+        registry.attach_plugin_loggers(rpars)
+        assert not registry._PLUGIN_LOGGERS
+
+    def test_level(self, selected, rpars, calc_handler):
+        """Check that the plugin logger gets the level of calc."""
+        logging.getLogger('viperleed.calc').setLevel(logging.WARNING)
+        registry.attach_plugin_loggers(rpars)
+        selected.info('not shown')
+        selected.warning('shown')
+        assert calc_handler.messages == ['shown']
+        assert selected.level == logging.WARNING
+
+    def test_no_duplicates(self, selected, rpars, calc_handler):
+        """Check that handlers are not added twice to the same logger."""
+        registry.attach_plugin_loggers(rpars)
+        registry.attach_plugin_loggers(rpars)
+        selected.info('once')
+        assert calc_handler.messages == ['once']
+        assert selected.handlers.count(calc_handler) == 1
+
+    def test_not_loadable(self, fake_plugins, rpars, calc_handler):
+        """Check that a backend that cannot be loaded is skipped."""
+        module = fake_plugins.add_module('broken', 'raise ImportError\n')
+        fake_plugins.add_distribution('broken-plugin', {
+            'calc.backend.search.broken': f'{module}:Search',
+            })
+        rpars.BACKEND['search'] = 'broken'
+        registry.attach_plugin_loggers(rpars)
+        assert not registry._PLUGIN_LOGGERS
+
+    def test_not_selected(self, fake_backend, rpars, calc_handler):
+        """Check that installed, but not selected, plugins are skipped."""
+        backend_cls = fake_backend('search')
+        registry.attach_plugin_loggers(rpars)
+        plugin_logger = logging.getLogger(backend_cls.__module__)
+        plugin_logger.warning('not shown')
+        assert not calc_handler.messages
+        assert not plugin_logger.handlers
+
+    def test_other_roles(self, selected, rpars, calc_handler):
+        """Check that only the backends of the roles given are used."""
+        registry.attach_plugin_loggers(rpars, roles=('phaseshifts',))
+        selected.warning('not shown')
+        assert not calc_handler.messages
+
+    def test_propagate_unchanged(self, selected, rpars, calc_handler):
+        """Check that propagation of plugin messages is not changed."""
+        registry.attach_plugin_loggers(rpars)
+        assert selected.propagate
+
+    def test_selected(self, selected, rpars, calc_handler):
+        """Check that messages of a selected plugin reach calc handlers."""
+        registry.attach_plugin_loggers(rpars)
+        selected.debug('from the plugin')
+        assert calc_handler.messages == ['from the plugin']
+
+    def test_top_level_package(self, fake_plugins, rpars, calc_handler):
+        """Check that the logger of the whole plugin package is used."""
+        package = fake_plugins.path / 'fake_viperleed_plugin_pkg'
+        package.mkdir()
+        (package / '__init__.py').write_text('', encoding='utf-8')
+        (package / 'backend.py').write_text(
+            'import logging\n'
+            'from viperleed.calc.backends.base import SearchBackend\n'
+            'LOGGER = logging.getLogger(__name__)\n'
+            'class Search(SearchBackend):\n'
+            '    includes_superpos_and_rfactor = True\n'
+            '    name = "pkg"\n'
+            '    def run(self, slab, rpars):\n'
+            '        LOGGER.info("searching")\n',
+            encoding='utf-8',
+            )
+        fake_plugins.add_distribution('pkg-plugin', {
+            'calc.backend.search.pkg': f'{package.name}.backend:Search',
+            })
+        rpars.BACKEND['search'] = 'pkg'
+        try:
+            registry.attach_plugin_loggers(rpars)
+            registry.run_backend('search', None, rpars)
+            assert calc_handler.messages == ['searching']
+            assert list(registry._PLUGIN_LOGGERS) == [package.name]
+        finally:
+            registry.detach_plugin_loggers()
+
+
 class TestAvailableBackends:
     """Tests for the available_backends function."""
 
@@ -141,6 +251,41 @@ class TestCheckBackends:
         rpars.BACKEND['search'] = 'fake'
         with pytest.raises(ValueError, match="Unknown backend role 'bogus'"):
             registry.check_backends(rpars, ['search', 'bogus'])
+
+
+class TestDetachPluginLoggers:
+    """Tests for the detach_plugin_loggers function."""
+
+    @fixture(name='attached')
+    def fixture_attached(self, fake_backend, rpars, calc_handler):
+        """Attach calc handlers to the logger of a fake plugin."""
+        backend_cls = fake_backend('search')
+        rpars.BACKEND['search'] = 'fake'
+        plugin_logger = logging.getLogger(backend_cls.__module__)
+        own_handler = logging.NullHandler()
+        plugin_logger.addHandler(own_handler)
+        plugin_logger.setLevel(logging.ERROR)
+        registry.attach_plugin_loggers(rpars)
+        yield plugin_logger, own_handler
+        plugin_logger.removeHandler(own_handler)
+        plugin_logger.setLevel(logging.NOTSET)
+
+    def test_restored(self, attached, calc_handler):
+        """Check that only the calc handlers are removed."""
+        plugin_logger, own_handler = attached
+        registry.detach_plugin_loggers()
+        plugin_logger.warning('not shown')
+        assert not calc_handler.messages
+        assert plugin_logger.handlers == [own_handler]
+        assert plugin_logger.level == logging.ERROR
+        assert not registry._PLUGIN_LOGGERS
+
+    def test_twice(self, attached):
+        """Check that detaching again does nothing."""
+        plugin_logger, own_handler = attached
+        registry.detach_plugin_loggers()
+        registry.detach_plugin_loggers()
+        assert plugin_logger.handlers == [own_handler]
 
 
 class TestGetBackendClass:
@@ -479,3 +624,16 @@ class TestRunBackend:
             ('run', slab, rpars, {'parent_dir': 'x'}),
             'exit',
             ]
+
+
+class _ListHandler(logging.Handler):
+    """A logging handler that stores the messages it handles."""
+
+    def __init__(self):
+        """Initialize an empty handler."""
+        super().__init__()
+        self.messages = []
+
+    def emit(self, record):
+        """Store the message of `record`."""
+        self.messages.append(record.getMessage())

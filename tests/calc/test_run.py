@@ -266,6 +266,13 @@ class TestRunCalcRestoresLogger:
                 run_logger.removeHandler(handler)
                 handler.close()
 
+    @fixture(name='plugin_logger')
+    def fixture_plugin_logger(self, mocks, fake_backend):
+        """Select a fake third-party search backend. Return its logger."""
+        backend_cls = fake_backend('search')
+        mocks['rpars'].BACKEND['search'] = 'fake'
+        return logging.getLogger(backend_cls.__module__)
+
     def test_level_after_success(self, mocks, entry_level):
         """Check that the level is restored after a normal return."""
         run_calc()
@@ -296,6 +303,28 @@ class TestRunCalcRestoresLogger:
             run_calc()
         assert run_logger.level == entry_level
         assert run_logger.handlers == handlers_before
+
+    def test_plugin_logged(self, mocks, plugin_logger, tmp_path):
+        """Check that a selected plugin logs to the calc log file."""
+        def _section_loop(*_):
+            plugin_logger.warning('message from the plugin')
+            return 0, 'recorder'
+        mocks['section'].side_effect = _section_loop
+        run_calc(console_output=False)
+        (log_file,) = tmp_path.glob('viperleed-calc-*.log')
+        assert 'message from the plugin' in log_file.read_text()
+        assert not plugin_logger.handlers
+
+    @parametrize(exc=(RuntimeError, KeyboardInterrupt))
+    def test_plugin_logger_after_exception(self, mocks, plugin_logger, exc):
+        """Check that plugin loggers are restored if an exception escapes."""
+        def _section_loop(*_):
+            assert plugin_logger.handlers
+            raise exc
+        mocks['section'].side_effect = _section_loop
+        with pytest.raises(exc):
+            run_calc(console_output=False)
+        assert not plugin_logger.handlers
 
 
 class TestFinalizeOnEarlyExit:
