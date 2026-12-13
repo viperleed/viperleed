@@ -19,11 +19,11 @@ import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
 
+from viperleed.calc.backends import registry
+from viperleed.calc.backends import roles as backend_roles
 from viperleed.calc.backends.base import SearchBackend
 from viperleed.calc.backends.errors import BackendCheckError
 from viperleed.calc.backends.errors import UnknownBackendError
-from viperleed.calc.backends import registry
-from viperleed.calc.backends import roles as backend_roles
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.plugins import _registry
 from viperleed.plugins import api as plugins_api
