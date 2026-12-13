@@ -19,7 +19,6 @@ __license__ = 'GPLv3+'
 
 from collections.abc import Sequence
 from contextlib import nullcontext
-import copy
 from functools import partialmethod, wraps
 import logging
 from pathlib import Path
@@ -60,7 +59,6 @@ from viperleed.calc.lib.woods_notation import readWoodsNotation
 from viperleed.calc.sections.calc_section import CalcSection as Section
 
 from .checker import ParametersChecker
-from .errors import ParameterBooleanConversionError
 from .errors import ParameterConversionError
 from .errors import ParameterError
 from .errors import ParameterFloatConversionError
@@ -75,6 +73,7 @@ from .errors import ParameterRangeError
 from .errors import ParameterUnknownFlagError
 from .errors import ParameterValueError
 from .errors import SuperfluousParameterError
+from .interpreter_base import InterpreterBase
 from .known_parameters import KNOWN_PARAMS, is_deprecated, warn_if_deprecated
 from .utils import Assignment, NumericBounds, POSITIVE_FLOAT, POSITIVE_INT
 
@@ -192,7 +191,8 @@ def _with_dynamic_methods(cls):
 # Methods are public, but are very rarely used. Most of the times
 # they are used via the .interpret() interface.
 @_with_dynamic_methods
-class ParameterInterpreter:  # pylint: disable=too-many-public-methods
+# pylint: disable-next=too-many-public-methods
+class ParameterInterpreter(InterpreterBase):
     """Class to interpret parameters from the PARAMETERS file.
 
     To add a new parameter, add a method with the name
@@ -209,15 +209,9 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
         'p1', 'p2', 'pm', 'pg', 'cm', 'rcm', 'pmm', 'pmg', 'pgg', 'cmm',
         'rcmm', 'p4', 'p4m', 'p4g', 'p3', 'p3m1', 'p31m', 'p6', 'p6m']
 
-    bool_synonyms = {
-        True: {'true', 'yes', '1', 't', 'y', 'on', 'enable', '.true.'},
-        False: {'false', 'no', '0', 'f', 'n', 'off', 'disable', '.false.'}
-        }
-
     def __init__(self, rpars):
         """Initialize interpreter instance from an Rparams."""
-        self.rpars = rpars
-        self.slab = None
+        super().__init__(rpars)
         self._param_names = []  # In precedence order
 
         # Some flags
@@ -311,171 +305,6 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
             )
         self.rpars.setHaltingLevel(1)
 
-    # ---------- Methods for interpreting simple parameters -----------
-    # Disable pylint warning since, while 6 is a bit many, we can't
-    # really do much better than this. Merging some in a container
-    # does not seem clearer.
-    # pylint: disable-next=too-many-arguments
-    def interpret_bool_parameter(self, assignment,
-                                 allowed_values=None,
-                                 param=None, return_only=False,
-                                 no_flags=False):
-        """Set a parameter to a boolean value.
-
-        Parameters
-        ----------
-        assignment : Assignment
-            The assignment of the parameter, read from PARAMETERS.
-        allowed_values : dict, optional
-            Additional string values which should be interpreted as
-            False or True. E.g. by default, 'f' and 'false' are False,
-            't' and 'true' are True. Keys should be True and False,
-            values are Sequences of acceptable strings.
-        param : str, optional
-            The name of the parameter in PARAMETERS, if it differs
-            from assignment.parameter. Also used as attribute name
-            for self.rpars. Default is None.
-        return_only: bool, optional
-            If True, only return the value of the parameter, but do
-            not set it. Default is False.
-        no_flags : bool, optional
-            If True, complain if assignment has flags. Default is
-            False.
-
-        Returns
-        -------
-        value : bool
-            The value of the parameter.
-
-        Raises
-        ------
-        ValueError
-            If allowed_values contains keys other than True and False.
-        ValueError
-            If allowed_values contains identical aliases for True
-            and False.
-        ParameterUnknownFlagError
-            When assignment has flags but no_flag is True.
-        ParameterBooleanConversionError
-            If the string value of the parameter does not
-            have an acceptable boolean correspondent.
-        """
-        if allowed_values is None:
-            allowed_values = {}
-        if no_flags:
-            self._ensure_no_flags_assignment(assignment, param)
-
-        _bool_synonyms = copy.deepcopy(self.bool_synonyms)
-        for option, values in allowed_values.items():
-            try:
-                _bool_synonyms[option].update(v.lower() for v in values)
-            except KeyError:
-                raise ValueError(f'Unexpected option={option} '
-                                 'in allowed_values') from None
-
-        # Make sure there is no intersection between the two sets
-        if set(_bool_synonyms[True]) & set(_bool_synonyms[False]):
-            raise ValueError('The sets of allowed values for '
-                             'True and False must not overlap')
-
-        # Check if the value is in the allowed ones
-        str_value = assignment.value.lower()
-        try:
-            value = next(bool_ for bool_, synonyms in _bool_synonyms.items()
-                         if str_value in synonyms)
-        except StopIteration:  # Value is invalid
-            self.rpars.setHaltingLevel(1)
-            raise ParameterBooleanConversionError(assignment.parameter,
-                                                  assignment.value) from None
-
-        param = param or assignment.parameter
-        if not return_only:
-            setattr(self.rpars, param.upper(), value)
-        return value
-
-    # Disable pylint warning since, while 6 is a bit many, we can't
-    # really do much better than this. Merging some in a container
-    # does not seem clearer.
-    # pylint: disable-next=too-many-arguments
-    def interpret_numerical_parameter(self, assignment,
-                                      param=None, return_only=False,
-                                      bounds=NumericBounds(),                   # TODO: ideally one could default to actually using the limits known from self.rpars.get_limits!
-                                      no_flags=False):
-        """Set a parameter to a numeric (int or float) value.
-
-        Parameters
-        ----------
-        assignment : Assignment
-            The assignment of the parameter, read from PARAMETERS.
-        param : str, optional
-            The name of the parameter in PARAMETERS, if it differs
-            from assignment.parameter. Also used as attribute name
-            for self.rpars. Default is None.
-        return_only: bool, optional
-            If True, only return the value of the parameter, but
-            do not set it. Default is False.
-        bounds : NumericBounds, optional
-            Acceptable limits for value, and what to do in case an
-            out-of-bounds value is given. Default is an unbounded
-            float.
-        no_flags : bool, optional
-            If True, complain if assignment has flags. Default is
-            False.
-
-        Returns
-        ----------
-        value : int or float
-            The interpreted value.
-
-        Raises
-        ------
-        ParameterFloatConversionError
-            When conversion of a float-type value to float fails.
-        ParameterIntConversionError
-            When conversion of a int-type value to int fails.
-        ParameterRangeError
-            When a the value falls outside the constraints of bounds.
-        ParameterUnknownFlagError
-            When assignment has flags but no_flag is True.
-        """
-        if no_flags:
-            self._ensure_no_flags_assignment(assignment, param)
-        type_ = bounds.type_
-        exc_cls = (ParameterFloatConversionError if type_ is float
-                   else ParameterIntConversionError)
-        exc = exc_cls(assignment.parameter, assignment.value)
-
-        try:
-            # First convert to float. Necessary for, e.g., 1e6 as int
-            float_value = float(assignment.value)
-        except ValueError:
-            self.rpars.setHaltingLevel(1)
-            raise exc from None
-
-        value = type_(float_value)
-        if type_ is int and not np.isclose(value, float_value):
-            raise exc
-
-        in_range = all(bounds.is_in_range(value))
-        if not in_range and bounds.fail:
-            self.rpars.setHaltingLevel(1)
-            out_of_range = bounds.format_out_of_range(value)
-            raise ParameterRangeError(assignment.parameter,
-                                      message=out_of_range)
-
-        if not in_range:
-            in_range_value = bounds.make_in_range(value)
-            out_of_range = bounds.format_out_of_range(value)
-            _LOGGER.warning(f'PARAMETERS file: {assignment.parameter}: '
-                            f'{out_of_range}. '
-                            f'Value will be set to {in_range_value}.')
-            value = in_range_value
-
-        param = param or assignment.parameter
-        if not return_only:
-            setattr(self.rpars, param.upper(), value)
-        return value
-
     @classmethod
     def _make_methods(cls, wrapped, kwargs_names, new_methods_info):
         """Dynamically add methods for this class.
@@ -534,52 +363,6 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
         cls._make_methods(cls.interpret_numerical_parameter,
                           ('bounds',),
                           _SIMPLE_NUMERICAL_PARAMS)
-
-    # ----- Methods to make sure no extra flags/values are given ------
-    def _ensure_single_flag_assignment(self, assignment, param=None,
-                                       message=None,
-                                       must_have_exaclty_one=True):
-        """Raise if assignment contains multiple or, optionally, no flags."""
-        if param is None:
-            param = assignment.parameter
-        if must_have_exaclty_one and not assignment.flag:
-            self.rpars.setHaltingLevel(1)
-            raise ParameterNeedsFlagError(param, message)
-        if message is None:
-            message = assignment.flags_str
-        if assignment.other_flags:
-            self.rpars.setHaltingLevel(1)
-            raise ParameterUnknownFlagError(param, message)
-
-    def _ensure_single_value_assignment(self, assignment, param=None):
-        """Raise if assignment contains multiple values."""
-        n_values = len(assignment.values)
-        if param is None:
-            param = assignment.parameter
-        if not n_values:
-            self.rpars.setHaltingLevel(1)
-            raise ParameterHasNoValueError(param)
-        if n_values != 1:
-            self.rpars.setHaltingLevel(1)
-            raise ParameterNumberOfInputsError(param, (n_values, 1))
-
-    def _ensure_no_flags_assignment(self, assignment, param=None):
-        """Raise if assignment contains any flag."""
-        if param is None:
-            param = assignment.parameter
-        if assignment.flags:
-            self.rpars.setHaltingLevel(1)
-            raise ParameterUnknownFlagError(param, assignment.flag)
-
-    def _ensure_simple_assignment(self, assignment, param=None):
-        """Raise if assignment is not simple (i.e., one value, no flags)."""
-        self._ensure_no_flags_assignment(assignment, param)
-        self._ensure_single_value_assignment(assignment, param)
-
-    def _ensure_single_flag_and_value_assignment(self, assignment, param=None):
-        """Raise if assignment does not have a single flag--value pair."""
-        self._ensure_single_flag_assignment(assignment, param)
-        self._ensure_single_value_assignment(assignment, param)
 
     # ----------- Methods to interpret individual parameters ----------
     def interpret_average_beams(self, assignment):                              # TODO: Issue #135
@@ -1987,17 +1770,6 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
             self.rpars.setHaltingLevel(3)
             raise ParameterUnknownFlagError(param, message=msg)
 
-    def _get_flag_value_from_pair(self, param, flag_value_pair):
-        """Return lowercase flag and value from a pair, or complain."""
-        try:
-            flag, value = (s.strip()
-                           for s in flag_value_pair.lower().strip().split())
-        except ValueError:
-            err_ = f'Expected "flag value" pairs, found "{flag_value_pair}"'
-            self.rpars.setHaltingLevel(1)
-            raise ParameterNumberOfInputsError(param, message=err_) from None
-        return flag, value
-
     def _get_valid_slab_element_from_flag(self, param, assignment):
         """Return a valid POSCAR element from assignment; raise otherwise."""
         element = assignment.flag.capitalize()
@@ -2122,3 +1894,7 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
         except ValueError:
             self.rpars.setHaltingLevel(1)
             raise ParameterFloatConversionError(param, matrix) from None
+
+    def _set_parameter_value(self, param, value):
+        """Store `value` as the attribute of self.rpars called `param`."""
+        setattr(self.rpars, param.upper(), value)
