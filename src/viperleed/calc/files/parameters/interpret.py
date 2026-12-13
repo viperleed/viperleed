@@ -75,6 +75,10 @@ from .errors import ParameterValueError
 from .errors import SuperfluousParameterError
 from .interpreter_base import InterpreterBase
 from .known_parameters import KNOWN_PARAMS, is_deprecated, warn_if_deprecated
+from .plugin_parameters import UNKNOWN_PARAMETER_HINT
+from .plugin_parameters import get_declared_parameters
+from .plugin_parameters import get_plugin_distribution
+from .plugin_parameters import get_selected_plugins
 from .utils import Assignment, NumericBounds, POSITIVE_FLOAT, POSITIVE_INT
 
 if CAN_PLOT:
@@ -197,6 +201,10 @@ class ParameterInterpreter(InterpreterBase):
 
     To add a new parameter, add a method with the name
     'interpret_<param>' and with a single assignment argument.
+
+    Parameters of plugins are interpreted by the PluginParameters of
+    the plugin that declares them, if one of the backends selected
+    comes from the same plugin. They are ignored otherwise.
     """
 
     domains_ignore_params = {
@@ -213,6 +221,8 @@ class ParameterInterpreter(InterpreterBase):
         """Initialize interpreter instance from an Rparams."""
         super().__init__(rpars)
         self._param_names = []  # In precedence order
+        self._plugin_interpreters = None  # {plugin: PluginParameters}
+        self._plugin_params = {}  # {param: plugin}, of all plugins
 
         # Some flags
         self._search_conv_read = False
@@ -221,6 +231,7 @@ class ParameterInterpreter(InterpreterBase):
         """Interpret all known parameters using slab."""
         self.slab = slab
         self._search_conv_read = False
+        self._plugin_interpreters = None  # Created after BACKEND
 
         log_context = (logger_silent(_LOGGER, logging.ERROR) if silent
                        else nullcontext)
@@ -237,6 +248,10 @@ class ParameterInterpreter(InterpreterBase):
             # Make sure there is no inconsistent combination of parameters
             checker = ParametersChecker()
             checker.check_parameter_conflicts(self.rpars)
+            # Also for the plugins used. This also sets the defaults
+            # of the parameters of plugins that were not given.
+            for interpreter in self._get_plugin_interpreters().values():
+                interpreter.check_parameter_conflicts()
 
     # ----------------  Helper methods for interpret() ----------------
     def _complain_if_invalid_param_in_domain_calc(self, param):
@@ -260,14 +275,45 @@ class ParameterInterpreter(InterpreterBase):
             )
         yield from flat_params
 
+    def _get_plugin_interpreters(self):
+        """Return the PluginParameters of the plugins used, by name."""
+        if self._plugin_interpreters is None:
+            self._plugin_interpreters = {
+                plugin: cls(self.rpars)
+                for plugin, cls in get_selected_plugins(self.rpars).items()
+                }
+        for interpreter in self._plugin_interpreters.values():
+            interpreter.slab = self.slab
+        return self._plugin_interpreters
+
     def _interpret_param(self, param, assignment):
         """Interpret the value of a single PARAMETER if known, or complain."""
+        plugin = self._plugin_params.get(param)
+        if plugin is not None:
+            self._interpret_plugin_param(plugin, param, assignment)
+            return
         interpreter = getattr(self, f'interpret_{param.lower()}', None)
         if interpreter is None:
             # Complain about unknown parameter
             self.rpars.setHaltingLevel(2)
-            raise ParameterNotRecognizedError(param)
+            message = f'Parameter not recognized. {UNKNOWN_PARAMETER_HINT}'
+            raise ParameterNotRecognizedError(param, message=message)
         interpreter(assignment)
+
+    def _interpret_plugin_param(self, plugin, param, assignment):
+        """Interpret a parameter of `plugin`, if it is used."""
+        interpreter = self._get_plugin_interpreters().get(plugin)
+        if interpreter is None:
+            distribution = get_plugin_distribution(plugin)
+            _LOGGER.warning(
+                f'PARAMETERS file: {param} is ignored. It is a parameter of '
+                f'plugin {plugin!r} (from {distribution}), but none of the '
+                'backends of this plugin is selected. Select one via '
+                'BACKEND <role> = <name>.'
+                )
+            self.rpars.setHaltingLevel(1)
+            return
+        getattr(interpreter, f'interpret_{param.lower()}')(assignment)
 
     def _skip_default_sections(self):
         """Remove from the default RUN the sections that do not run.
@@ -289,6 +335,11 @@ class ParameterInterpreter(InterpreterBase):
             p for p in KNOWN_PARAMS
             if p in self.rpars.readParams and p not in self._param_names
             )
+        # Parameters of plugins last: they may need the core ones.
+        # Find them once here, rather than for each assignment.
+        self._plugin_params = get_declared_parameters()
+        self._param_names.extend(p for p in self._plugin_params
+                                 if p in self.rpars.readParams)
 
     def _warn_skipped_section(self, section):
         """Warn that a section given explicitly in RUN will not run."""

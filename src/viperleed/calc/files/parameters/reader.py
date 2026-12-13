@@ -26,8 +26,9 @@ from viperleed.calc.lib.string_utils import strip_comments
 from .errors import MissingEqualsError
 from .errors import ParameterHasNoValueError
 from .errors import ParameterNotRecognizedError
-from .known_parameters import did_you_mean
-from .known_parameters import from_alias
+from .plugin_parameters import UNKNOWN_PARAMETER_HINT
+from .plugin_parameters import did_you_mean
+from .plugin_parameters import from_alias
 from .utils import Assignment
 
 
@@ -46,10 +47,13 @@ class ParametersReader(InputFileReader):
         try:
             close_match = did_you_mean(param)
         except ParameterNotRecognizedError:
-            # No close match. Stick to the original exception
-            raise exc from None
+            # No close match. Stick to the original message
+            new_message = f'{exc.message}. {UNKNOWN_PARAMETER_HINT}'
+            raise ParameterNotRecognizedError(exc.parameter,
+                                              message=new_message) from None
         new_message = (f'{exc.message} (at line {self._current_line}). '
-                       f'Did you mean {close_match!r}?')
+                       f'Did you mean {close_match!r}? '
+                       f'{UNKNOWN_PARAMETER_HINT}')
         raise ParameterNotRecognizedError(exc.parameter, message=new_message)
 
     def _complain_about_missing_equals(self, line):

@@ -3,22 +3,25 @@
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-10-17'
 __license__ = 'GPLv3+'
 
 import logging
+import sys
 
 import pytest
-from pytest_cases import fixture, parametrize_with_cases
+from pytest_cases import fixture, parametrize, parametrize_with_cases
 
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.files.parameters.errors import ParameterHasNoValueError
 from viperleed.calc.files.parameters.errors import ParameterNotRecognizedError
+from viperleed.calc.files.parameters.interpret import interpret
 from viperleed.calc.files.parameters.read import read, update
 from viperleed.calc.files.parameters.reader import ParametersReader
 from viperleed.calc.files.parameters.reader import RawLineParametersReader
 from viperleed.calc.files.parameters.utils import Assignment
+from viperleed.plugins import api as plugins_api
 
 from ....helpers import duplicate_all
 from ....helpers import exclude_tags
@@ -101,6 +104,80 @@ class TestReadFailing:
         with pytest.raises(ParameterNotRecognizedError) as exc:
             read_parameters(args)
         assert exc.match(".*ENERGEIS:\n.*Did you mean 'THEO_ENERGIES'?")
+
+
+class TestReadPluginParameters:
+    """Tests for reading parameters of plugins from PARAMETERS."""
+
+    _unknown = {  # contents, match_
+        'no close match': ('XYZXYZ = 1', 'not recognized. If this is a'),
+        'close match': ('THEO_ENERGEIS = 1', "THEO_ENERGIES'. If this is a"),
+        'plugin typo': ('FAKE_BOOOL = 1', "Did you mean 'FAKE_BOOL'"),
+        }
+
+    @fixture(name='modules')
+    def fixture_modules(self, fake_plugin_parameters):
+        """Register a fake plugin, and return its modules."""
+        return fake_plugin_parameters()
+
+    @fixture(name='write_parameters')
+    def factory_write_parameters(self, tmp_path):
+        """Return a function that writes a PARAMETERS file."""
+        def _write(contents):
+            work = tmp_path / 'work'
+            work.mkdir()
+            fpath = work / 'PARAMETERS'
+            fpath.write_text(contents, encoding='utf-8')
+            return fpath
+        return _write
+
+    def test_backend_not_imported(self, modules, write_parameters):
+        """Check that reading imports only the parameters of plugins."""
+        fpath = write_parameters('BACKEND search = fakesearch\n'
+                                 'FAKE_NUMBER = 3\n'
+                                 'FAKE_BOOL = T\n')
+        read(fpath)
+        assert modules['parameters'] in sys.modules
+        assert modules['backend'] not in sys.modules
+
+    def test_backend_not_selected_not_imported(self, modules,
+                                               write_parameters):
+        """Check that backends of plugins not used are not imported."""
+        fpath = write_parameters('FAKE_NUMBER = 3\n')
+        rpars = read(fpath)
+        interpret(rpars)
+        assert not rpars.backend_settings
+        assert modules['parameters'] in sys.modules
+        assert modules['backend'] not in sys.modules
+
+    @pytest.mark.usefixtures('modules')
+    def test_no_plugins(self, write_parameters):
+        """Check that plugin parameters are unknown if disabled."""
+        plugins_api.set_third_party_enabled(False)
+        fpath = write_parameters('FAKE_BOOL = True\n')
+        with pytest.raises(ParameterNotRecognizedError, match='--no-plugins'):
+            read(fpath)
+
+    @pytest.mark.usefixtures('modules')
+    def test_read(self, write_parameters):
+        """Check that plugin parameters are read via their aliases."""
+        fpath = write_parameters('fake_switch = yes\n'
+                                 'FAKE_LIST a = 1\n'
+                                 'FakeList b = 2\n')
+        rpars = read(fpath)
+        assert rpars.readParams == {
+            'FAKE_BOOL': [Assignment('yes', 'FAKE_BOOL')],
+            'FAKE_LIST': [Assignment('1', 'FAKE_LIST', flags_str='a'),
+                          Assignment('2', 'FAKE_LIST', flags_str='b')],
+            }
+
+    @parametrize('contents,match_', _unknown.values(), ids=_unknown)
+    @pytest.mark.usefixtures('modules')
+    def test_unknown(self, contents, match_, write_parameters):
+        """Check the hints for unknown parameters."""
+        fpath = write_parameters(contents)
+        with pytest.raises(ParameterNotRecognizedError, match=match_):
+            read(fpath)
 
 
 class TestUpdate:

@@ -9,6 +9,7 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-06-09'
 __license__ = 'GPLv3+'
 
+import importlib
 import logging
 import os
 from pathlib import Path
@@ -115,6 +116,122 @@ class TestInterpreterBasics:
         """Check complaints when an invalid synonym dict is passed."""
         with pytest.raises(ValueError):
             interpreter.interpret_bool_parameter(None, aliases)
+
+    def test_unknown_param_hint(self, interpreter):
+        """Check that unknown parameters hint at plugins."""
+        # pylint: disable=protected-access
+        with pytest.raises(err.ParameterNotRecognizedError, match='plugin'):
+            interpreter._interpret_param('UNKNOWN_PARAMETER', None)
+
+
+class TestInterpretPluginParameters:
+    """Tests for interpreting parameters of plugins."""
+
+    @fixture(name='rpars')
+    def fixture_rpars(self, fake_plugin_parameters):
+        """Return an Rparams, with a fake plugin installed."""
+        fake_plugin_parameters()
+        return Rparams()
+
+    @fixture(name='uses_plugin')
+    def fixture_uses_plugin(self, rpars):
+        """Select in rpars the backend of the fake plugin."""
+        self._add(rpars, 'BACKEND', 'fakesearch', flags_str='search')
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_check_conflicts(self, rpars):
+        """Check that the _check_ methods of plugins are called."""
+        self._add(rpars, 'FAKE_NUMBER', '3')
+        with pytest.raises(err.ParameterConflictError):
+            parameters.interpret(rpars)
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_declared_found_once(self, rpars, mocker):
+        """Check that parameters of plugins are not found for each line."""
+        self._add(rpars, 'FAKE_BOOL', 'yes')
+        self._add(rpars, 'FAKE_LIST', 'one', flags_str='a')
+        self._add(rpars, 'FAKE_LIST', 'two', flags_str='b')
+        # The module, not function parameters.interpret
+        interpreter_cls = parameters.ParameterInterpreter
+        module = importlib.import_module(interpreter_cls.__module__)
+        find = mocker.spy(module, 'get_declared_parameters')
+        parameters.interpret(rpars)
+        find.assert_called_once_with()
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_defaults(self, rpars):
+        """Check that defaults are set for the plugins selected."""
+        parameters.interpret(rpars)
+        assert rpars.backend_settings == {
+            'fake': {'FAKE_BOOL': False, 'FAKE_LIST': []}
+            }
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_interpret(self, rpars):
+        """Check interpretation of parameters of a selected plugin."""
+        self._add(rpars, 'FAKE_BOOL', 'yes')
+        self._add(rpars, 'FAKE_NUMBER', '3')
+        parameters.interpret(rpars)
+        assert rpars.backend_settings['fake'] == {'FAKE_BOOL': True,
+                                                  'FAKE_LIST': [],
+                                                  'FAKE_NUMBER': 3}
+        assert not rpars.halt
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_invalid(self, rpars):
+        """Check that errors of plugin interpreters are raised."""
+        self._add(rpars, 'FAKE_NUMBER', '30')
+        with pytest.raises(err.ParameterRangeError):
+            parameters.interpret(rpars)
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_multiple_assignments(self, rpars):
+        """Check that all assignments are interpreted, in order."""
+        self._add(rpars, 'FAKE_LIST', 'one', flags_str='a')
+        self._add(rpars, 'FAKE_LIST', 'two', flags_str='b')
+        parameters.interpret(rpars)
+        assert rpars.backend_settings['fake']['FAKE_LIST'] == [('a', 'one'),
+                                                               ('b', 'two')]
+
+    def test_not_selected(self, rpars, caplog):
+        """Check that parameters of plugins not selected are ignored."""
+        caplog.set_level(logging.WARNING)
+        self._add(rpars, 'FAKE_BOOL', 'yes')
+        parameters.interpret(rpars)
+        assert not rpars.backend_settings
+        assert 'FAKE_BOOL is ignored' in caplog.text
+        assert "plugin 'fake' (from fake-plugin-fake 1.0)" in caplog.text
+        assert rpars.halt == 1
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_order(self, rpars):
+        """Check that parameters of plugins come after the core ones."""
+        self._add(rpars, 'FAKE_BOOL', 'yes')
+        self._add(rpars, 'V0_IMAG', '5')
+        self._add(rpars, 'RUN', '1')
+        interpreter = parameters.ParameterInterpreter(rpars)
+        # pylint: disable-next=protected-access
+        interpreter._update_param_order()
+        # pylint: disable-next=protected-access
+        assert interpreter._param_names == ['BACKEND', 'RUN',
+                                            'V0_IMAG', 'FAKE_BOOL']
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_settings_inherited(self, rpars):
+        """Check that existing values are kept, if not given again."""
+        rpars.backend_settings['fake'] = {'FAKE_NUMBER': 5}
+        self._add(rpars, 'FAKE_BOOL', 'true')
+        parameters.interpret(rpars)
+        assert rpars.backend_settings['fake'] == {'FAKE_BOOL': True,
+                                                  'FAKE_LIST': [],
+                                                  'FAKE_NUMBER': 5}
+
+    @staticmethod
+    def _add(rpars, param, value, flags_str=''):
+        """Add an assignment of `param` to rpars.readParams."""
+        rpars.readParams[param].append(
+            Assignment(value, param, flags_str=flags_str)
+            )
 
 
 class _TestInterpretBase:
