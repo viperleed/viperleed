@@ -291,7 +291,7 @@ class TestDetachPluginLoggers:
 class TestGetBackendClass:
     """Tests for the get_backend_class function."""
 
-    _not_loadable = {  # module source, attribute, match
+    _not_loadable = {  # module source, attribute, match_
         'import fails': ('raise RuntimeError("broken")\n', 'Base',
                          'RuntimeError: broken'),
         'not a subclass': (None, 'Base', 'not a subclass of SearchBackend'),
@@ -316,16 +316,16 @@ class TestGetBackendClass:
         with pytest.raises(UnknownBackendError, match="'other'.*differs"):
             registry.get_backend_class('search', 'mismatch')
 
-    @parametrize('source,attribute,match', _not_loadable.values(),
+    @parametrize('source,attribute,match_', _not_loadable.values(),
                  ids=_not_loadable)
-    def test_not_loadable(self, source, attribute, match, fake_plugins):
+    def test_not_loadable(self, source, attribute, match_, fake_plugins):
         """Check complaints for a backend that cannot be loaded."""
         module = fake_plugins.add_module('broken', source)
         fake_plugins.add_distribution('broken-plugin', {
             'calc.backend.search.broken': f'{module}:{attribute}',
             }, version='2.5')
         with pytest.raises(UnknownBackendError,
-                           match=rf'broken-plugin 2\.5.*{match}'):
+                           match=rf'broken-plugin 2\.5.*{match_}'):
             registry.get_backend_class('search', 'broken')
 
     def test_search_without_superpos(self, fake_backend):

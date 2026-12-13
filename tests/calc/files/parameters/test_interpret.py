@@ -268,7 +268,7 @@ class TestBackend(_TestInterpretBase):
         'case': ('refcalc', 'TensErLEED', 'refcalc', 'tenserleed'),
         'flag case': ('PhaseShifts', 'eeasisss', 'phaseshifts', 'eeasisss'),
         }
-    invalid = {  # flag, value, exception, match
+    invalid = {  # flag, value, exception, match_
         'no flag': ('', 'tenserleed', err.ParameterNeedsFlagError, None),
         'two flags': ('search refcalc', 'tenserleed',
                       err.ParameterUnknownFlagError, None),
@@ -296,10 +296,10 @@ class TestBackend(_TestInterpretBase):
             'RUN',
             ]
 
-    @parametrize('flag,val,exc,match', invalid.values(), ids=invalid)
-    def test_interpret_invalid(self, flag, val, exc, match, interpreter):
+    @parametrize('flag,val,exc,match_', invalid.values(), ids=invalid)
+    def test_interpret_invalid(self, flag, val, exc, match_, interpreter):
         """Ensure invalid BACKEND raises exceptions."""
-        self.check_raises(interpreter, val, exc, exc_match=match,
+        self.check_raises(interpreter, val, exc, exc_match=match_,
                           flags_str=flag)
 
     @parametrize('flag,val,role,expect', valid.values(), ids=valid)
