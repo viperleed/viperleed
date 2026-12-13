@@ -127,6 +127,26 @@ class TestInterpreterBasics:
 class TestInterpretPluginParameters:
     """Tests for interpreting parameters of plugins."""
 
+    @fixture(name='plugin_logs')
+    def fixture_plugin_logs(self, rpars, fake_plugins, monkeypatch,
+                            calc_handler):
+        """Make the fake plugin log. Return the messages of calc."""
+        module = importlib.import_module(
+            f'{fake_plugins.module_prefix}fake_parameters'
+            )
+        plugin_logger = logging.getLogger(module.__name__)
+        monkeypatch.setattr(
+            module.FakeParameters, 'interpret_fake_bool',
+            lambda _, assignment: plugin_logger.warning(assignment.value),
+            raising=True,
+            )
+        monkeypatch.setattr(
+            module.FakeParameters, '_check_logs',
+            lambda _: plugin_logger.warning('checked'),
+            raising=False,
+            )
+        return calc_handler.messages
+
     @fixture(name='rpars')
     def fixture_rpars(self, fake_plugin_parameters):
         """Return an Rparams, with a fake plugin installed."""
@@ -183,6 +203,20 @@ class TestInterpretPluginParameters:
         self._add(rpars, 'FAKE_NUMBER', '30')
         with pytest.raises(err.ParameterRangeError):
             parameters.interpret(rpars)
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_logs_shown(self, rpars, plugin_logs):
+        """Check that messages of plugins reach the handlers of calc."""
+        self._add(rpars, 'FAKE_BOOL', 'interpreted')
+        parameters.interpret(rpars)
+        assert plugin_logs == ['interpreted', 'checked']
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_logs_silent(self, rpars, plugin_logs):
+        """Check that messages of plugins are silenced like calc ones."""
+        self._add(rpars, 'FAKE_BOOL', 'interpreted')
+        parameters.interpret(rpars, silent=True)
+        assert not plugin_logs
 
     @pytest.mark.usefixtures('uses_plugin')
     def test_multiple_assignments(self, rpars):

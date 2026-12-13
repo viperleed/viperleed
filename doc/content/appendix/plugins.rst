@@ -408,7 +408,8 @@ one of the exceptions in ``viperleed.calc.files.parameters.errors`` (e.g.,
 interpreted, ViPErLEED calls all the methods whose name starts with
 ``_check_``, without arguments. They should raise (e.g., a
 ``ParameterConflictError``) if the values of the parameters do not fit
-together.
+together. As for backends, the log messages of your package emitted by
+these methods are shown like those of ViPErLEED, if your plugin is used.
 
 Your backends find the values of your parameters, including the defaults
 of those that are not given, in ``rpars.backend_settings[<name>]``, e.g.,

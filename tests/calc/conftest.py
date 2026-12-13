@@ -8,6 +8,9 @@ ag100
     A Ag(100) slab, an Rparams, and a TestInfo.
 ag100_with_displacements_and_offsets
     A Ag(100) Slab and an Rparams, after reading a DISPLACEMENTS block.
+calc_handler
+    A handler of the viperleed.calc logger (at DEBUG level) that
+    stores the messages it handles in its `messages` attribute.
 fake_backend (factory)
     Register a fake third-party backend, and return its class.
 fake_plugin_parameters (factory)
@@ -34,6 +37,7 @@ __created__ = '2023-02-28'
 __license__ = 'GPLv3+'
 
 import importlib
+import logging
 from pathlib import Path
 from string import Template
 
@@ -46,6 +50,7 @@ from viperleed.calc.files import displacements
 from viperleed.calc.files import vibrocc
 from viperleed.calc.files.tenserleed import get_tensorleed_path
 from viperleed.calc.lib.context import execute_in_dir
+from viperleed.calc.lib.log_utils import at_level
 
 from ..helpers import POSCAR_PATH
 from ..helpers import PSGEN_SEED
@@ -94,6 +99,18 @@ def ag100_with_displacements_and_offsets(ag100, data_path):
     displacements.readDISPLACEMENTS(param, str(displacements_path))
     displacements.readDISPLACEMENTS_block(param, slab, param.disp_blocks[0])
     return slab, param
+
+
+@pytest_cases.fixture(name='calc_handler')
+def fixture_calc_handler():
+    """Give the viperleed.calc logger a real handler, and a level."""
+    calc_logger = logging.getLogger('viperleed.calc')
+    handler = _ListHandler()
+    calc_logger.addHandler(handler)
+    with at_level(calc_logger, logging.DEBUG):
+        yield handler
+    calc_logger.removeHandler(handler)
+    handler.close()
 
 
 _FAKE_BACKEND_SOURCE = '''\
@@ -324,3 +341,16 @@ def _add_fake_backend_module(fake_plugins, role, name, superpos=True,
         methods=_FAKE_SUPERPOS_SOURCE if has_superpos else '',
         )
     return fake_plugins.add_module(f'{role}_{name}', source)
+
+
+class _ListHandler(logging.Handler):
+    """A logging handler that stores the messages it handles."""
+
+    def __init__(self):
+        """Initialize an empty handler."""
+        super().__init__()
+        self.messages = []
+
+    def emit(self, record):
+        """Store the message of `record`."""
+        self.messages.append(record.getMessage())

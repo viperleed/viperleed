@@ -204,7 +204,9 @@ class ParameterInterpreter(InterpreterBase):
 
     Parameters of plugins are interpreted by the PluginParameters of
     the plugin that declares them, if one of the backends selected
-    comes from the same plugin. They are ignored otherwise.
+    comes from the same plugin. They are ignored otherwise. While
+    they are interpreted and checked, the log messages of the package
+    of the plugin are shown like those of viperleed.calc.
     """
 
     domains_ignore_params = {
@@ -251,7 +253,8 @@ class ParameterInterpreter(InterpreterBase):
             # Also for the plugins used. This also sets the defaults
             # of the parameters of plugins that were not given.
             for interpreter in self._get_plugin_interpreters().values():
-                interpreter.check_parameter_conflicts()
+                with backends.plugin_logs_shown(type(interpreter), _LOGGER):
+                    interpreter.check_parameter_conflicts()
 
     # ----------------  Helper methods for interpret() ----------------
     def _complain_if_invalid_param_in_domain_calc(self, param):
@@ -313,7 +316,8 @@ class ParameterInterpreter(InterpreterBase):
                 )
             self.rpars.setHaltingLevel(1)
             return
-        getattr(interpreter, f'interpret_{param.lower()}')(assignment)
+        with backends.plugin_logs_shown(type(interpreter), _LOGGER):
+            getattr(interpreter, f'interpret_{param.lower()}')(assignment)
 
     def _skip_default_sections(self):
         """Remove from the default RUN the sections that do not run.
