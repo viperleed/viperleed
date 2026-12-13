@@ -113,6 +113,9 @@ class Rparams:
         self.ATTENUATION_EPS = 0.001
         self.AVERAGE_BEAMS = None
         self.BACKEND = self.get_default('BACKEND')  # Backends
+        # Parameters of plugins, {plugin: {param: value}}. See
+        # viperleed.calc.files.parameters.plugin_parameters
+        self.backend_settings = {}
         self.BEAM_INCIDENCE = self.get_default('BEAM_INCIDENCE')
         self.BULKDOUBLING_EPS = 0.001
         self.BULKDOUBLING_MAX = 10

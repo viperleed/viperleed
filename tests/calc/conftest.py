@@ -10,6 +10,8 @@ ag100_with_displacements_and_offsets
     A Ag(100) Slab and an Rparams, after reading a DISPLACEMENTS block.
 fake_backend (factory)
     Register a fake third-party backend, and return its class.
+fake_plugin_parameters (factory)
+    Register a fake plugin with parameters and a search backend.
 make_poscar (factory)
     Return a Slab from POSCAR, an Rparams and a TestInfo from a TestInfo.
 mock_path
@@ -33,6 +35,7 @@ __license__ = 'GPLv3+'
 
 import importlib
 from pathlib import Path
+from string import Template
 
 import pytest
 import pytest_cases
@@ -139,20 +142,8 @@ def factory_fake_backend(fake_plugins):
     registry.attach_plugin_loggers) are restored.
     """
     def _make(role, name='fake', *, load=True, superpos=True, **attributes):
-        attributes = {'check_error': '',
-                      'name': name,
-                      'result': None,
-                      **attributes}
-        base = registry.get_base_class(role).__name__
-        lines = (f'    {attr} = {value!r}'
-                 for attr, value in sorted(attributes.items()))
-        has_superpos = role == 'search' and superpos
-        source = _FAKE_BACKEND_SOURCE.format(
-            base=base,
-            attributes='\n'.join(lines),
-            methods=_FAKE_SUPERPOS_SOURCE if has_superpos else '',
-            )
-        module = fake_plugins.add_module(f'{role}_{name}', source)
+        module = _add_fake_backend_module(fake_plugins, role, name,
+                                          superpos=superpos, **attributes)
         fake_plugins.add_distribution(
             f'fake-backend-{role}-{name}',
             {f'calc.backend.{role}.{name}': f'{module}:Fake'},
@@ -162,6 +153,87 @@ def factory_fake_backend(fake_plugins):
         return importlib.import_module(module).Fake
     yield _make
     registry.detach_plugin_loggers()  # In case a test attached them
+
+
+# The parameters of a fake plugin: $name is the name of the plugin,
+# ${prefix} the prefix of its parameters (e.g., 'FAKE_'), and
+# ${lower_prefix} the same prefix in lowercase.
+_FAKE_PLUGIN_PARAMETERS_SOURCE = Template("""\
+from viperleed.calc.files.parameters.errors import ParameterConflictError
+from viperleed.calc.files.parameters.plugin_parameters import PluginParameters
+from viperleed.calc.files.parameters.utils import NumericBounds
+
+
+class FakeParameters(PluginParameters):
+    name = '$name'
+    parameters = ('${prefix}BOOL', '${prefix}LIST', '${prefix}NUMBER')
+    aliases = {'${prefix}SWITCH': '${prefix}BOOL'}
+    accepts_multiple_assignments = ('${prefix}LIST',)
+    defaults = {'${prefix}BOOL': False, '${prefix}LIST': []}
+
+    def interpret_${lower_prefix}bool(self, assignment):
+        self.interpret_bool_parameter(assignment, no_flags=True)
+
+    def interpret_${lower_prefix}list(self, assignment):
+        self._ensure_single_flag_and_value_assignment(assignment)
+        self.settings['${prefix}LIST'].append((assignment.flag,
+                                               assignment.value))
+
+    def interpret_${lower_prefix}number(self, assignment):
+        bounds = NumericBounds(type_=int, range_=(0, 10))
+        self.interpret_numerical_parameter(assignment, bounds=bounds,
+                                           no_flags=True)
+
+    def _check_number_needs_bool(self):
+        settings = self.settings
+        if ('${prefix}NUMBER' in settings
+                and not settings['${prefix}BOOL']):
+            raise ParameterConflictError('${prefix}NUMBER',
+                                         '${prefix}BOOL')
+""")
+
+
+@pytest_cases.fixture(name='fake_plugin_parameters')
+def factory_fake_plugin_parameters(fake_plugins):
+    """Return a factory that registers a fake plugin with parameters.
+
+    The plugin provides parameters <prefix>BOOL (with alias
+    <prefix>SWITCH, default False), <prefix>LIST (multiple flag-value
+    assignments, default empty), and <prefix>NUMBER (an integer in
+    [0, 10], no default). <prefix>NUMBER requires <prefix>BOOL to be
+    True. The same distribution also provides search backend
+    <name>search (as made by fake_backend), which is not imported by
+    the factory. `source`, if given, is the whole source code of the
+    module of the parameters, used as it is.
+    """
+    def _make(name='fake', prefix='FAKE_', dist=None, *, source=None,
+              builtin=False):
+        if source is None:
+            source = _FAKE_PLUGIN_PARAMETERS_SOURCE.substitute(
+                name=name,
+                prefix=prefix,
+                lower_prefix=prefix.lower(),
+                )
+        backend = f'{name}search'
+        modules = {
+            'parameters': fake_plugins.add_module(f'{name}_parameters',
+                                                  source),
+            'backend': _add_fake_backend_module(fake_plugins, 'search',
+                                                backend),
+            }
+        entry_points = {
+            f'calc.backend.search.{backend}': '{backend}:Fake',
+            f'calc.parameters.{name}': '{parameters}:FakeParameters',
+            }
+        entry_points = {key: value.format(**modules)
+                        for key, value in entry_points.items()}
+        if builtin:
+            fake_plugins.add_builtin(entry_points)
+        else:
+            fake_plugins.add_distribution(dist or f'fake-plugin-{name}',
+                                          entry_points)
+        return modules
+    return _make
 
 
 @pytest_cases.fixture
@@ -233,3 +305,22 @@ def run_phaseshift(args, request, tmp_path_factory):
                 psgensource=executable,
                 )
         yield (rpars, slab, tmp_path, *results)
+
+
+def _add_fake_backend_module(fake_plugins, role, name, superpos=True,
+                             **attributes):
+    """Add the module of a fake backend (see fake_backend). Return it."""
+    attributes = {'check_error': '',
+                  'name': name,
+                  'result': None,
+                  **attributes}
+    base = registry.get_base_class(role).__name__
+    lines = (f'    {attr} = {value!r}'
+             for attr, value in sorted(attributes.items()))
+    has_superpos = role == 'search' and superpos
+    source = _FAKE_BACKEND_SOURCE.format(
+        base=base,
+        attributes='\n'.join(lines),
+        methods=_FAKE_SUPERPOS_SOURCE if has_superpos else '',
+        )
+    return fake_plugins.add_module(f'{role}_{name}', source)
