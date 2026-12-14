@@ -70,6 +70,7 @@ TAG_COMMITS = {
     'v1.7.5': '71a4cd1f522fe7ab26bf19d09178e57bed544228',
     'v2.0.0': '286211173d560accaef4e046117351a188e3794c',
     'v2.1.0': '22e399826f67837378a95af077eaa3fb048d5cdf',
+    'v2.1.1': 'c95cf9c3fc1cea8cf22ac7d3a1dddd886664d361',
     EEASISSS_TAG: 'c8e3dbfb45e3bb9c3a9aadf37258346aae80bbaa',
     }
 
@@ -80,6 +81,7 @@ TREE_CONTENTS = (
     ('v1.7.5', 'TensErLEED-v1.75', 'TensErLEED-v1.75'),
     ('v2.0.0', 'TensErLEED', 'TensErLEED-v2.0.0'),
     ('v2.1.0', 'TensErLEED', 'TensErLEED-v2.1.0'),
+    ('v2.1.1', 'TensErLEED', 'TensErLEED-v2.1.1'),
     (EEASISSS_TAG, 'atom_density_files', 'atom_density_files'),
     (EEASISSS_TAG, 'seSernelius', 'seSernelius'),
     )

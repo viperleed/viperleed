@@ -15,7 +15,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import sys
 import time
 
 import numpy as np
@@ -33,7 +32,6 @@ from viperleed.calc.files.displacements import readDISPLACEMENTS_block
 from viperleed.calc.lib import leedbase
 from viperleed.calc.lib.checksums import validate_multiple_files
 from viperleed.calc.lib.context import execute_in_dir
-from viperleed.calc.lib.parabola_fit import parabolaFit
 from viperleed.calc.lib.time_utils import ExecutionTimer
 from viperleed.calc.lib.time_utils import ExpiringOnCountTimer
 from viperleed.calc.lib.time_utils import ExpiringTimerWithDeadline
@@ -218,8 +216,7 @@ def processSearchResults(sl, rp, search_log_path, final=True):
     for (*dom_info, work, name), (_, dom_config) in zip(doms_info, best_doms):
         with execute_in_dir(work):
             try:
-                _store_and_write_best_structure(rp, *dom_info,
-                                                dom_config, final)
+                _store_and_write_best_structure(*dom_info, dom_config, final)
             except Exception:                                                   # TODO: catch better
                 _err = "Error while writing search output"
                 if name:
@@ -310,18 +307,14 @@ def _write_info_to_log(rp, pops):
     logger.info(info)
 
 
-def _store_and_write_best_structure(rp, dom_slab, dom_rp, best_config, final):
+def _store_and_write_best_structure(dom_slab, dom_rp, best_config, final):
     """Modify dom_slab to the parameters in best_config. Write it out.
 
-    If there is a predicted optimum for the parameters (via parabola
-    fit), POSCAR and VIBROCC files are also written for this predicted
-    optimum. However, `dom_slab` will always contain the configuration
-    passed via `best_config` at the end of this call.
+    POSCAR and VIBROCC files are written for `best_config`. At the
+    end of this call, `dom_slab` contains this configuration.
 
     Parameters
     ----------
-    rp : Rparams
-        The PARAMETERS for the whole calculation.
     dom_slab : Slab
         The slab of the domain to be modified, and used to write
         POSCAR and VIBROCC files.
@@ -335,16 +328,6 @@ def _store_and_write_best_structure(rp, dom_slab, dom_rp, best_config, final):
     -------
     None.
     """
-    # The order here matters, as the final write operation
-    # will store the new states (e.g., for later searches)
-    # in dom_slab, its atoms, and its sites.
-    if any(sp.parabolaFit["min"] for sp in rp.searchpars):
-        parab_inds = list(best_config)
-        for j, sp in enumerate(dom_rp.searchpars):
-            if sp.parabolaFit["min"] is not None:
-                parab_inds[j] = sp.parabolaFit["min"]
-        iosearch.writeSearchOutput(dom_slab, dom_rp, parab_inds,
-                                   silent=True, suffix="_parabola")
     iosearch.writeSearchOutput(dom_slab, dom_rp, best_config, silent=not final)
 
 
@@ -711,41 +694,12 @@ def search(sl, rp):
             logger.warning("Failed to delete old SD.TL file. This may "
                            "cause errors in the interpretation of search "
                            "progress.")
-    # same for old data.chem
-    _datachem_re = re.compile(r'data\d+\.chem$', re.IGNORECASE)
-    for file in Path().glob("*"):
-        if not _datachem_re.match(file.name):
-            continue
-        try:
-            file.unlink()
-        except OSError:
-            logger.warning(f"Failed to delete old {file} file. This "
-                           "may cause errors in the parabola fit.")
-    # get config size
-    config_size = (
-        sys.getsizeof((1., tuple()))
-        + sys.getsizeof((tuple(),) * max(1, len(rp.domainParams)))
-        + sys.getsizeof((1, tuple()))
-        )
-    if rp.domainParams:
-        config_size += sum(
-            sys.getsizeof((0,) * len(dp.rpars.searchpars))
-            + sys.getsizeof(1) * len(dp.rpars.searchpars)
-            for dp in rp.domainParams
-            )
-    else:
-        config_size += (sys.getsizeof((0,) * len(rp.searchpars))
-                        + sys.getsizeof(1) * len(rp.searchpars))
-    max_memory_parab = 1e9   # maximum memory in bytes to use on parabola fit
-    max_read_configs = int(max_memory_parab / config_size)
     # start search process
     repeat = True
     genOffset = 0
     gens = []  # generation numbers in SD.TL, but continuous if search restarts
     markers = []
     rfaclist = []
-    parab_x0 = None    # starting guess for parabola                            # TODO: would be nicer to incorporate it into a ParabolaFit class
-    rfac_predict = []  # tuples (gen, r) from parabola fit                      # TODO: would be nicer to incorporate it into a ParabolaFit class
     realLastConfig = {"all": [], "best": [], "dec": []}                         # TODO: would be nicer with a SearchConfigurationTracker class that has an .update
     realLastConfigGen = {"all": 0, "best": 0, "dec": 0}
     convergedConfig = {"all": None, "best": None, "dec": None}
@@ -797,7 +751,6 @@ def search(sl, rp):
         comment = ""
         sdtlGenNum = 0
         gaussianWidthOri = rp.GAUSSIAN_WIDTH
-        check_datafiles = False
         try:
             while search_job.is_running():
                 time.sleep(timestep)
@@ -896,37 +849,13 @@ def search(sl, rp):
                             f'{speed:.1f} s/kG overall)'
                             )
                         since_last_debug.restart()
-                        check_datafiles = True
                     if newData:
                         _, _, lastconfig = newData[-1]
-                    if (check_datafiles and not (stop and repeat)
-                            and rp.PARABOLA_FIT["type"] != "none"):
-                        check_datafiles = False
-                        datafiles = [f for f in os.listdir()
-                                     if re.match(r'data\d+\.chem$', f.lower())]
-                        if rfac_predict and (rfac_predict[-1][1] >
-                                             rfaclist[-1][0]):
-                            # if current prediction is bad, reset x0
-                            parab_x0 = None
-                        try:
-                            parab_x0, predictR = parabolaFit(
-                                rp, datafiles, min(rfacs), x0=parab_x0,         # TODO: is rfacs correct here? may be undefined if the loop before does not run
-                                max_configs=max_read_configs
-                                )
-                            if predictR is not None:
-                                if not rfac_predict:
-                                    logger.debug("Starting parabola fits "
-                                                 "to R-factor data.")
-                                rfac_predict.append((gens[-1], predictR))
-                        except Exception:
-                            logger.warning("Parabolic fit of R-factor "
-                                           "data failed",
-                                           exc_info=rp.is_debug_mode)
                     if len(gens) > 1:
                         try:
                             searchpdf.writeSearchProgressPdf(
                                 rp, gens, rfaclist, lastconfig,
-                                markers=markers, rfac_predict=rfac_predict,
+                                markers=markers,
                                 )
                         except Exception:
                             logger.warning("Error writing Search-progress.pdf",
@@ -1041,17 +970,6 @@ def search(sl, rp):
         logger.info("Finished search. Processing files...")
     else:
         logger.info("Processing files...")
-    # final parabola fit  # !!! double check later
-    if rfac_predict and (rfac_predict[-1][1] > rfaclist[-1][0]):
-        parab_x0 = None
-    datafiles = [f for f in os.listdir()
-                 if re.match(r'data\d+\.chem$', f.lower())]
-    if len(rfaclist) > 0:
-        parab_x0, predictR = parabolaFit(rp, datafiles, min(rfacs),
-                                         x0=parab_x0,
-                                         max_configs=max_read_configs)
-        if predictR is not None:
-            rfac_predict.append((gens[-1], predictR))
     if len(gens) <= 1 and Path('SD.TL').is_file():
         # The search ended before the second evaluation of SD.TL
         _, final_data = _read_sdtl_from(filepos, rp)
@@ -1064,8 +982,7 @@ def search(sl, rp):
     if gens:
         try:
             searchpdf.writeSearchProgressPdf(rp, gens, rfaclist, lastconfig,
-                                             markers=markers,
-                                             rfac_predict=rfac_predict)
+                                             markers=markers)
         except Exception:
             logger.warning("Error writing Search-progress.pdf",
                            exc_info=True)

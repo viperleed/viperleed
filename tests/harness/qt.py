@@ -50,6 +50,8 @@ import os
 
 import pytest
 
+from viperleed.gui.qt_compat import binding as qt_binding
+
 BINDING = 'PyQt5'  # The Qt binding used by viperleed.gui
 DEPENDENCY = 'PyQt'  # Its name among the optional dependencies
 PYTEST_QT = 'pytest-qt'  # Name of the pytest11 entry point
@@ -74,7 +76,11 @@ def is_not_installed(exc):
 
     Any other ImportError raised when importing a module that needs
     PyQt5 (e.g., if one of the PyQt5 modules or a library that they
-    need is missing) means that PyQt5 is installed, but broken.
+    need is missing) means that PyQt5 is installed, but broken. The
+    modules of viperleed.gui.qt_compat raise QtBindingNotFoundError
+    if no Qt binding is installed, which counts as missing, unless it
+    is a QtApiError: the QT_API environment variable should then be
+    fixed.
 
     Parameters
     ----------
@@ -86,6 +92,10 @@ def is_not_installed(exc):
     not_installed : bool
         Whether `exc` was raised as PyQt5 is not installed.
     """
+    if isinstance(exc, qt_binding.QtApiError):
+        return False
+    if isinstance(exc, qt_binding.QtBindingNotFoundError):
+        return True
     return (isinstance(exc, ModuleNotFoundError)
             and exc.name in _NOT_INSTALLED_IF_MISSING)
 

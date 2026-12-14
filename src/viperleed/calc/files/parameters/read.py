@@ -13,7 +13,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2020-08-18'
 __license__ = 'GPLv3+'
 
@@ -33,13 +33,20 @@ from .write import comment_out
 _LOGGER = logging.getLogger(parent_name(__name__))
 
 
-def read(filename='PARAMETERS'):
+def read(filename='PARAMETERS', *, skip_removed=False):
     """Return an Rparams with the raw contents read from a PARAMETERS file.
 
     Parameters
     ----------
     filename : str or Path, optional
         The file to be read. The default is 'PARAMETERS'.
+    skip_removed : bool, optional
+        Whether parameters that were removed from ViPErLEED are
+        ignored rather than raising. Use this only for reading
+        inputs stored by an earlier run, e.g., with old Tensors.
+        Default is False.
+
+        .. versionadded:: 0.15.0
 
     Returns
     -------
@@ -57,6 +64,9 @@ def read(filename='PARAMETERS'):
     ParameterNotRecognizedError
         If one of the parameters read from filename is not
         a known one, or if a parameter read has no value.
+    ParameterRemovedError
+        If one of the parameters read from filename was removed
+        from ViPErLEED and `skip_removed` is False.
     """
     filename = Path(filename).resolve()
     if not filename.is_file():
@@ -65,7 +75,9 @@ def read(filename='PARAMETERS'):
 
     rpars = Rparams()
     comment_out_stop = False
-    with ParametersReader(filename, noisy=True) as param_file:
+    with ParametersReader(filename,
+                          noisy=True,
+                          skip_removed=skip_removed) as param_file:
         while True:
             try:
                 param, assignment = next(param_file)

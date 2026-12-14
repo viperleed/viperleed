@@ -375,7 +375,6 @@ class TestSearchPdfOneGeneration:
         mocker.patch(f'{_MODULE}.iosearch.readSDTL_blocks',
                      side_effect=([(100, [0.3, 0.4], first_config)],
                                   [(7, [0.2, 0.3], final_config)]))
-        mocker.patch(f'{_MODULE}.parabolaFit', return_value=(None, None))
         write_progress = mocker.patch(
             f'{_MODULE}.searchpdf.writeSearchProgressPdf'
             )
