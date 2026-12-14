@@ -60,7 +60,7 @@ def run_calc(
     By default, a PARAMETERS and a POSCAR file are expected, but can be
     replaced by passing the `slab` and/or `preset_params` kwargs.
     On return or exception, the level of the viperleed.calc logger is
-    restored and its handlers are closed. The loggers of third-party
+    restored and its handlers are closed. The loggers of external
     backends that were given these handlers are restored too.
 
     Parameters
@@ -157,7 +157,7 @@ def _run_calc(
         return 2, None
 
     # Now that LOG_LEVEL and BACKEND are final, also log the messages
-    # of the third-party backends selected, before any of them is used
+    # of the external backends selected, before any of them is used
     backends.attach_plugin_loggers(rpars)
 
     # Load runtime information in rpars

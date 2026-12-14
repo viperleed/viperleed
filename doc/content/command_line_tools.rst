@@ -128,8 +128,8 @@ a display.
 ---------------------
 
 ``viperleed plugins`` lists the extensions to ViPErLEED found in the
-installed packages, both those that come with ViPErLEED itself and those of
-third-party :ref:`plugins<plugins>`, as well as the extensions that are
+installed packages, both those of core and those of external
+:ref:`plugins<plugins>`, as well as the extensions that are
 skipped, and why. See :ref:`list_plugins` for an example.
 
     .. argparse::

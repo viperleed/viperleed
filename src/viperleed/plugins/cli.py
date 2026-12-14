@@ -2,7 +2,7 @@
 
 Defines the PluginsCLI class, the command-line interface that lists
 the extensions to ViPErLEED found in the installed distributions,
-both built-in and from third-party plugins.
+both from core and from external plugins.
 """
 
 __authors__ = (
@@ -44,8 +44,8 @@ class PluginsCLI(ViPErLEEDCLI, cli_name='plugins',
         """
         parsed_args = self.parse_cli_args(args)
         prefix = getattr(parsed_args, 'prefix', '')
-        if not api.third_party_enabled():
-            print('Third-party plugins are disabled.')
+        if not api.external_plugins_enabled():
+            print('External plugins are disabled.')
         print('Extensions:')
         any_failed = False
         found = list(api.iter_extensions(prefix))
@@ -83,7 +83,7 @@ class PluginsCLI(ViPErLEEDCLI, cli_name='plugins',
     @staticmethod
     def _print_extension(extension):
         """Print key, target, and provider of `extension`."""
-        kind = 'built-in' if extension.is_builtin else 'third-party'
+        kind = 'core' if extension.is_core else 'external'
         print(f'{_INDENT}{extension.key} = {extension.value}')
         print(f'{_INDENT*2}from {extension.distribution} ({kind})')
 

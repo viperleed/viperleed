@@ -12,7 +12,7 @@ calc_handler
     A handler of the viperleed.calc logger (at DEBUG level) that
     stores the messages it handles in its `messages` attribute.
 fake_backend (factory)
-    Register a fake third-party backend, and return its class.
+    Register a fake external backend, and return its class.
 fake_plugin_parameters (factory)
     Register a fake plugin with parameters and a search backend.
 make_poscar (factory)
@@ -148,7 +148,7 @@ _FAKE_SUPERPOS_SOURCE = '''
 
 @pytest_cases.fixture(name='fake_backend')
 def factory_fake_backend(fake_plugins):
-    """Return a factory that registers a fake third-party backend.
+    """Return a factory that registers a fake external backend.
 
     The backend records the calls to its run method, and entering and
     exiting its numerical library, in its `calls` list attribute. Its

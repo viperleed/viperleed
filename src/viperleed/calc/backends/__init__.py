@@ -8,9 +8,9 @@ implementation of a role is a backend. Users select one backend per
 role with the BACKEND parameter.
 
 Backends are registered as entry points with key
-'calc.backend.<role>.<name>' (see viperleed.plugins). The built-in
+'calc.backend.<role>.<name>' (see viperleed.plugins). The core
 ones, registered in the same way by viperleed itself, are in modules
-tenserleed and eeasisss. Third-party plugins can provide others.
+tenserleed and eeasisss. External plugins can provide others.
 
 The base classes of the backends (in module base), and the exceptions
 (in module errors), are part of the plugin API: see the "Plugins" page
@@ -21,13 +21,13 @@ Modules
 base
     The base classes of backends, one for each role.
 eeasisss
-    The built-in backends for phase shifts.
+    The core backends for phase shifts.
 errors
     The exceptions related to backends.
 registry
     Functions for finding, checking, and running the backends.
 tenserleed
-    The built-in TensErLEED backends.
+    The core TensErLEED backends.
 """
 
 __authors__ = (

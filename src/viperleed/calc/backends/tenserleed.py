@@ -1,6 +1,6 @@
 """Module tenserleed of viperleed.calc.backends.
 
-The built-in TensErLEED backends for reference calculation, delta
+The core TensErLEED backends for reference calculation, delta
 amplitudes, structure search (including superpos), and error
 calculation. They are thin wrappers around the functions in
 viperleed.calc.sections. Those functions also take care of

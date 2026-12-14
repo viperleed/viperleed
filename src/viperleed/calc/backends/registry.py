@@ -1,7 +1,7 @@
 """Module registry of viperleed.calc.backends.
 
 Functions for finding, selecting, checking, and running the backends
-of viperleed.calc, and for showing the log messages of third-party
+of viperleed.calc, and for showing the log messages of external
 ones. Backends are registered as entry points with keys
 'calc.backend.<role>.<name>' (see viperleed.plugins). The backends
 selected for a calculation are in the BACKEND attribute of its Rparams
@@ -33,7 +33,7 @@ from viperleed.plugins import api as plugins_api
 # Where users find information about plugins that provide backends
 DOCS_URL = 'https://viperleed.org/content/appendix/plugins.html'
 
-# Names and aliases of the backends of each role, and the third-party
+# Names and aliases of the backends of each role, and the external
 # backends skipped because of clashes: {role: (backends found, result)}
 _ALIAS_TABLES = {}
 _BASES = {
@@ -52,13 +52,13 @@ _PLUGIN_LOGGERS = {}
 
 
 def attach_plugin_loggers(rpars, roles=backend_roles.ROLES):
-    """Show the log messages of the third-party backends selected.
+    """Show the log messages of the external backends selected.
 
     viperleed.calc writes to its log file and to the console only the
     messages of its own loggers. Give the logger of the top-level
-    package of each third-party backend selected for `roles` (e.g.,
+    package of each external backend selected for `roles` (e.g.,
     'viperleed_jax') the same handlers as the viperleed.calc logger,
-    and its effective level. Built-in backends, which log under
+    and its effective level. Core backends, which log under
     viperleed.calc, and backends that cannot be loaded are skipped.
     Whether the loggers propagate their messages is not changed.
     Call detach_plugin_loggers to undo.
@@ -131,7 +131,7 @@ def check_backends(rpars, roles, multi_domain=False):
         If True, the backends of roles other than those in
         roles.PER_DOMAIN_ROLES must support domains. Default is False.
 
-    Also log a warning for each third-party backend of `roles` that
+    Also log a warning for each external backend of `roles` that
     is skipped because its name or one of its aliases clashes with
     those of other backends (see get_backend_class), even if it is
     not selected. Each clash is logged only once.
@@ -195,7 +195,7 @@ def get_backend_class(role, name):
         If `role` is not one of roles.ROLES.
     UnknownBackendError
         If there is no backend `name` for `role`, if it cannot be
-        loaded, or if it is a third-party backend whose name or one
+        loaded, or if it is an external backend whose name or one
         of whose aliases clashes with those of another backend.
     """
     try:
@@ -204,7 +204,7 @@ def get_backend_class(role, name):
         message = _unknown_backend_message(role, name)
         raise UnknownBackendError(message) from None
     backend_cls = _load_backend(role, name, extension)
-    if extension.is_builtin:  # Never skipped
+    if extension.is_core:  # Never skipped
         return backend_cls
     _, skipped = _get_alias_table(role)
     if name in skipped:
@@ -409,11 +409,11 @@ def resolve_backend_name(role, name_or_alias):
     """Return the unique name of a backend from its name or alias.
 
     Names and aliases are case-insensitive. Names and aliases of
-    built-in backends take precedence. Exact names of third-party
-    backends are then found without importing any third-party code.
+    core backends take precedence. Exact names of external
+    backends are then found without importing any plugin code.
     Finding their aliases requires loading the backends registered
     for `role`. Those that cannot be loaded are skipped, as are the
-    third-party backends whose name or aliases clash with those of
+    external backends whose name or aliases clash with those of
     other backends (see get_backend_class).
 
     Parameters
@@ -438,12 +438,12 @@ def resolve_backend_name(role, name_or_alias):
     """
     wanted = name_or_alias.casefold()
     backends = available_backends(role)
-    builtin = {name: extension for name, extension in backends.items()
-               if extension.is_builtin}
-    for name in builtin:
+    core = {name: extension for name, extension in backends.items()
+            if extension.is_core}
+    for name in core:
         if name.casefold() == wanted:
             return name
-    for name, backend_cls in _load_backends(role, builtin).items():
+    for name, backend_cls in _load_backends(role, core).items():
         if wanted in (alias.casefold() for alias in backend_cls.aliases):
             return name
     for name in backends:
@@ -496,9 +496,9 @@ def _describe(role, name):
 def _get_alias_table(role):
     """Return names and aliases of the backends of `role`, and clashes.
 
-    A third-party backend is skipped if its name or one of its
+    An external backend is skipped if its name or one of its
     aliases is, ignoring case, also the name or an alias of another
-    backend for `role`. Built-in backends are never skipped. A
+    backend for `role`. Core backends are never skipped. A
     warning is logged for each skipped backend, only once until the
     extensions found by viperleed.plugins change. Backends that
     cannot be loaded keep their name, but have no aliases.
@@ -513,9 +513,9 @@ def _get_alias_table(role):
     labels : dict
         Keys are the case-folded names and aliases of the backends
         that are not skipped, values the corresponding backend names.
-        Names and aliases of built-in backends come first.
+        Names and aliases of core backends come first.
     skipped : dict
-        Keys are the names of the third-party backends skipped,
+        Keys are the names of the external backends skipped,
         values the reason.
     """
     backends = available_backends(role)
@@ -533,7 +533,7 @@ def _get_alias_table(role):
     skipped = {}
     for label, claimants in sorted(claims.items()):
         for name in sorted(claimants):
-            if len(claimants) < 2 or backends[name].is_builtin:
+            if len(claimants) < 2 or backends[name].is_core:
                 continue
             others = ', '.join(repr(n) for n in sorted(claimants - {name}))
             skipped.setdefault(
@@ -544,9 +544,9 @@ def _get_alias_table(role):
     for name, reason in skipped.items():
         _LOGGER.warning(f'Skipping {role} backend {_describe(role, name)}: '
                         f'{reason}.')
-    # Names before aliases, built-in before third-party backends
+    # Names before aliases, core before external backends
     usable = sorted((n for n in backends if n not in skipped),
-                    key=lambda n: (not backends[n].is_builtin, n))
+                    key=lambda n: (not backends[n].is_core, n))
     labels = {}
     for name in usable:
         labels.setdefault(name.casefold(), name)
@@ -566,7 +566,7 @@ def _get_extension_point(role):
 
 
 def _get_plugin_packages(rpars, roles):
-    """Return the top-level packages of selected third-party backends.
+    """Return the top-level packages of selected external backends.
 
     Parameters
     ----------
@@ -580,7 +580,7 @@ def _get_plugin_packages(rpars, roles):
     -------
     packages : set of str
         The names of the top-level packages of the modules defining
-        the classes of the third-party backends selected for `roles`
+        the classes of the external backends selected for `roles`
         that can be loaded. Never includes 'viperleed', as messages
         of its loggers would otherwise reach viperleed.calc twice.
     """

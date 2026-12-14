@@ -432,6 +432,12 @@ class TestBackend(_TestInterpretBase):
         'no value': ('search', '', err.ParameterHasNoValueError, None),
         }
 
+    def test_external_alias(self, fake_backend, interpreter):
+        """Check selection of a plugin backend via its alias."""
+        fake_backend('search', aliases=('my-search',))
+        self.interpret(interpreter, 'MY-SEARCH', flags_str='search')
+        assert interpreter.rpars.BACKEND['search'] == 'fake'
+
     def test_interpret_before_run(self, interpreter):
         """Check that BACKEND comes before RUN."""
         rpars = interpreter.rpars
@@ -471,12 +477,6 @@ class TestBackend(_TestInterpretBase):
             ))
         interpreter.interpret(slab=None)
         assert rpars.BACKEND == Rparams().BACKEND  # Last one wins
-
-    def test_third_party_alias(self, fake_backend, interpreter):
-        """Check selection of a plugin backend via its alias."""
-        fake_backend('search', aliases=('my-search',))
-        self.interpret(interpreter, 'MY-SEARCH', flags_str='search')
-        assert interpreter.rpars.BACKEND['search'] == 'fake'
 
 
 class TestBeamIncidence(_TestInterpretBase):
@@ -1450,7 +1450,7 @@ class TestRun(_TestInterpretBase):
 
     def test_skip_unneeded_default(self, fake_backend, interpreter, caplog):
         """Check that the default RUN skips sections silently."""
-        caplog.set_level(logging.DEBUG)
+        caplog.set_level(logging.DEBUG, logger='viperleed.calc')
         fake_backend('search', requires_deltas=False)
         rpars = interpreter.rpars
         rpars.readParams['BACKEND'].append(

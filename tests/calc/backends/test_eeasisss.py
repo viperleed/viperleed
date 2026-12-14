@@ -45,7 +45,7 @@ class TestEEASiSSSPhaseshifts:
         extension = plugins_api.get_extension(
             'calc.backend.phaseshifts.eeasisss'
             )
-        assert extension.is_builtin
+        assert extension.is_core
         assert extension.load() is EEASiSSSPhaseshifts
         assert EEASiSSSPhaseshifts.name == 'eeasisss'
 

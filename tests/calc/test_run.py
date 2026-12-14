@@ -268,7 +268,7 @@ class TestRunCalcRestoresLogger:
 
     @fixture(name='plugin_logger')
     def fixture_plugin_logger(self, mocks, fake_backend):
-        """Select a fake third-party search backend. Return its logger."""
+        """Select a fake external search backend. Return its logger."""
         backend_cls = fake_backend('search')
         mocks['rpars'].BACKEND['search'] = 'fake'
         return logging.getLogger(backend_cls.__module__)

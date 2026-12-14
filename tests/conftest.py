@@ -189,7 +189,7 @@ def draws(request):
 def fake_plugins(tmp_path, monkeypatch):
     """Return an empty fake-plugin environment on sys.path."""
     monkeypatch.syspath_prepend(str(tmp_path))
-    plugins_api.set_third_party_enabled(True)
+    plugins_api.set_external_plugins_enabled(True)
     plugins_api.clear_cache()
     environment = FakePluginEnvironment(tmp_path)
     yield environment
@@ -200,8 +200,8 @@ def fake_plugins(tmp_path, monkeypatch):
 def hide_installed_plugins(monkeypatch):
     """Hide the plugins installed in the environment from all tests.
 
-    Only the extensions of the real viperleed distribution (i.e., the
-    built-in ones) and those of the fake distributions written by a
+    Only the extensions of the real viperleed distribution (i.e., of
+    the core plugins) and those of the fake distributions written by a
     FakePluginEnvironment are discovered. This way, the tests do not
     depend on which plugins are installed.
     """
@@ -210,7 +210,7 @@ def hide_installed_plugins(monkeypatch):
     def _visible_entry_points(**kwargs):
         return [
             ep for ep in real_entry_points(**kwargs)
-            if FakePluginEnvironment.is_fake_or_builtin(ep.dist)
+            if FakePluginEnvironment.is_fake_or_core(ep.dist)
             ]
 
     monkeypatch.setattr(_registry, 'entry_points', _visible_entry_points)

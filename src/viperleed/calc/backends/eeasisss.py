@@ -1,6 +1,6 @@
 """Module eeasisss of viperleed.calc.backends.
 
-The built-in backend that calculates phase shifts with EEASiSSS by
+The core backend that calculates phase shifts with EEASiSSS by
 J. Rundgren. It is a thin wrapper around a function in module
 viperleed.calc.psgen. EEASiSSS comes with the viperleed-tensorleed
 repository, together with (but not as part of) TensErLEED.
