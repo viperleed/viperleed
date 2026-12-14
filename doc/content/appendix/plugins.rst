@@ -151,7 +151,9 @@ when the extension is used. **Importing the modules that define your
 extensions must be cheap:** perform heavy imports (e.g., of large numerical
 libraries) inside the functions or methods that need them, rather than at the
 top of the module. Importing your module must also not change the state of
-ViPErLEED.
+ViPErLEED. If importing an extension hangs, it can be interrupted with
+:kbd:`Ctrl+C`: the last message in the log (at debug level) names the
+extension being loaded.
 
 
 Information about your plugin

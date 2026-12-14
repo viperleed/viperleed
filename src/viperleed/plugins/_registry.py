@@ -228,6 +228,10 @@ class Extension:
             distribution, its version, the key, and the reason.
         """
         if not self._loaded:
+            # Log before importing: if the import hangs, the last
+            # message says which extension it is
+            LOGGER.debug(f'Loading extension {self.key!r} ({self.value}) '
+                         f'from {self.distribution}')
             try:
                 self._target = self._entry_point.load()
             # Importing plugin code may raise anything, even

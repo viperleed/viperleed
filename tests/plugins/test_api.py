@@ -457,6 +457,19 @@ class TestExtension:
         with pytest.raises(KeyboardInterrupt):
             extension.load()
 
+    def test_load_logs(self, make_extension, caplog):
+        """Check that the extension is named before importing it."""
+        extension = make_extension()
+        with caplog.at_level(logging.DEBUG, logger='viperleed.plugins'):
+            extension.load()
+            extension.load()
+        (record,) = caplog.records
+        assert record.levelno == logging.DEBUG
+        assert record.getMessage() == (
+            "Loading extension 'calc.backend.search.fake' "
+            f'({_MODULE_PREFIX}ext:Base) from {_PLUGIN} 1.5'
+            )
+
     def test_load_wrong_base(self, make_extension):
         """Check complaints when the target does not subclass base."""
         extension = make_extension()
