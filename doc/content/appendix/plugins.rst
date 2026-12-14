@@ -440,10 +440,10 @@ one of the backends of the package is selected.
 The parameters of a plugin are used only if, for at least one role, the
 backend selected via :ref:`BACKEND` comes from the same Python package as the
 ``PluginParameters`` subclass. Otherwise, they are ignored with a warning.
-Parameters of plugins that clash with a parameter of ViPErLEED, or with a
-parameter of another plugin (by name or by alias), are skipped with a
-warning, following the same rules as for extensions (see
-:ref:`plugin_clashes`).
+Parameters of plugins that clash with a parameter of ViPErLEED (also with
+one that ViPErLEED no longer has, which stays reserved), or with a parameter
+of another plugin (by name or by alias), are skipped with a warning,
+following the same rules as for extensions (see :ref:`plugin_clashes`).
 
 The module of your ``PluginParameters`` subclass is imported every time
 |calc| reads or interprets a :ref:`PARAMETERS` file, even when your plugin is

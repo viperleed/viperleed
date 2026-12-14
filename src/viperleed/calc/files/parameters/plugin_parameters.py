@@ -33,6 +33,7 @@ import copy
 from difflib import get_close_matches
 import logging
 
+from viperleed import __version__
 from viperleed.calc.backends import registry as backends
 from viperleed.calc.lib.string_utils import parent_name
 from viperleed.plugins import api as plugins_api
@@ -43,6 +44,7 @@ from .known_parameters import _PARAM_ALIAS as _CORE_ALIASES
 from .known_parameters import _make_alias
 from .known_parameters import did_you_mean as _core_did_you_mean
 from .known_parameters import from_alias as _core_from_alias
+from .known_parameters import is_removed
 
 __all__ = ('PluginParameters',)
 
@@ -393,14 +395,16 @@ class _Declarations:
     def _find_clashes(self):
         """Return the (plugin, param) pairs that clash with others.
 
-        A parameter of a plugin clashes with a core parameter (i.e.,
-        one of known_parameters), or with one of another plugin, if one
-        of their names or aliases is the same. Parameters of plugins
-        never take the place of core parameters. Parameters of core
-        plugins (i.e., those registered by the viperleed distribution
-        itself) take precedence over those of external plugins. When
-        parameters of two external plugins clash, both are skipped. A
-        warning is logged for all skipped parameters.
+        A parameter of a plugin clashes with a core parameter (i.e., one
+        of known_parameters, including those removed from ViPErLEED,
+        which are refused when reading PARAMETERS), or with one of
+        another plugin, if one of their names or aliases is the same.
+        Parameters of plugins never take the place of core parameters.
+        Parameters of core plugins (i.e., those registered by the
+        viperleed distribution itself) take precedence over those of
+        external plugins. When parameters of two external plugins clash,
+        both are skipped. A warning is logged for all skipped
+        parameters.
 
         Returns
         -------
@@ -416,6 +420,10 @@ class _Declarations:
         for alias, claimants in sorted(claims.items()):
             if alias in _CORE_ALIASES:
                 reason = f'ViPErLEED parameter {_CORE_ALIASES[alias]}'
+                skipped.update(dict.fromkeys(claimants, reason))
+                continue
+            if is_removed(alias, __version__):
+                reason = 'a parameter removed from ViPErLEED'
                 skipped.update(dict.fromkeys(claimants, reason))
                 continue
             if len({plugin for plugin, _ in claimants}) <= 1:

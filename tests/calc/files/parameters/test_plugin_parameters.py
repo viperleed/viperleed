@@ -19,6 +19,7 @@ from viperleed.calc.files.parameters import plugin_parameters as plugin_mod
 from viperleed.calc.files.parameters.errors import ParameterConflictError
 from viperleed.calc.files.parameters.errors import ParameterNotRecognizedError
 from viperleed.calc.files.parameters.interpreter_base import InterpreterBase
+from viperleed.calc.files.parameters.known_parameters import _DEPRECATED
 from viperleed.calc.files.parameters.plugin_parameters import PluginParameters
 from viperleed.calc.files.parameters.utils import Assignment
 from viperleed.plugins import api as plugins_api
@@ -119,6 +120,10 @@ class TestGetDeclaredParameters:
         'name': (('N_CORES', 'FAKE_B'), {}, 'N_CORES'),
         'alias': (('FAKE_A', 'FAKE_B'), {'n_cores': 'FAKE_A'}, 'FAKE_A'),
         }
+    _removed_clash = {  # parameters, aliases, skipped
+        'name': (('FAKE_REMOVED', 'FAKE_B'), {}, 'FAKE_REMOVED'),
+        'alias': (('FAKE_A', 'FAKE_B'), {'fake_removed': 'FAKE_A'}, 'FAKE_A'),
+        }
 
     @pytest.mark.usefixtures('fake_plugin')
     def test_cached(self, mocker):
@@ -140,6 +145,20 @@ class TestGetDeclaredParameters:
         assert declared == {'FAKE_B': 'fake'}
         assert f'Skipping parameter {skipped}' in caplog.text
         assert 'clashes with ViPErLEED parameter N_CORES' in caplog.text
+
+    @parametrize('params,aliases,skipped', _removed_clash.values(),
+                 ids=_removed_clash)
+    def test_clash_with_removed(self, params, aliases, skipped,
+                                fake_plugin_parameters, mocker, caplog):
+        """Check that parameters removed from the core stay reserved."""
+        caplog.set_level(logging.WARNING)
+        mocker.patch.dict(_DEPRECATED, {'fakeremoved': ('0.1.0', '0.2.0')})
+        source = _parameters_source('fake', params, aliases)
+        fake_plugin_parameters(source=source)
+        declared = plugin_mod.get_declared_parameters()
+        assert declared == {'FAKE_B': 'fake'}
+        assert f'Skipping parameter {skipped}' in caplog.text
+        assert 'clashes with a parameter removed from ViPErLEED' in caplog.text
 
     def test_core_plugin_wins(self, fake_plugin_parameters, caplog):
         """Check that parameters of core plugins take precedence."""
