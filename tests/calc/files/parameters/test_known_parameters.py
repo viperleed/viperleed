@@ -3,20 +3,24 @@
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2024 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-10-15'
 __license__ = 'GPLv3+'
 
 import logging
 
 import pytest
+from pytest_cases import fixture
 from pytest_cases import parametrize
 
 from viperleed.calc.files.parameters import errors
 from viperleed.calc.files.parameters.known_parameters import KNOWN_PARAMS
+from viperleed.calc.files.parameters.known_parameters import _DEPRECATED
 from viperleed.calc.files.parameters.known_parameters import _PARAM_ALIAS
 from viperleed.calc.files.parameters.known_parameters import did_you_mean
 from viperleed.calc.files.parameters.known_parameters import from_alias
+from viperleed.calc.files.parameters.known_parameters import is_removed
+from viperleed.calc.files.parameters.known_parameters import raise_if_removed
 from viperleed.calc.files.parameters.known_parameters import warn_if_deprecated
 
 
@@ -101,13 +105,28 @@ class TestDidYouMean:
             did_you_mean(5)
 
 
+@fixture(name='mock_deprecated')
+def fixture_mock_deprecated(mocker):
+    """Replace the known deprecated parameters with fake ones."""
+    mocker.patch.dict(
+        _DEPRECATED,
+        {
+            'fakedeprecated': ('0.11.0', None),
+            'fakeremoved': ('0.11.0', '0.15.0'),
+            },
+        clear=True,
+        )
+
+
+@pytest.mark.usefixtures('mock_deprecated')
 class TestDeprecated:
     """Collection of tests for the reporting of parameter deprecation."""
 
     not_deprecated = {  # parameter, current version
         'param': ('FORTRAN_COMP', '0.10.0'),
-        'will be deprecated': ('ParabolaFit', '0.10.0'),
+        'will be deprecated': ('FakeDeprecated', '0.10.0'),
         'unknown': ('invalid_param', '0.11.0'),
+        'removed': ('FAKE_REMOVED', '0.15.0'),
         }
 
     @parametrize('param,version', not_deprecated.values(), ids=not_deprecated)
@@ -119,19 +138,61 @@ class TestDeprecated:
         assert 'deprecated' not in caplog.text
 
     deprecated = {  # parameter, current version
-        'current': ('PARABOLA_FIT', '0.11.0'),
-        'was deprecated': ('PARABOLAfit', '1.0.0'),
+        'current': ('FAKE_DEPRECATED', '0.11.0'),
+        'was deprecated': ('FAKEdeprecated', '1.0.0'),
+        'not yet removed': ('FAKE_REMOVED', '0.14.2'),
         }
 
     @parametrize('param,version', deprecated.values(), ids=deprecated)
     def test_deprecated(self, param, version, caplog):
-        """Check a non-deprecated parameter."""
+        """Check a deprecated parameter."""
         with caplog.at_level(logging.WARNING):
             is_deprecated = warn_if_deprecated(param, version)
         assert is_deprecated
         assert all(s in caplog.text for s in ('deprecated', param, version))
 
+    @parametrize('param,version', deprecated.values(), ids=deprecated)
+    def test_deprecated_does_not_raise(self, param, version):
+        """Check that a still-deprecated parameter does not raise."""
+        assert not is_removed(param, version)
+        raise_if_removed(param, version)
+
     @pytest.mark.skip(reason='No parameter has been revived yet')
     def test_revived(self, caplog):
         """Check that a revived PARAMETER is not deprecarted."""
-        self.test_not_deprecated('PARABOLA_FIT', '2.3.0', caplog)
+        self.test_not_deprecated('FAKE_REMOVED', '2.3.0', caplog)
+
+
+@pytest.mark.usefixtures('mock_deprecated')
+class TestRemoved:
+    """Collection of tests for parameters that were removed."""
+
+    removed = {  # parameter, current version
+        'current': ('FAKE_REMOVED', '0.15.0'),
+        'alias': ('fakeRemoved', '0.15.0'),
+        'later': ('FAKE_REMOVED', '1.0.0'),
+        }
+
+    @parametrize('param,version', removed.values(), ids=removed)
+    def test_is_removed(self, param, version):
+        """Check that a removed parameter is recognized as such."""
+        assert is_removed(param, version)
+
+    @parametrize('param,version', removed.values(), ids=removed)
+    def test_raises(self, param, version):
+        """Check complaints about a removed parameter."""
+        with pytest.raises(errors.ParameterRemovedError) as exc:
+            raise_if_removed(param, version)
+        assert exc.match(f'{param}.*removed.*0.15.0')
+
+    @parametrize(param=('FAKE_DEPRECATED', 'FORTRAN_COMP', 'invalid_param'))
+    def test_not_removed(self, param):
+        """Check that other parameters are not flagged as removed."""
+        assert not is_removed(param, '1.0.0')
+        raise_if_removed(param, '1.0.0')
+
+
+def test_parabola_fit_removed():
+    """Check that PARABOLA_FIT is flagged as removed."""
+    assert is_removed('PARABOLA_FIT', '0.15.0')
+    assert not is_removed('PARABOLA_FIT', '0.14.2')

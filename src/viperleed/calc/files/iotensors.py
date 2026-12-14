@@ -11,7 +11,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2024-03-22'
 __license__ = 'GPLv3+'
 
@@ -104,7 +104,9 @@ def getTensorOriStates(sl, path):
     dn = path.parent
     try:
         tsl = poscar.read(path / "POSCAR")
-        trp = parameters.read(filename=path/"PARAMETERS")
+        # Parameters removed from ViPErLEED cannot affect the
+        # Tensors: ignore them in the inputs stored with old ones
+        trp = parameters.read(filename=path/'PARAMETERS', skip_removed=True)
         parameters.interpret(trp, slab=tsl, silent=True)
         tsl.full_update(trp)
         vibrocc.readVIBROCC(trp, tsl, filename=path/"VIBROCC", silent=True)
