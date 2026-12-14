@@ -203,13 +203,13 @@ class TestIterSkippedExtensions:
     @pytest.mark.usefixtures('skipping_env')
     def test_reasons(self):
         """Check the reasons why extensions were skipped."""
-        case = "keys differ only in case: 'calc.backend.search.Fake', "
-        case += "'calc.backend.search.fake'"
+        case_ = "keys differ only in case: 'calc.backend.search.Fake', "
+        case_ += "'calc.backend.search.fake'"
         multiple = (f'provided by more than one plugin: {_PLUGIN} 1.0, '
                     f'{_OTHER_PLUGIN} 1.0')
         assert self._skipped() == [
-            ('calc.backend.search.Fake', _OTHER_PLUGIN, case),
-            ('calc.backend.search.fake', _OTHER_PLUGIN, case),
+            ('calc.backend.search.Fake', _OTHER_PLUGIN, case_),
+            ('calc.backend.search.fake', _OTHER_PLUGIN, case_),
             ('gui.window.Core', _OTHER_PLUGIN,
              "clashes with 'gui.window.core' of a core plugin"),
             ('gui.window.external', _PLUGIN, multiple),
@@ -438,17 +438,17 @@ class TestExtension:
         target = extension.load(base=object)
         assert extension.load(base=target) is target
 
-    @parametrize('source,attribute,match', _load_fails.values(),
+    @parametrize('source,attribute,match_', _load_fails.values(),
                  ids=_load_fails)
-    def test_load_fails(self, source, attribute, match, make_extension):
+    def test_load_fails(self, source, attribute, match_, make_extension):
         """Check complaints when the target cannot be loaded."""
         extension = make_extension(source, attribute)
         with pytest.raises(PluginLoadError,
                            match=rf"'calc.backend.search.fake'.*{_PLUGIN} "
-                                 rf'1\.5.*{match}') as exc_info:
+                                 rf'1\.5.*{match_}') as exc_info:
             extension.load()
         assert exc_info.value.__cause__ is not None
-        assert match in exc_info.value.reason
+        assert match_ in exc_info.value.reason
         assert _PLUGIN not in exc_info.value.reason
 
     def test_load_keyboard_interrupt(self, make_extension):
