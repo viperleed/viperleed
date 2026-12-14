@@ -153,7 +153,7 @@ class TestReadPluginParameters:
     @pytest.mark.usefixtures('modules')
     def test_no_plugins(self, write_parameters):
         """Check that plugin parameters are unknown if disabled."""
-        plugins_api.set_third_party_enabled(False)
+        plugins_api.set_external_plugins_enabled(False)
         fpath = write_parameters('FAKE_BOOL = True\n')
         with pytest.raises(ParameterNotRecognizedError, match='--no-plugins'):
             read(fpath)

@@ -224,7 +224,7 @@ def factory_fake_plugin_parameters(fake_plugins):
     module of the parameters, used as it is.
     """
     def _make(name='fake', prefix='FAKE_', dist=None, *, source=None,
-              builtin=False):
+              core=False):
         if source is None:
             source = _FAKE_PLUGIN_PARAMETERS_SOURCE.substitute(
                 name=name,
@@ -244,8 +244,8 @@ def factory_fake_plugin_parameters(fake_plugins):
             }
         entry_points = {key: value.format(**modules)
                         for key, value in entry_points.items()}
-        if builtin:
-            fake_plugins.add_builtin(entry_points)
+        if core:
+            fake_plugins.add_core(entry_points)
         else:
             fake_plugins.add_distribution(dist or f'fake-plugin-{name}',
                                           entry_points)

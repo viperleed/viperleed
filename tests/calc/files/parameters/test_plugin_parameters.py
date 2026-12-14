@@ -96,7 +96,7 @@ class TestFromAlias:
     @pytest.mark.usefixtures('fake_plugin')
     def test_no_plugins(self):
         """Check that plugin parameters are unknown if disabled."""
-        plugins_api.set_third_party_enabled(False)
+        plugins_api.set_external_plugins_enabled(False)
         with pytest.raises(ParameterNotRecognizedError):
             plugin_mod.from_alias('FAKE_BOOL')
 
@@ -120,17 +120,6 @@ class TestGetDeclaredParameters:
         'alias': (('FAKE_A', 'FAKE_B'), {'n_cores': 'FAKE_A'}, 'FAKE_A'),
         }
 
-    def test_builtin_wins(self, fake_plugin_parameters, caplog):
-        """Check that built-in parameters take precedence."""
-        caplog.set_level(logging.WARNING)
-        fake_plugin_parameters('builtin', builtin=True)
-        fake_plugin_parameters('third')
-        declared = plugin_mod.get_declared_parameters()
-        assert declared == dict.fromkeys(('FAKE_BOOL', 'FAKE_LIST',
-                                          'FAKE_NUMBER'), 'builtin')
-        assert "parameter FAKE_BOOL of plugin 'third'" in caplog.text
-        assert 'clashes with parameters of other plugins' in caplog.text
-
     @pytest.mark.usefixtures('fake_plugin')
     def test_cached(self, mocker):
         """Check that parameters are not found anew every time."""
@@ -152,12 +141,36 @@ class TestGetDeclaredParameters:
         assert f'Skipping parameter {skipped}' in caplog.text
         assert 'clashes with ViPErLEED parameter N_CORES' in caplog.text
 
+    def test_core_plugin_wins(self, fake_plugin_parameters, caplog):
+        """Check that parameters of core plugins take precedence."""
+        caplog.set_level(logging.WARNING)
+        fake_plugin_parameters('core', core=True)
+        fake_plugin_parameters('external')
+        declared = plugin_mod.get_declared_parameters()
+        assert declared == dict.fromkeys(('FAKE_BOOL', 'FAKE_LIST',
+                                          'FAKE_NUMBER'), 'core')
+        assert "parameter FAKE_BOOL of plugin 'external'" in caplog.text
+        assert 'clashes with parameters of other plugins' in caplog.text
+
     @pytest.mark.usefixtures('fake_plugin')
     def test_declared(self):
         """Check the parameters of one plugin."""
         declared = plugin_mod.get_declared_parameters()
         assert list(declared) == ['FAKE_BOOL', 'FAKE_LIST', 'FAKE_NUMBER']
         assert set(declared.values()) == {'fake'}
+
+    def test_external_clash(self, fake_plugin_parameters, caplog):
+        """Check that clashing parameters of external plugins are skipped."""
+        caplog.set_level(logging.WARNING)
+        source = _parameters_source('two', ('FAKE_BOOL', 'OTHER'))
+        fake_plugin_parameters('one')
+        fake_plugin_parameters('two', source=source)
+        declared = plugin_mod.get_declared_parameters()
+        assert declared == {'FAKE_LIST': 'one',
+                            'FAKE_NUMBER': 'one',
+                            'OTHER': 'two'}
+        assert "parameter FAKE_BOOL of plugin 'one'" in caplog.text
+        assert "parameter FAKE_BOOL of plugin 'two'" in caplog.text
 
     def test_load_fails(self, fake_plugins, caplog):
         """Check that parameters that cannot be loaded are skipped."""
@@ -181,19 +194,6 @@ class TestGetDeclaredParameters:
             )
         assert not plugin_mod.get_declared_parameters()
         assert 'differs from the one of its entry point' in caplog.text
-
-    def test_third_party_clash(self, fake_plugin_parameters, caplog):
-        """Check that clashing parameters of plugins are skipped."""
-        caplog.set_level(logging.WARNING)
-        source = _parameters_source('two', ('FAKE_BOOL', 'OTHER'))
-        fake_plugin_parameters('one')
-        fake_plugin_parameters('two', source=source)
-        declared = plugin_mod.get_declared_parameters()
-        assert declared == {'FAKE_LIST': 'one',
-                            'FAKE_NUMBER': 'one',
-                            'OTHER': 'two'}
-        assert "parameter FAKE_BOOL of plugin 'one'" in caplog.text
-        assert "parameter FAKE_BOOL of plugin 'two'" in caplog.text
 
 
 class TestGetSelectedPlugins:
@@ -294,14 +294,14 @@ class TestPluginParameters:
         with pytest.raises(TypeError, match=match_):
             type('Invalid', (PluginParameters,), attrs)
 
+    def test_is_interpreter(self):
+        """Check that plugins get the helpers of the core."""
+        assert issubclass(PluginParameters, InterpreterBase)
+
     def test_iter_aliases(self, fake_cls):
         """Check the normalized names and aliases of a parameter."""
         aliases = tuple(fake_cls.iter_aliases('FAKE_BOOL'))
         assert aliases == ('fakebool', 'fakeswitch')
-
-    def test_is_interpreter(self):
-        """Check that plugins get the helpers of the core."""
-        assert issubclass(PluginParameters, InterpreterBase)
 
     def test_set_value(self, fake_cls, rpars):
         """Check that the helpers store values in settings."""

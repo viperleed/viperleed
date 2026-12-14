@@ -50,7 +50,7 @@ __all__ = ('PluginParameters',)
 # Appended to the messages about parameters that nobody knows
 UNKNOWN_PARAMETER_HINT = (
     'If this is a parameter of a plugin, make sure that the plugin is '
-    'installed, and that plugins are not disabled via '
+    'installed, and that external plugins are not disabled via '
     f'{plugins_api.NO_PLUGINS_ARG}. Known plugins are listed at '
     f'{backends.DOCS_URL}.'
     )
@@ -362,7 +362,7 @@ class _Declarations:
 
         The parameters are found anew every time the extensions found
         by viperleed.plugins change (e.g., after clearing its cache,
-        or after enabling or disabling third-party plugins).
+        or after enabling or disabling external plugins).
 
         Returns
         -------
@@ -393,14 +393,14 @@ class _Declarations:
     def _find_clashes(self):
         """Return the (plugin, param) pairs that clash with others.
 
-        A parameter of a plugin clashes with a core parameter, or with
-        one of another plugin, if one of their names or aliases is the
-        same. Parameters of plugins never take the place of core ones.
-        Parameters of built-in plugins (i.e., those registered by the
-        viperleed distribution itself) take precedence over those of
-        third-party ones. When parameters of two third-party plugins
-        clash, both are skipped. A warning is logged for all skipped
-        parameters.
+        A parameter of a plugin clashes with a core parameter (i.e.,
+        one of known_parameters), or with one of another plugin, if one
+        of their names or aliases is the same. Parameters of plugins
+        never take the place of core parameters. Parameters of core
+        plugins (i.e., those registered by the viperleed distribution
+        itself) take precedence over those of external plugins. When
+        parameters of two external plugins clash, both are skipped. A
+        warning is logged for all skipped parameters.
 
         Returns
         -------
@@ -420,9 +420,9 @@ class _Declarations:
                 continue
             if len({plugin for plugin, _ in claimants}) <= 1:
                 continue
-            builtin = {(plugin, param) for plugin, param in claimants
-                       if self.extensions[plugin].is_builtin}
-            winners = builtin if len(builtin) == 1 else set()
+            core = {(plugin, param) for plugin, param in claimants
+                    if self.extensions[plugin].is_core}
+            winners = core if len(core) == 1 else set()
             reason = 'parameters of other plugins'
             for claimant in claimants - winners:
                 skipped.setdefault(claimant, reason)
