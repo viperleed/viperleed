@@ -9,7 +9,7 @@ ag100
 ag100_with_displacements_and_offsets
     A Ag(100) Slab and an Rparams, after reading a DISPLACEMENTS block.
 fake_backend (factory)
-    Register a fake third-party backend, and return its class.
+    Register a fake external backend, and return its class.
 make_poscar (factory)
     Return a Slab from POSCAR, an Rparams and a TestInfo from a TestInfo.
 mock_path
@@ -128,7 +128,7 @@ _FAKE_SUPERPOS_SOURCE = '''
 
 @pytest_cases.fixture(name='fake_backend')
 def factory_fake_backend(fake_plugins):
-    """Return a factory that registers a fake third-party backend.
+    """Return a factory that registers a fake external backend.
 
     The backend records the calls to its run method, and entering and
     exiting its numerical library, in its `calls` list attribute. Its

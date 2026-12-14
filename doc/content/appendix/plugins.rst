@@ -238,8 +238,8 @@ The steps of a |calc| run that can be performed by different programs are
 called *roles*: ``phaseshifts``, ``refcalc``, ``deltas``, ``search``, and
 ``errorcalc``. An implementation of a role is a *backend*. Users select the
 backend for each role with the :ref:`BACKEND` parameter, by its name or by
-one of its aliases. The built-in backends (e.g., ``tenserleed``) are
-registered in the same way as those of plugins.
+one of its aliases. The core backends (e.g., ``tenserleed``) are
+registered in the same way as those of external plugins.
 
 Register a backend with key ``calc.backend.<role>.<name>``. Its target must
 be a subclass of the base class for its role, all defined in module

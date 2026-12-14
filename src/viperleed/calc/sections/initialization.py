@@ -687,7 +687,7 @@ def _check_domain_backends(domain, main_rpars):
     Only the backends of roles that run separately for each domain
     (e.g., phase shifts) can differ from those of the main PARAMETERS.
     Others are reset to those of the main PARAMETERS, with a warning.
-    The log messages of a third-party backend selected only for
+    The log messages of an external backend selected only for
     `domain` are shown like those of viperleed.calc.
 
     Parameters

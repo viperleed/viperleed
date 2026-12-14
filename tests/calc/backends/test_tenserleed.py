@@ -44,7 +44,7 @@ class TestTensErLEEDBackends:
         extension = plugins_api.get_extension(
             f'calc.backend.{role}.tenserleed'
             )
-        assert extension.is_builtin
+        assert extension.is_core
         assert extension.load() is backend_cls
 
 

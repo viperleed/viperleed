@@ -57,7 +57,7 @@ class TestBackends:
         assert isinstance(selected.get_backend('search'), TensErLEEDSearch)
 
     def test_get_backend_selected_fake(self, fake_backend):
-        """Check that a third-party backend selected can be made."""
+        """Check that an external backend selected can be made."""
         backend_cls = fake_backend('deltas')
         selected = Backends({'deltas': 'fake'})
         assert isinstance(selected.get_backend('deltas'), backend_cls)

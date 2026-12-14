@@ -1,7 +1,7 @@
 """Tests for module registry of viperleed.calc.backends.
 
-Third-party backends are registered as fake installed distributions,
-via the fake_backend and fake_plugins fixtures. The built-in backends
+External backends are registered as fake installed distributions,
+via the fake_backend and fake_plugins fixtures. The core backends
 are those of the installed viperleed distribution.
 """
 
@@ -53,13 +53,13 @@ class TestAttachPluginLoggers:
 
     @fixture(name='selected')
     def fixture_selected(self, fake_backend, rpars):
-        """Select a fake third-party search backend. Return its logger."""
+        """Select a fake external search backend. Return its logger."""
         backend_cls = fake_backend('search')
         rpars.BACKEND['search'] = 'fake'
         return logging.getLogger(backend_cls.__module__)
 
-    def test_builtin(self, rpars, calc_handler):
-        """Check that nothing happens for built-in backends."""
+    def test_core(self, rpars, calc_handler):
+        """Check that nothing happens for core backends."""
         registry.attach_plugin_loggers(rpars)
         assert not registry._PLUGIN_LOGGERS
 
@@ -148,7 +148,7 @@ class TestAttachPluginLoggers:
 class TestAvailableBackends:
     """Tests for the available_backends function."""
 
-    _builtin = {
+    _core = {
         'deltas': ['tenserleed'],
         'errorcalc': ['tenserleed'],
         'phaseshifts': ['eeasisss'],
@@ -156,12 +156,19 @@ class TestAvailableBackends:
         'search': ['tenserleed'],
         }
 
-    @parametrize('role,names', _builtin.items(), ids=_builtin)
-    def test_builtin(self, role, names):
-        """Check that the built-in backends are registered."""
+    @parametrize('role,names', _core.items(), ids=_core)
+    def test_core(self, role, names):
+        """Check that the core backends are registered."""
         backends = registry.available_backends(role)
         assert list(backends) == names
-        assert all(e.is_builtin for e in backends.values())
+        assert all(e.is_core for e in backends.values())
+
+    def test_external(self, fake_backend):
+        """Check that an external backend is found next to core ones."""
+        fake_backend('search')
+        backends = registry.available_backends('search')
+        assert list(backends) == ['fake', 'tenserleed']
+        assert not backends['fake'].is_core
 
     def test_no_import(self, fake_backend):
         """Check that getting the backends does not import them."""
@@ -176,13 +183,6 @@ class TestAvailableBackends:
             'calc.backend.search.deep.name': f'{module}:Base',
             })
         assert 'name' not in registry.available_backends('search')
-
-    def test_third_party(self, fake_backend):
-        """Check that a plugin backend is found next to the built-in."""
-        fake_backend('search')
-        backends = registry.available_backends('search')
-        assert list(backends) == ['fake', 'tenserleed']
-        assert not backends['fake'].is_builtin
 
     def test_unknown_role(self):
         """Check complaints for an unknown role."""
@@ -208,7 +208,7 @@ class TestCheckBackends:
         assert "Skipping search backend 'fake'" in caplog.text
 
     def test_defaults(self, rpars):
-        """Check that all built-in backends can be used by default."""
+        """Check that all core backends can be used by default."""
         registry.check_backends(rpars, backend_roles.ROLES, multi_domain=True)
 
     def test_domains_not_supported(self, fake_backend, rpars):
@@ -365,8 +365,8 @@ class TestGetBaseClass:
 class TestGetFilePatterns:
     """Tests for the get_file_patterns function."""
 
-    def test_builtin(self, rpars):
-        """Check that built-in backends declare no extra files."""
+    def test_core(self, rpars):
+        """Check that core backends declare no extra files."""
         assert not registry.get_file_patterns(rpars, 'out_files')
         assert not registry.get_file_patterns(rpars, 'supp_files')
 
@@ -406,7 +406,7 @@ class TestGetSkippedSections:
         }
 
     def test_default(self, rpars):
-        """Check that the built-in backends skip no section."""
+        """Check that the core backends skip no section."""
         run = [0, 1, 11, 2, 3, 31, 12, 4, 5, 6]
         assert not registry.get_skipped_sections(rpars, run)
 
@@ -463,7 +463,7 @@ class TestRemoveSkippedSections:
     """Tests for the remove_skipped_sections function."""
 
     def test_default(self, rpars):
-        """Check that the built-in backends run all sections."""
+        """Check that the core backends run all sections."""
         run = [0, 1, 2, 3, 31, 12]
         assert registry.remove_skipped_sections(rpars, run) == run
 
@@ -480,7 +480,7 @@ class TestRemoveSkippedSections:
 class TestResolveBackendName:
     """Tests for the resolve_backend_name function."""
 
-    _builtin = {  # role, name or alias, expected name
+    _core = {  # role, name or alias, expected name
         'name': ('search', 'tenserleed', 'tenserleed'),
         'case': ('refcalc', 'TenserLEED', 'tenserleed'),
         'mixed case': ('deltas', 'TensErLEED', 'tenserleed'),
@@ -488,12 +488,12 @@ class TestResolveBackendName:
         }
 
     def test_alias(self, fake_backend):
-        """Check that a third-party backend is found from its alias."""
+        """Check that an external backend is found from its alias."""
         fake_backend('search', aliases=('first', 'Second'))
         assert registry.resolve_backend_name('search', 'second') == 'fake'
 
-    def test_alias_clash_builtin(self, fake_backend, caplog):
-        """Check that built-in names and aliases win over others."""
+    def test_alias_clash_core(self, fake_backend, caplog):
+        """Check that core names and aliases win over others."""
         caplog.set_level(logging.WARNING, logger=registry.__name__)
         fake_backend('phaseshifts', aliases=('EEASiSSS', 'fake_alias'))
         assert registry.resolve_backend_name('phaseshifts',
@@ -507,8 +507,8 @@ class TestResolveBackendName:
         assert len(caplog.records) == 1
         assert "phaseshifts backend 'fake'" in caplog.text
 
-    def test_alias_clash_third_party(self, fake_backend, caplog):
-        """Check that clashing third-party aliases are skipped."""
+    def test_alias_clash_external(self, fake_backend, caplog):
+        """Check that clashing external aliases are skipped."""
         caplog.set_level(logging.WARNING, logger=registry.__name__)
         fake_backend('search', name='one', aliases=('same',))
         fake_backend('search', name='two', aliases=('SAME', 'two_alias'))
@@ -542,38 +542,38 @@ class TestResolveBackendName:
         fake_backend('search', aliases=('alias',))
         assert registry.resolve_backend_name('search', 'alias') == 'fake'
 
-    @parametrize('role,name,expect', _builtin.values(), ids=_builtin)
-    def test_builtin(self, role, name, expect):
-        """Check the names and aliases of built-in backends."""
+    @parametrize('role,name,expect', _core.values(), ids=_core)
+    def test_core(self, role, name, expect):
+        """Check the names and aliases of core backends."""
         assert registry.resolve_backend_name(role, name) == expect
 
     @parametrize(role=backend_roles.ROLES)
-    def test_builtin_unique(self, role):
-        """Check that built-in names and aliases are unique.
+    def test_core_unique(self, role):
+        """Check that core names and aliases are unique.
 
         Names and aliases are compared ignoring case. Check the entry
         points of the viperleed distribution: discovery hides clashes
         between their keys.
         """
         prefix = f'{plugins_api.CALC_BACKEND}.{role}.'
-        builtin = {
+        core = {
             entry_point.name: entry_point
             for entry_point in _registry.entry_points(group=plugins_api.GROUP)
             if entry_point.name.startswith(prefix)
             and plugins_api.DistributionInfo.from_distribution(
                 entry_point.dist
-                ).is_builtin
+                ).is_core
             }
-        assert builtin  # Otherwise viperleed is not installed
+        assert core  # Otherwise viperleed is not installed
         labels = []
-        for key, entry_point in builtin.items():
+        for key, entry_point in core.items():
             aliases = entry_point.load().aliases
             labels.extend({key[len(prefix):].casefold(),
                            *(alias.casefold() for alias in aliases)})
         assert len(labels) == len(set(labels))
 
-    def test_name_clash_third_party(self, fake_backend):
-        """Check that third-party aliases may clash with names."""
+    def test_name_clash_external(self, fake_backend):
+        """Check that external aliases may clash with names."""
         fake_backend('search', name='one')
         fake_backend('search', name='two', aliases=('ONE', 'two_alias'))
         assert registry.resolve_backend_name('search', 'one') == 'one'

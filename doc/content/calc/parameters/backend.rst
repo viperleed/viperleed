@@ -8,11 +8,13 @@ BACKEND
 
 BACKEND selects which implementation (*backend*) performs each of the steps
 (*roles*) of a |calc| run that can be performed by different programs.
-ViPErLEED comes with the backends listed below. Other backends can be
-provided by :ref:`plugins<plugins>`.
+ViPErLEED comes with the backends listed below (the *core* backends). Other
+backends can be provided by external :ref:`plugins<plugins>`. When external
+plugins are disabled via ``--no-plugins``, only the core backends are
+available: selecting another one is an error.
 
 +-----------------+----------------------------------------------+----------------+
-| Role            | Steps                                        | Built-in       |
+| Role            | Steps                                        | Core           |
 |                 |                                              | backends       |
 +=================+==============================================+================+
 | ``phaseshifts`` | Calculation of phase shifts during the       | ``eeasisss``   |
