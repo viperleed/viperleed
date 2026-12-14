@@ -7,10 +7,11 @@ The tests use the real discovery mechanism: they write fake installed
 distributions (a <name>-<version>.dist-info folder with METADATA and
 entry_points.txt) and fake plugin modules in a temporary folder that
 is prepended to sys.path. A fake 'viperleed' distribution there hides
-the real one (and its built-in extensions), and provides the built-in
-extensions of the tests, if any. All the other distributions that are
-installed in the environment, i.e., any real plugin, are hidden from
-all tests by the hide_installed_plugins fixture of conftest.py.
+the real one (and the extensions of its core plugins), and provides
+the extensions of the core plugins of the tests, if any. All the
+other distributions that are installed in the environment, i.e., any
+real plugin, are hidden from all tests by the hide_installed_plugins
+fixture of conftest.py.
 """
 
 __authors__ = (
@@ -46,17 +47,17 @@ _OTHER_PLUGIN = 'other-fake-plugin'
 @fixture(name='env')
 def fixture_env(fake_plugins):
     """Return an empty fake environment hiding the real viperleed."""
-    fake_plugins.add_builtin({})  # Hide the real one
+    fake_plugins.add_core({})  # Hide the real one
     return fake_plugins
 
 
-@fixture(name='builtin_env')
-def fixture_builtin_env(env):
-    """Return an environment with a built-in and a third-party one."""
-    module = env.add_module('builtin')
-    env.add_builtin({'gui.window.builtin': f'{module}:Base'})
-    module = env.add_module('third')
-    env.add_distribution(_PLUGIN, {'gui.window.third': f'{module}:Base'})
+@fixture(name='core_env')
+def fixture_core_env(env):
+    """Return an environment with a core and an external plugin."""
+    module = env.add_module('core')
+    env.add_core({'gui.window.core': f'{module}:Base'})
+    module = env.add_module('external')
+    env.add_distribution(_PLUGIN, {'gui.window.external': f'{module}:Base'})
     return env
 
 
@@ -80,13 +81,13 @@ class TestClearCache:
         plugins_api.clear_cache()
         assert _fake_keys() == ['gui.window.cached']
 
-    @pytest.mark.usefixtures('builtin_env')
-    def test_keeps_third_party_setting(self):
-        """Check that clearing does not re-enable third-party ones."""
-        plugins_api.set_third_party_enabled(False)
+    @pytest.mark.usefixtures('core_env')
+    def test_keeps_external_setting(self):
+        """Check that clearing does not re-enable external plugins."""
+        plugins_api.set_external_plugins_enabled(False)
         plugins_api.clear_cache()
-        assert not plugins_api.third_party_enabled()
-        assert _fake_keys() == ['gui.window.builtin']
+        assert not plugins_api.external_plugins_enabled()
+        assert _fake_keys() == ['gui.window.core']
 
 
 class TestGetExtension:
@@ -97,14 +98,14 @@ class TestGetExtension:
         'prefix only': 'gui.window',
         }
 
-    @pytest.mark.usefixtures('builtin_env')
+    @pytest.mark.usefixtures('core_env')
     def test_found(self):
         """Check retrieval of an existing extension."""
-        extension = plugins_api.get_extension('gui.window.third')
+        extension = plugins_api.get_extension('gui.window.external')
         assert isinstance(extension, Extension)
-        assert extension.key == 'gui.window.third'
+        assert extension.key == 'gui.window.external'
 
-    @pytest.mark.usefixtures('builtin_env')
+    @pytest.mark.usefixtures('core_env')
     @parametrize(key=_missing.values(), ids=_missing)
     def test_missing(self, key):
         """Check complaints when no extension is registered as `key`."""
@@ -166,17 +167,17 @@ class TestIterSkippedExtensions:
     """Tests for the iter_skipped_extensions function."""
 
     @fixture(name='skipping_env')
-    def fixture_skipping_env(self, builtin_env):
+    def fixture_skipping_env(self, core_env):
         """Return an environment with some skipped extensions."""
-        module = builtin_env.add_module('skipped')
-        builtin_env.add_distribution(_OTHER_PLUGIN, {
+        module = core_env.add_module('skipped')
+        core_env.add_distribution(_OTHER_PLUGIN, {
             'calc.backend.search.Fake': f'{module}:Base',
             'calc.backend.search.fake': f'{module}:Base',
-            'gui.window.Builtin': f'{module}:Base',
-            'gui.window.third': f'{module}:Base',
+            'gui.window.Core': f'{module}:Base',
+            'gui.window.external': f'{module}:Base',
             'invalid': f'{module}:Base',
             })
-        return builtin_env
+        return core_env
 
     @staticmethod
     def _skipped(prefix=''):
@@ -184,23 +185,13 @@ class TestIterSkippedExtensions:
         return [(s.extension.key, s.extension.distribution.name, s.reason)
                 for s in plugins_api.iter_skipped_extensions(prefix)]
 
-    @pytest.mark.usefixtures('skipping_env')
-    def test_reasons(self):
-        """Check the reasons why extensions were skipped."""
-        case = "keys differ only in case: 'calc.backend.search.Fake', "
-        case += "'calc.backend.search.fake'"
-        multiple = (f'provided by more than one plugin: {_PLUGIN} 1.0, '
-                    f'{_OTHER_PLUGIN} 1.0')
+    @pytest.mark.usefixtures('core_env')
+    def test_external_disabled(self):
+        """Check that disabled external plugins are reported."""
+        plugins_api.set_external_plugins_enabled(False)
         assert self._skipped() == [
-            ('calc.backend.search.Fake', _OTHER_PLUGIN, case),
-            ('calc.backend.search.fake', _OTHER_PLUGIN, case),
-            ('gui.window.Builtin', _OTHER_PLUGIN,
-             "clashes with built-in 'gui.window.builtin'"),
-            ('gui.window.third', _PLUGIN, multiple),
-            ('gui.window.third', _OTHER_PLUGIN, multiple),
-            ('invalid', _OTHER_PLUGIN, 'invalid key'),
+            ('gui.window.external', _PLUGIN, 'external plugins are disabled'),
             ]
-        assert _fake_keys() == ['gui.window.builtin']
 
     @pytest.mark.usefixtures('skipping_env')
     def test_prefix(self):
@@ -209,15 +200,25 @@ class TestIterSkippedExtensions:
         assert skipped_keys == ['calc.backend.search.Fake',
                                 'calc.backend.search.fake']
 
-    @pytest.mark.usefixtures('builtin_env')
-    def test_third_party_disabled(self):
-        """Check that disabled third-party extensions are reported."""
-        plugins_api.set_third_party_enabled(False)
+    @pytest.mark.usefixtures('skipping_env')
+    def test_reasons(self):
+        """Check the reasons why extensions were skipped."""
+        case_ = "keys differ only in case: 'calc.backend.search.Fake', "
+        case_ += "'calc.backend.search.fake'"
+        multiple = (f'provided by more than one plugin: {_PLUGIN} 1.0, '
+                    f'{_OTHER_PLUGIN} 1.0')
         assert self._skipped() == [
-            ('gui.window.third', _PLUGIN, 'third-party plugins are disabled'),
+            ('calc.backend.search.Fake', _OTHER_PLUGIN, case_),
+            ('calc.backend.search.fake', _OTHER_PLUGIN, case_),
+            ('gui.window.Core', _OTHER_PLUGIN,
+             "clashes with 'gui.window.core' of a core plugin"),
+            ('gui.window.external', _PLUGIN, multiple),
+            ('gui.window.external', _OTHER_PLUGIN, multiple),
+            ('invalid', _OTHER_PLUGIN, 'invalid key'),
             ]
+        assert _fake_keys() == ['gui.window.core']
 
-    @pytest.mark.usefixtures('builtin_env')
+    @pytest.mark.usefixtures('core_env')
     def test_valid_only(self):
         """Check that nothing is skipped if all extensions are valid."""
         assert not self._skipped()
@@ -261,8 +262,8 @@ class TestLoadExtensions:
         assert 'RuntimeError: broken' in caplog.records[0].getMessage()
 
 
-class TestThirdPartyEnabled:
-    """Tests for disabling third-party plugins."""
+class TestExternalPluginsEnabled:
+    """Tests for disabling external plugins."""
 
     _cli_args = {
         'parent': [plugins_api.NO_PLUGINS_ARG, 'child'],
@@ -277,46 +278,46 @@ class TestThirdPartyEnabled:
         parent.register_child(child)
         return parent()
 
-    @pytest.mark.usefixtures('builtin_env')
+    @pytest.mark.usefixtures('core_env')
     @parametrize(args=_cli_args.values(), ids=_cli_args)
     def test_cli(self, args, cli):
-        """Check that --no-plugins disables third-party plugins."""
-        assert _fake_keys() == ['gui.window.builtin', 'gui.window.third']
+        """Check that --no-plugins disables external plugins."""
+        assert _fake_keys() == ['gui.window.core', 'gui.window.external']
         cli.parse_cli_args(args)
-        assert not plugins_api.third_party_enabled()
-        assert _fake_keys() == ['gui.window.builtin']
+        assert not plugins_api.external_plugins_enabled()
+        assert _fake_keys() == ['gui.window.core']
 
-    @pytest.mark.usefixtures('builtin_env')
+    @pytest.mark.usefixtures('core_env')
     def test_cli_not_given(self, cli):
         """Check that plugins stay enabled without --no-plugins."""
         args = cli.parse_cli_args(['child'])
         assert not hasattr(args, 'no_plugins')
-        assert plugins_api.third_party_enabled()
+        assert plugins_api.external_plugins_enabled()
 
-    def test_no_clash_when_disabled(self, builtin_env, caplog):
-        """Check that disabled third-party plugins cause no warnings."""
-        module = builtin_env.add_module('clash')
-        builtin_env.add_distribution(_OTHER_PLUGIN,
-                                     {'gui.window.builtin': f'{module}:Base'})
-        plugins_api.set_third_party_enabled(False)
-        assert _fake_keys() == ['gui.window.builtin']
+    def test_no_clash_when_disabled(self, core_env, caplog):
+        """Check that disabled external plugins cause no warnings."""
+        module = core_env.add_module('clash')
+        core_env.add_distribution(_OTHER_PLUGIN,
+                                  {'gui.window.core': f'{module}:Base'})
+        plugins_api.set_external_plugins_enabled(False)
+        assert _fake_keys() == ['gui.window.core']
         assert not caplog.records
 
-    @pytest.mark.usefixtures('builtin_env')
+    @pytest.mark.usefixtures('core_env')
     def test_switch(self):
-        """Check disabling and re-enabling third-party plugins."""
-        plugins_api.set_third_party_enabled(False)
-        assert not plugins_api.third_party_enabled()
-        assert _fake_keys() == ['gui.window.builtin']
-        plugins_api.set_third_party_enabled(True)
-        assert plugins_api.third_party_enabled()
-        assert _fake_keys() == ['gui.window.builtin', 'gui.window.third']
+        """Check disabling and re-enabling external plugins."""
+        plugins_api.set_external_plugins_enabled(False)
+        assert not plugins_api.external_plugins_enabled()
+        assert _fake_keys() == ['gui.window.core']
+        plugins_api.set_external_plugins_enabled(True)
+        assert plugins_api.external_plugins_enabled()
+        assert _fake_keys() == ['gui.window.core', 'gui.window.external']
 
 
 class TestDistributionInfo:
     """Tests for the DistributionInfo class."""
 
-    _builtin = {
+    _core = {
         'viperleed': True,
         'ViPErLEED': True,
         'viperleed-jax': False,
@@ -362,12 +363,12 @@ class TestDistributionInfo:
         """Check information for an entry point without distribution."""
         info = DistributionInfo.from_distribution(None)
         assert 'unknown' in info.name
-        assert not info.is_builtin
+        assert not info.is_core
 
-    @parametrize('name,expect', _builtin.items(), ids=_builtin)
-    def test_is_builtin(self, name, expect):
+    @parametrize('name,expect', _core.items(), ids=_core)
+    def test_is_core(self, name, expect):
         """Check detection of the viperleed distribution."""
-        assert DistributionInfo(name, '1.0').is_builtin is expect
+        assert DistributionInfo(name, '1.0').is_core is expect
 
 
 class TestExtension:
@@ -410,16 +411,16 @@ class TestExtension:
         assert extension.extension_point == 'calc.backend.search'
         assert extension.value == f'{module}:Base'
         assert extension.entry_point.name == extension.key
-        assert not extension.is_builtin
+        assert not extension.is_core
         assert repr(extension) == (
             "Extension('calc.backend.search.fake' = "
             f"'{module}:Base', from {_PLUGIN} 1.5)"
             )
 
-    @pytest.mark.usefixtures('builtin_env')
-    def test_builtin(self):
-        """Check that extensions of viperleed are built-in."""
-        assert plugins_api.get_extension('gui.window.builtin').is_builtin
+    @pytest.mark.usefixtures('core_env')
+    def test_core(self):
+        """Check that extensions of viperleed come from core plugins."""
+        assert plugins_api.get_extension('gui.window.core').is_core
 
     def test_load(self, make_extension):
         """Check that loading imports the target, only once."""
@@ -437,17 +438,17 @@ class TestExtension:
         target = extension.load(base=object)
         assert extension.load(base=target) is target
 
-    @parametrize('source,attribute,match', _load_fails.values(),
+    @parametrize('source,attribute,match_', _load_fails.values(),
                  ids=_load_fails)
-    def test_load_fails(self, source, attribute, match, make_extension):
+    def test_load_fails(self, source, attribute, match_, make_extension):
         """Check complaints when the target cannot be loaded."""
         extension = make_extension(source, attribute)
         with pytest.raises(PluginLoadError,
                            match=rf"'calc.backend.search.fake'.*{_PLUGIN} "
-                                 rf'1\.5.*{match}') as exc_info:
+                                 rf'1\.5.*{match_}') as exc_info:
             extension.load()
         assert exc_info.value.__cause__ is not None
-        assert match in exc_info.value.reason
+        assert match_ in exc_info.value.reason
         assert _PLUGIN not in exc_info.value.reason
 
     def test_load_keyboard_interrupt(self, make_extension):
@@ -455,6 +456,19 @@ class TestExtension:
         extension = make_extension('raise KeyboardInterrupt\n')
         with pytest.raises(KeyboardInterrupt):
             extension.load()
+
+    def test_load_logs(self, make_extension, caplog):
+        """Check that the extension is named before importing it."""
+        extension = make_extension()
+        with caplog.at_level(logging.DEBUG, logger='viperleed.plugins'):
+            extension.load()
+            extension.load()
+        (record,) = caplog.records
+        assert record.levelno == logging.DEBUG
+        assert record.getMessage() == (
+            "Loading extension 'calc.backend.search.fake' "
+            f'({_MODULE_PREFIX}ext:Base) from {_PLUGIN} 1.5'
+            )
 
     def test_load_wrong_base(self, make_extension):
         """Check complaints when the target does not subclass base."""
@@ -475,9 +489,10 @@ class TestDiscovery:
     """Tests for the discovery of extensions (and their clashes)."""
 
     _case_clashes = {  # {provider: keys}
-        'one plugin': {_PLUGIN: ('gui.window.Third', 'gui.window.third')},
-        'two plugins': {_PLUGIN: ('gui.window.third',),
-                        _OTHER_PLUGIN: ('gui.window.Third',)},
+        'one plugin': {_PLUGIN: ('gui.window.External',
+                                 'gui.window.external')},
+        'two plugins': {_PLUGIN: ('gui.window.external',),
+                        _OTHER_PLUGIN: ('gui.window.External',)},
         }
     _invalid = {
         'one component': 'nodots',
@@ -486,46 +501,46 @@ class TestDiscovery:
         'space': 'gui.window.has space',
         }
 
-    def test_clash_builtin(self, builtin_env, caplog):
-        """Check that third-party extensions can't replace built-ins."""
-        module = builtin_env.add_module('clash')
-        builtin_env.add_distribution(_OTHER_PLUGIN,
-                                     {'gui.window.builtin': f'{module}:Base'},
-                                     version='4.0')
-        extension = plugins_api.get_extension('gui.window.builtin')
-        assert extension.is_builtin
+    def test_clash_core(self, core_env, caplog):
+        """Check that external plugins can't replace core ones."""
+        module = core_env.add_module('clash')
+        core_env.add_distribution(_OTHER_PLUGIN,
+                                  {'gui.window.core': f'{module}:Base'},
+                                  version='4.0')
+        extension = plugins_api.get_extension('gui.window.core')
+        assert extension.is_core
         assert f'{_OTHER_PLUGIN} 4.0' in caplog.text
-        assert 'built-in' in caplog.text
+        assert 'core plugin' in caplog.text
         assert all(r.levelno == logging.WARNING for r in caplog.records)
 
-    def test_clash_builtin_case(self, builtin_env, caplog):
-        """Check that keys differing in case clash with built-ins."""
-        module = builtin_env.add_module('clash')
-        builtin_env.add_distribution(_OTHER_PLUGIN,
-                                     {'gui.window.BuiltIn': f'{module}:Base'},
-                                     version='4.0')
-        assert _fake_keys() == ['gui.window.builtin', 'gui.window.third']
-        assert plugins_api.get_extension('gui.window.builtin').is_builtin
+    def test_clash_core_case(self, core_env, caplog):
+        """Check that keys differing in case clash with core ones."""
+        module = core_env.add_module('clash')
+        core_env.add_distribution(_OTHER_PLUGIN,
+                                  {'gui.window.Core': f'{module}:Base'},
+                                  version='4.0')
+        assert _fake_keys() == ['gui.window.core', 'gui.window.external']
+        assert plugins_api.get_extension('gui.window.core').is_core
         assert len(caplog.records) == 1
         message = caplog.records[0].getMessage()
-        assert 'gui.window.BuiltIn' in message
+        assert 'gui.window.Core' in message
         assert f'{_OTHER_PLUGIN} 4.0' in message
         assert 'differing only in case' in message
 
-    def test_clash_third_party(self, builtin_env, caplog):
-        """Check that clashing third-party extensions are skipped."""
-        module = builtin_env.add_module('clash')
-        builtin_env.add_distribution(_OTHER_PLUGIN,
-                                     {'gui.window.third': f'{module}:Base'},
-                                     version='4.0')
-        assert _fake_keys() == ['gui.window.builtin']
+    def test_clash_external(self, core_env, caplog):
+        """Check that clashes between external plugins skip both."""
+        module = core_env.add_module('clash')
+        core_env.add_distribution(_OTHER_PLUGIN,
+                                  {'gui.window.external': f'{module}:Base'},
+                                  version='4.0')
+        assert _fake_keys() == ['gui.window.core']
         assert f'{_PLUGIN} 1.0' in caplog.text
         assert f'{_OTHER_PLUGIN} 4.0' in caplog.text
         assert len(caplog.records) == 1
 
     @parametrize(providers=_case_clashes.values(), ids=_case_clashes)
-    def test_clash_third_party_case(self, providers, env, caplog):
-        """Check that third-party keys differing in case are skipped."""
+    def test_clash_external_case(self, providers, env, caplog):
+        """Check that external keys differing in case are skipped."""
         module = env.add_module('clash')
         for provider, keys in providers.items():
             env.add_distribution(provider,
@@ -533,10 +548,23 @@ class TestDiscovery:
         assert not _fake_keys()
         assert len(caplog.records) == 1
         message = caplog.records[0].getMessage()
-        assert "'gui.window.Third', 'gui.window.third'" in message
+        assert "'gui.window.External', 'gui.window.external'" in message
         assert 'differ only in case' in message
         for provider in providers:
             assert f'{provider} 1.0' in message
+
+    def test_core_keys_unique(self):
+        """Check that the keys of core plugins are unique, ignoring case.
+
+        Check the entry points of the real viperleed distribution: the
+        discovery would hide clashes between their keys.
+        """
+        keys = [
+            entry_point.name
+            for entry_point in _registry.entry_points(group=plugins_api.GROUP)
+            if DistributionInfo.from_distribution(entry_point.dist).is_core
+            ]
+        assert len({key.casefold() for key in keys}) == len(keys)
 
     @parametrize(key=_invalid.values(), ids=_invalid)
     def test_invalid_key(self, key, env, caplog):

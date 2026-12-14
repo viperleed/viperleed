@@ -571,11 +571,11 @@ class FakePluginEnvironment:
     <name>-<version>.dist-info folders with METADATA and
     entry_points.txt, found by the real discovery mechanism of
     viperleed.plugins. A fake 'viperleed' distribution (see
-    add_builtin) hides the real one, and provides the built-in
-    extensions. Without it, the real viperleed distribution and its
-    built-in extensions are found. Other distributions installed in
+    add_core) hides the real one, and provides the extensions of the
+    core plugins. Without it, the real viperleed distribution and the
+    extensions of its core plugins are found. Other distributions installed in
     the environment, i.e., real plugins, are hidden from all the tests
-    (see is_fake_or_builtin). Use it via the fake_plugins fixture.
+    (see is_fake_or_core). Use it via the fake_plugins fixture.
     """
 
     # The default source of the modules created by add_module
@@ -584,7 +584,7 @@ class FakePluginEnvironment:
         '    pass\n'
         )
     # The version of the fake viperleed distribution
-    builtin_version = '0.0.0'
+    core_version = '0.0.0'
     # A file in the dist-info folder of each fake distribution
     marker = 'VIPERLEED_TEST_FAKE'
     # The prefix of the names of all the modules created
@@ -595,7 +595,7 @@ class FakePluginEnvironment:
         self.path = path
 
     @classmethod
-    def is_fake_or_builtin(cls, distribution):
+    def is_fake_or_core(cls, distribution):
         """Return whether `distribution` is fake or the real viperleed."""
         if distribution is None:
             return False
@@ -603,12 +603,12 @@ class FakePluginEnvironment:
             return True
         return plugins_api.DistributionInfo.from_distribution(
             distribution
-            ).is_builtin
+            ).is_core
 
-    def add_builtin(self, entry_points):
+    def add_core(self, entry_points):
         """Write a fake viperleed distribution with `entry_points`."""
         self.add_distribution('viperleed', entry_points,
-                              version=self.builtin_version)
+                              version=self.core_version)
 
     def add_distribution(self, name, entry_points, version='1.0', *,
                          clear_cache=True, **meta):
@@ -716,7 +716,7 @@ class FakePluginEnvironment:
 
     def clean_up(self):
         """Forget all the fake modules and distributions."""
-        plugins_api.set_third_party_enabled(True)
+        plugins_api.set_external_plugins_enabled(True)
         plugins_api.clear_cache()
         for module in [m for m in sys.modules
                        if m.startswith(self.module_prefix)]:

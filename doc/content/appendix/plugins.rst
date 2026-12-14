@@ -6,13 +6,21 @@
 Plugins for ViPErLEED
 =====================
 
-Third-party plugins can extend ViPErLEED. A plugin is a Python package,
-installed next to ViPErLEED, that contributes one or more *extensions*:
-for example, an alternative implementation of a step of a |calc| run, or
-a new window of the graphical user interface. ViPErLEED finds installed
-plugins automatically.
+ViPErLEED can be extended by plugins. Each plugin contributes one or more
+*extensions*: for example, an alternative implementation of a step of a |calc|
+run, or a new window of the graphical user interface. There are two kinds of
+plugins:
 
-Known plugins for ViPErLEED and its components:
+- **Core plugins** come with ViPErLEED: they are the parts of ViPErLEED itself
+  that are implemented as plugins. They are always available.
+- **External plugins** are Python packages installed separately, next to
+  ViPErLEED, whether they are developed by the ViPErLEED developers (e.g.,
+  viperleed-jax) or by others. ViPErLEED finds them automatically.
+
+Both kinds of plugins use the same mechanism: anyone can develop an external
+plugin as described in :ref:`develop_plugins`.
+
+Known external plugins for ViPErLEED and its components:
 
 - |calc|
 
@@ -22,7 +30,8 @@ Known plugins for ViPErLEED and its components:
 Using plugins
 -------------
 
-Install a plugin in the same Python environment as ViPErLEED, usually with
+Install an external plugin in the same Python environment as ViPErLEED,
+usually with
 
 .. code-block:: bash
 
@@ -36,16 +45,18 @@ ViPErLEED skips (with a warning in the log) extensions that cannot be loaded,
 for example because of a missing dependency of the plugin, as well as
 extensions that clash with others (see :ref:`plugin_clashes`).
 
-To run ViPErLEED without any third-party plugin, for example to check whether
+To run ViPErLEED without any external plugin, for example to check whether
 a problem comes from a plugin, pass ``--no-plugins`` to any ViPErLEED
-command-line tool. For example
+command-line tool, before or after the name of the tool. For example
 
 .. code-block:: bash
 
     viperleed calc --no-plugins
     viperleed --no-plugins gui
 
-The functionality that comes with ViPErLEED itself is always available.
+ViPErLEED then behaves as if no external plugin were installed: their
+extensions are neither used nor imported, and they are listed as skipped by
+:ref:`viperleed plugins<list_plugins>`. Core plugins are always available.
 
 
 .. _list_plugins:
@@ -67,29 +78,32 @@ For example
     $ viperleed plugins --load --prefix gui
     Extensions:
         gui.window.editor = some_plugin.gui:Editor
-            from some-plugin 1.0 (third-party)
+            from some-plugin 1.0 (external)
             loaded
         gui.window.plotter = some_plugin.gui:Plotter
-            from some-plugin 1.0 (third-party)
+            from some-plugin 1.0 (external)
             load failed: ModuleNotFoundError: No module named 'pyqtgraph'
     Skipped extensions:
         gui.window.Viewer = other_plugin.gui:Viewer
-            from other-plugin 2.0 (third-party)
+            from other-plugin 2.0 (external)
             skipped: keys differ only in case: 'gui.window.Viewer', 'gui.window.viewer'
         gui.window.viewer = some_plugin.gui:Viewer
-            from some-plugin 1.0 (third-party)
+            from some-plugin 1.0 (external)
             skipped: keys differ only in case: 'gui.window.Viewer', 'gui.window.viewer'
 
 Pass ``--prefix`` to list only some of the extensions (e.g.,
 ``--prefix calc.backend``), ``--load`` to also import each extension and
 report those that cannot be loaded, and ``--no-plugins`` to see what is
-available without third-party plugins. The same is available as
+available without external plugins. The same is available as
 ``python -m viperleed.plugins``. See also :ref:`cli_plugins`.
 
 .. note::
-    Plugins are developed independently of ViPErLEED. Please report problems
-    with a plugin to its authors, not to the ViPErLEED developers.
+    External plugins are developed independently of ViPErLEED. Please report
+    problems with an external plugin to its authors (e.g., via its issue
+    tracker), not to the ViPErLEED developers.
 
+
+.. _develop_plugins:
 
 Developing ViPErLEED plugins
 ----------------------------
@@ -137,7 +151,9 @@ when the extension is used. **Importing the modules that define your
 extensions must be cheap:** perform heavy imports (e.g., of large numerical
 libraries) inside the functions or methods that need them, rather than at the
 top of the module. Importing your module must also not change the state of
-ViPErLEED.
+ViPErLEED. If importing an extension hangs, it can be interrupted with
+:kbd:`Ctrl+C`: the last message in the log (at debug level) names the
+extension being loaded.
 
 
 Information about your plugin
@@ -204,13 +220,13 @@ Each key identifies a single extension. Keys are compared ignoring case:
 for example, ``calc.backend.search.Jax`` and ``calc.backend.search.jax``
 clash.
 
-- An extension of a plugin that uses the same key as one that comes with
-  ViPErLEED itself is skipped, with a warning.
-- When two or more plugins use the same key, all of their extensions with
-  that key are skipped, with a warning. Users have to uninstall all but one
-  of them.
-- When the keys of extensions of plugins differ only in case (also within
-  the same plugin), all of these extensions are skipped, with a warning.
+- An extension of an external plugin that uses the same key as one of a core
+  plugin is skipped, with a warning.
+- When two or more external plugins use the same key, all of their extensions
+  with that key are skipped, with a warning. Users have to uninstall all but
+  one of them.
+- When the keys of extensions of external plugins differ only in case (also
+  within the same plugin), all of these extensions are skipped, with a warning.
 
 Choose names for your extensions that are unlikely to be used by others
 (e.g., the name of your plugin). Prefer lowercase keys.
@@ -241,10 +257,10 @@ Its main functions are:
   ``prefix``, skipping those that fail;
 - ``iter_skipped_extensions(prefix)``: yield the extensions that were found
   but are skipped (e.g., because of a clash), each with the reason;
-- ``set_third_party_enabled(enabled)`` and ``third_party_enabled()``: the
-  programmatic equivalent of ``--no-plugins``. Pass ``NO_PLUGINS_ARG`` on
-  the command line of ViPErLEED subprocesses when ``third_party_enabled()``
-  is ``False``.
+- ``set_external_plugins_enabled(enabled)`` and
+  ``external_plugins_enabled()``: the programmatic equivalent of
+  ``--no-plugins``. Pass ``NO_PLUGINS_ARG`` on the command line of ViPErLEED
+  subprocesses when ``external_plugins_enabled()`` is ``False``.
 
 A handle (``Extension``) gives the ``key``, ``name``, ``extension_point``,
 and ``distribution`` (name, version, summary, authors, and URLs of the
@@ -258,8 +274,8 @@ otherwise: use them at your own risk, as they may change without notice.
 
 
 .. note::
-    **For ViPErLEED developers:** the functionality that comes with ViPErLEED
-    is registered in the same way, in the :file:`pyproject.toml` of
-    ViPErLEED. Entry points are only read when ViPErLEED is installed:
-    after changing them, re-install your :ref:`editable copy<editable_install>`
-    with ``python -m pip install -e .``.
+    **For ViPErLEED developers:** the extensions of core plugins are
+    registered in the same way, in the :file:`pyproject.toml` of ViPErLEED.
+    Entry points are only read when ViPErLEED is installed: after changing
+    them, re-install your :ref:`editable copy<editable_install>` with
+    ``python -m pip install -e .``.

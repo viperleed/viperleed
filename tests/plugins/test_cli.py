@@ -26,9 +26,9 @@ from viperleed.plugins import api as plugins_api
 from viperleed.plugins.cli import LOAD_FAILED
 from viperleed.plugins.cli import PluginsCLI
 
-_BUILTIN = 'from viperleed 9.9 (built-in)'
-_PLUGIN = 'from some-plugin 1.2 (third-party)'
-_OTHER = 'from other-plugin 3.4 (third-party)'
+_CORE = 'from viperleed 9.9 (core)'
+_PLUGIN = 'from some-plugin 1.2 (external)'
+_OTHER = 'from other-plugin 3.4 (external)'
 
 
 def _distribution(name, version):
@@ -46,7 +46,7 @@ class _Target:  # pylint: disable=too-few-public-methods
 @fixture(name='fake_entry_points', autouse=True)
 def fixture_fake_entry_points(mocker):
     """Replace the entry points of the environment with fake ones."""
-    builtin = _distribution('viperleed', '9.9')
+    core = _distribution('viperleed', '9.9')
     plugin = _distribution('some-plugin', '1.2')
     other = _distribution('other-plugin', '3.4')
     # Like the import of a module with a missing dependency
@@ -60,17 +60,17 @@ def fixture_fake_entry_points(mocker):
         return SimpleNamespace(name=name, value=value, dist=dist, load=load)
 
     fake = (
-        _entry_point('calc.backend.search.builtin', 'vl.mod:A', builtin),
+        _entry_point('calc.backend.search.core', 'vl.mod:A', core),
         _entry_point('calc.backend.search.plugin', 'pl.mod:B', plugin),
-        _entry_point('calc.backend.search.BuiltIn', 'ot.mod:C', other),
+        _entry_point('calc.backend.search.Core', 'ot.mod:C', other),
         _entry_point('gui.window.broken', 'pl.gui:D', plugin, fail_import),
         _entry_point('invalid', 'pl.mod:E', plugin),
         )
     mocker.patch.object(_registry, 'entry_points', return_value=fake)
-    plugins_api.set_third_party_enabled(True)
+    plugins_api.set_external_plugins_enabled(True)
     plugins_api.clear_cache()
     yield
-    plugins_api.set_third_party_enabled(True)
+    plugins_api.set_external_plugins_enabled(True)
     plugins_api.clear_cache()
 
 
@@ -83,9 +83,9 @@ class TestPluginsCLI:
     """Tests for the PluginsCLI class."""
 
     _prefixes = {  # prefix: listed keys, skipped keys
-        'calc': (['calc.backend.search.builtin',
+        'calc': (['calc.backend.search.core',
                   'calc.backend.search.plugin'],
-                 ['calc.backend.search.BuiltIn']),
+                 ['calc.backend.search.Core']),
         'gui': (['gui.window.broken'], []),
         'none': ([], []),
         }
@@ -96,17 +96,17 @@ class TestPluginsCLI:
         assert not exit_code
         assert capsys.readouterr().out.splitlines() == [
             'Extensions:',
-            '    calc.backend.search.builtin = vl.mod:A',
-            f'        {_BUILTIN}',
+            '    calc.backend.search.core = vl.mod:A',
+            f'        {_CORE}',
             '    calc.backend.search.plugin = pl.mod:B',
             f'        {_PLUGIN}',
             '    gui.window.broken = pl.gui:D',
             f'        {_PLUGIN}',
             'Skipped extensions:',
-            '    calc.backend.search.BuiltIn = ot.mod:C',
+            '    calc.backend.search.Core = ot.mod:C',
             f'        {_OTHER}',
-            ('        skipped: clashes with built-in '
-             "'calc.backend.search.builtin'"),
+            ("        skipped: clashes with 'calc.backend.search.core' "
+             'of a core plugin'),
             '    invalid = pl.mod:E',
             f'        {_PLUGIN}',
             '        skipped: invalid key',
@@ -119,8 +119,8 @@ class TestPluginsCLI:
         lines = capsys.readouterr().out.splitlines()
         assert lines[:10] == [
             'Extensions:',
-            '    calc.backend.search.builtin = vl.mod:A',
-            f'        {_BUILTIN}',
+            '    calc.backend.search.core = vl.mod:A',
+            f'        {_CORE}',
             '        loaded',
             '    calc.backend.search.plugin = pl.mod:B',
             f'        {_PLUGIN}',
@@ -143,22 +143,22 @@ class TestPluginsCLI:
         """Check that the CLI is available as 'viperleed plugins'."""
         exit_code = ViPErLEEDMain()(['--no-plugins', 'plugins'])
         assert not exit_code
-        assert 'calc.backend.search.builtin' in capsys.readouterr().out
-        assert not plugins_api.third_party_enabled()
+        assert 'calc.backend.search.core' in capsys.readouterr().out
+        assert not plugins_api.external_plugins_enabled()
 
     def test_no_plugins(self, capsys):
-        """Check that third-party extensions are listed as skipped."""
+        """Check that external plugins are listed as skipped."""
         exit_code = _run('--no-plugins', '--prefix', 'calc')
         assert not exit_code
         lines = capsys.readouterr().out.splitlines()
-        disabled = '        skipped: third-party plugins are disabled'
+        disabled = '        skipped: external plugins are disabled'
         assert lines == [
-            'Third-party plugins are disabled.',
+            'External plugins are disabled.',
             'Extensions:',
-            '    calc.backend.search.builtin = vl.mod:A',
-            f'        {_BUILTIN}',
+            '    calc.backend.search.core = vl.mod:A',
+            f'        {_CORE}',
             'Skipped extensions:',
-            '    calc.backend.search.BuiltIn = ot.mod:C',
+            '    calc.backend.search.Core = ot.mod:C',
             f'        {_OTHER}',
             disabled,
             '    calc.backend.search.plugin = pl.mod:B',
@@ -200,4 +200,4 @@ class TestPluginsCLI:
         with pytest.raises(SystemExit) as exc_info:
             runpy.run_module('viperleed.plugins', run_name='__main__')
         assert not exc_info.value.code
-        assert 'calc.backend.search.builtin' in capsys.readouterr().out
+        assert 'calc.backend.search.core' in capsys.readouterr().out

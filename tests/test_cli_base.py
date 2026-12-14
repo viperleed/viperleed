@@ -371,9 +371,9 @@ class TestViPErLEEDCLI:
 
     @parametrize('args,disabled', _no_plugins.values(), ids=_no_plugins)
     def test_no_plugins(self, args, disabled, make_cli_cls, mocker):
-        """Check that --no-plugins disables third-party plugins."""
+        """Check that --no-plugins disables external plugins."""
         disable = mocker.patch(
-            'viperleed.plugins.api.set_third_party_enabled'
+            'viperleed.plugins.api.set_external_plugins_enabled'
             )
         parent_cls, _ = make_cli_cls(cli_name='test')
         parsed = parent_cls().parse_cli_args(args)
