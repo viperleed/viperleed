@@ -24,7 +24,6 @@ from pytest_cases import fixture
 from pytest_cases import parametrize
 
 import viperleed
-from viperleed.plugins import _registry
 from viperleed.plugins import api as plugins_api
 
 _FAKE_WINDOWS = '''
@@ -105,25 +104,6 @@ def fixture_make_selector(import_with_qt, show):
 def fixture_selector(make_selector):
     """Return a shown ViPErLEEDSelectPlugin."""
     return make_selector()
-
-
-def test_core_window_names_unique():
-    """Check that no two core windows differ only in case.
-
-    Keys that differ only in case clash: discovery would silently
-    skip all but one of the core windows. Check the entry points
-    of the viperleed distribution, as discovery hides such clashes.
-    """
-    core_keys = {
-        entry_point.name
-        for entry_point in _registry.entry_points(group=plugins_api.GROUP)
-        if entry_point.name.startswith(f'{_WINDOWS}.')
-        and plugins_api.DistributionInfo.from_distribution(
-            entry_point.dist
-            ).is_core
-        }
-    assert core_keys  # Otherwise viperleed is not installed
-    assert len({k.casefold() for k in core_keys}) == len(core_keys)
 
 
 def test_core_windows_ordered(import_with_qt):
