@@ -1,7 +1,7 @@
 """Module api of viperleed.plugins.
 
 The plugin API of ViPErLEED: discovery and loading of extensions to
-ViPErLEED, both built-in and from third-party plugins. This is the
+ViPErLEED, both from core and from external plugins. This is the
 only module of viperleed.plugins meant to be imported by users and by
 plugins: see the "Plugins" page of the documentation for details.
 
@@ -10,10 +10,12 @@ The name of each entry point is a dotted key of the form
 '<component>.<extension point...>.<name>', e.g.,
 'calc.backend.search.jax'. Its value is the target object, e.g.,
 'viperleed_jax.backend:JaxSearch'. Entry points of the viperleed
-distribution itself are the built-in extensions. All other ones
-come from third-party plugins. Keys must be unique, ignoring case:
-keys that differ only in case clash (built-in extensions win, all
-clashing third-party ones are skipped).
+distribution itself come from core plugins, i.e., the parts of
+ViPErLEED that are implemented as plugins. All other ones come from
+external plugins, i.e., separately installed distributions. Keys
+must be unique, ignoring case: keys that differ only in case clash
+(extensions of core plugins win, all clashing ones of external
+plugins are skipped).
 
 Discovery only reads the metadata of the installed distributions.
 It never imports plugin code. The target of an extension is imported
@@ -51,8 +53,8 @@ __all__ = (
     'iter_extensions',
     'iter_skipped_extensions',
     'load_extensions',
-    'set_third_party_enabled',
-    'third_party_enabled',
+    'set_external_plugins_enabled',
+    'external_plugins_enabled',
     )
 
 import logging
@@ -70,9 +72,9 @@ from viperleed.plugins._registry import SkippedExtension
 
 LOGGER = logging.getLogger(__name__)
 
-# The command-line argument that disables third-party plugins. It is
+# The command-line argument that disables external plugins. It is
 # accepted by every ViPErLEED command-line interface. Pass it on to
-# ViPErLEED subprocesses when third_party_enabled() is False.
+# ViPErLEED subprocesses when external_plugins_enabled() is False.
 NO_PLUGINS_ARG = '--no-plugins'
 
 
@@ -147,7 +149,7 @@ def iter_skipped_extensions(prefix=''):
 
     Extensions are skipped if their key is invalid, if their key
     clashes with the one of another extension, or if they come from
-    a third-party plugin when third-party plugins are disabled. Each
+    an external plugin when external plugins are disabled. Each
     skipped extension is reported only here: it is not available
     via get_extension, iter_extensions, or load_extensions.
 
@@ -200,12 +202,12 @@ def load_extensions(prefix='', base=None):
     return loaded
 
 
-def set_third_party_enabled(enabled):
-    """Enable or disable the discovery of third-party plugins.
+def set_external_plugins_enabled(enabled):
+    """Enable or disable the discovery of external plugins.
 
-    Built-in extensions, i.e., the entry points of the viperleed
-    distribution itself, are always available. The --no-plugins
-    command-line argument calls set_third_party_enabled(False).
+    The extensions of core plugins, i.e., the entry points of the
+    viperleed distribution itself, are always available. The --no-plugins
+    command-line argument calls set_external_plugins_enabled(False).
 
     The setting holds for the current process only. Processes
     started with the 'spawn' method of multiprocessing (the default
@@ -218,7 +220,7 @@ def set_third_party_enabled(enabled):
     Parameters
     ----------
     enabled : bool
-        Whether extensions from third-party plugins should be
+        Whether extensions from external plugins should be
         discovered.
 
     Returns
@@ -226,11 +228,11 @@ def set_third_party_enabled(enabled):
     None.
     """
     enabled = bool(enabled)
-    if enabled != _REGISTRY.third_party_enabled:
-        _REGISTRY.third_party_enabled = enabled
+    if enabled != _REGISTRY.external_plugins_enabled:
+        _REGISTRY.external_plugins_enabled = enabled
         clear_cache()
 
 
-def third_party_enabled():
-    """Return whether third-party plugins are discovered."""
-    return _REGISTRY.third_party_enabled
+def external_plugins_enabled():
+    """Return whether external plugins are discovered."""
+    return _REGISTRY.external_plugins_enabled

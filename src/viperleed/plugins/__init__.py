@@ -1,7 +1,7 @@
 """Package plugins of viperleed.
 
-Discovery and loading of extensions to ViPErLEED, both built-in and
-from third-party plugins. The plugin API is module api of this
+Discovery and loading of extensions to ViPErLEED, both from core and
+from external plugins. The plugin API is module api of this
 package, the only one meant to be imported by plugins and other
 code; modules whose name starts with an underscore are private.
 See the "Plugins" page of the documentation for details.
