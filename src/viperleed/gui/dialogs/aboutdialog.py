@@ -2,7 +2,7 @@
 
 Defines the AboutViPErLEED class, the 'About' dialog that is present
 on all the windows of ViPErLEED. It tells apart clearly what is part
-of ViPErLEED core and what comes from a third-party plugin.
+of ViPErLEED core and what comes from an external plugin.
 """
 
 __authors__ = (
@@ -46,7 +46,7 @@ _TEXT_WIDTH = 550  # Pixels
 class AboutViPErLEED(qtw.QWidget):
     """Window showing information about ViPErLEED.
 
-    Windows of third-party plugins get a separate section, above the
+    Windows of external plugins get a separate section, above the
     information about ViPErLEED, stating which plugin provides them,
     that the plugin is not part of ViPErLEED core, and where to report
     problems. The two sections are then separated by a line, and each
@@ -55,7 +55,7 @@ class AboutViPErLEED(qtw.QWidget):
     'Close' button stay in place.
     """
 
-    def __init__(self, parent=None, *, third_party=False,
+    def __init__(self, parent=None, *, external=False,
                  distribution=None, plugin_text=''):
         """Initialize dialog.
 
@@ -63,21 +63,21 @@ class AboutViPErLEED(qtw.QWidget):
         ----------
         parent : QWidget, optional
             The parent of this widget. Default is None.
-        third_party : bool, optional
+        external : bool, optional
             Whether the window that this dialog is about is provided
-            by a third-party plugin rather than by ViPErLEED core.
+            by an external plugin rather than by ViPErLEED core.
             If True, a separate section about the plugin is shown.
             Default is False.
         distribution : DistributionInfo, optional
             Information about the distribution that provides the
-            window. Used only if `third_party`. Default is None,
+            window. Used only if `external`. Default is None,
             i.e., unknown.
         plugin_text : str, optional
             Further rich text about the window shown in the section
-            about the plugin. Used only if `third_party`. Default
+            about the plugin. Used only if `external`. Default
             is an empty string.
         """
-        self.third_party = third_party
+        self.external = external
         self.distribution = distribution
         self.plugin_text = plugin_text
         self._close_btn = qtw.QPushButton('Close')
@@ -184,7 +184,7 @@ class AboutViPErLEED(qtw.QWidget):
     def _make_core_text(self):
         """Return a label with information about ViPErLEED core.
 
-        For windows of third-party plugins, the text starts with a
+        For windows of external plugins, the text starts with a
         'ViPErLEED core' title.
         """
         iv_it = '<em>I</em>(<em>V</em>)'
@@ -218,7 +218,7 @@ class AboutViPErLEED(qtw.QWidget):
             # 'Stefan Mitterhofer',
         )
 
-        title = self._title('ViPErLEED core') if self.third_party else ''
+        title = self._title('ViPErLEED core') if self.external else ''
         return self._make_label(
             f'{title}{__copyright__}<p>'
             '<p>ViPErLEED (i.e., the Vienna Package for Erlangen LEED) is an '
@@ -269,15 +269,15 @@ class AboutViPErLEED(qtw.QWidget):
         dist = self.distribution
         not_core = 'It is <b>not</b> part of ViPErLEED core.'
         if dist is None:
-            text = (f'{self._title("Third-party plugin")}This tool is '
-                    'provided by a third-party plugin. '
+            text = (f'{self._title("External plugin")}This tool is '
+                    'provided by an external plugin. '
                     f'{not_core} Please report problems to the authors '
                     'of the plugin.')
             return self._make_label(text, 'plugin_text')
         name = html.escape(dist.name)
         provider = ' '.join(html.escape(s) for s in (dist.name, dist.version)
                             if s)
-        text = (f'{self._title(f"Third-party plugin: {dist.name}")}'
+        text = (f'{self._title(f"External plugin: {dist.name}")}'
                 f'This tool is provided by <b>{provider}</b>')
         if dist.authors:
             text += f', by {html.escape(dist.authors)}'
@@ -299,7 +299,7 @@ class AboutViPErLEED(qtw.QWidget):
         layout = qtw.QVBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(20)
-        if self.third_party:
+        if self.external:
             line = qtw.QFrame()
             line.setFrameShape(qtw.QFrame.HLine)
             line.setFrameShadow(qtw.QFrame.Sunken)

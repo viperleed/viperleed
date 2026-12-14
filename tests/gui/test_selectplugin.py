@@ -1,9 +1,9 @@
 """Tests for module selectplugin of viperleed.gui.
 
-The built-in windows that the selector can open are collected from
+The core windows that the selector can open are collected from
 the registry of extensions when the tests are collected. This does
 not import any Qt module, so that this file can be collected without
-a Qt binding. Third-party windows come from a fake plugin (see the
+a Qt binding. External windows come from a fake plugin (see the
 install_fake_plugin fixture).
 """
 
@@ -56,15 +56,15 @@ _SELECTOR = 'viperleed.gui.selectplugin'
 _WINDOWS = plugins_api.GUI_WINDOW
 
 
-def _collect_builtin_windows():
-    """Return the names of the built-in windows."""
+def _collect_core_windows():
+    """Return the names of the core windows."""
     return tuple(e.name for e in plugins_api.iter_extensions(_WINDOWS)
-                 if e.is_builtin)
+                 if e.is_core)
 
 
 @fixture(name='install_fake_plugin')
 def fixture_install_fake_plugin(fake_plugins):
-    """Return a function that installs a fake third-party plugin.
+    """Return a function that installs a fake external plugin.
 
     The fake plugin is a package, with windows (BadIconWindow, whose
     icon is not an image, FailingWindow, which raises when created,
@@ -74,7 +74,7 @@ def fixture_install_fake_plugin(fake_plugins):
     dict of entry points of the viperleed.plugins group (values are
     window names, or 'module:attribute' for other targets), writes
     the metadata of a distribution with those entry points, and
-    returns the name of the distribution. The real built-in windows
+    returns the name of the distribution. The real core windows
     are found too (see the fake_plugins fixture).
     """
     icon = Path(viperleed.__file__).parent / 'gui/icons/measure.png'
@@ -107,40 +107,40 @@ def fixture_selector(make_selector):
     return make_selector()
 
 
-def test_builtin_window_names_unique():
-    """Check that no two built-in windows differ only in case.
+def test_core_window_names_unique():
+    """Check that no two core windows differ only in case.
 
     Keys that differ only in case clash: discovery would silently
-    skip all but one of the built-in windows. Check the entry points
+    skip all but one of the core windows. Check the entry points
     of the viperleed distribution, as discovery hides such clashes.
     """
-    builtin_keys = {
+    core_keys = {
         entry_point.name
         for entry_point in _registry.entry_points(group=plugins_api.GROUP)
         if entry_point.name.startswith(f'{_WINDOWS}.')
         and plugins_api.DistributionInfo.from_distribution(
             entry_point.dist
-            ).is_builtin
+            ).is_core
         }
-    assert builtin_keys  # Otherwise viperleed is not installed
-    assert len({k.casefold() for k in builtin_keys}) == len(builtin_keys)
+    assert core_keys  # Otherwise viperleed is not installed
+    assert len({k.casefold() for k in core_keys}) == len(core_keys)
 
 
-def test_builtin_windows_ordered(import_with_qt):
-    """Check that all built-in windows have one place in the selector.
+def test_core_windows_ordered(import_with_qt):
+    """Check that all core windows have one place in the selector.
 
-    _BUILTIN_ORDER is not sorted, so duplicates are easy to miss.
+    _CORE_ORDER is not sorted, so duplicates are easy to miss.
     """
     # pylint: disable=protected-access
     module = import_with_qt(_SELECTOR)
-    order = module._BUILTIN_ORDER
-    builtin = {*_collect_builtin_windows(), *module._PLACEHOLDERS}
-    assert builtin <= set(order)
+    order = module._CORE_ORDER
+    core = {*_collect_core_windows(), *module._PLACEHOLDERS}
+    assert core <= set(order)
     assert len(set(order)) == len(order)  # No duplicates
 
 
 @pytest.mark.usefixtures('no_blocking_dialogs')
-@parametrize(plugin=_collect_builtin_windows())
+@parametrize(plugin=_collect_core_windows())
 def test_open_plugin(plugin, selector, qtbot, qtc):
     """Check that the plug-in selector opens and closes a plug-in."""
     # pylint: disable=protected-access
@@ -174,26 +174,38 @@ class TestViPErLEEDSelectPlugin:
         """Replace QMessageBox.critical with a mock."""
         return mocker.patch.object(qtw.QMessageBox, 'critical')
 
-    def test_builtin_not_ordered(self, make_selector, import_with_qt,
-                                 monkeypatch):
-        """Check that a built-in window must be in _BUILTIN_ORDER."""
+    def test_core_not_ordered(self, make_selector, import_with_qt,
+                              monkeypatch):
+        """Check that a core window must be in _CORE_ORDER."""
         module = import_with_qt(_SELECTOR)
-        monkeypatch.setattr(module, '_BUILTIN_ORDER', ('measure',))
+        monkeypatch.setattr(module, '_CORE_ORDER', ('measure',))
         with pytest.raises(RuntimeError, match='pattern_simulator'):
             make_selector()
 
-    def test_builtin_windows(self, selector):
-        """Check that the built-in windows come from the registry."""
+    def test_core_windows(self, selector):
+        """Check that the core windows come from the registry."""
         mainwindow = sys.modules['viperleed.gui.leedsim.mainwindow_old']
         window = selector._windows['pattern_simulator']
         assert window.cls is mainwindow.LEEDPatternSimulator
-        assert window.extension.is_builtin
+        assert window.extension.is_core
         assert list(selector._windows)[:2] == ['pattern_simulator',
                                                'measure']
         button = selector._btns['pattern_simulator']
         assert button.isEnabled()
         assert not button.icon().isNull()
         assert not button.text()
+
+    def test_external_order(self, install_fake_plugin, make_selector):
+        """Check that external windows come last, sorted by key."""
+        plugin = install_fake_plugin({'gui.window.zzz': 'Window',
+                                      'gui.window.aaa': 'Window'})
+        selector = make_selector()
+        names = list(selector._windows)
+        assert names[-2:] == ['aaa', 'zzz']
+        assert names.index('measure') < names.index('aaa')
+        tooltip = selector._btns['aaa'].toolTip()
+        assert f'Provided by {plugin} 1.0' in tooltip
+        assert 'Not part of ViPErLEED core' in tooltip
 
     def test_instantiation_fails(self, install_fake_plugin, make_selector,
                                  mock_critical, caplog):
@@ -225,11 +237,11 @@ class TestViPErLEEDSelectPlugin:
         assert len(sizes) == 1  # Same size as the buttons with icons
 
     def test_no_plugins(self, install_fake_plugin, make_selector):
-        """Check that third-party windows can be disabled."""
-        install_fake_plugin({'gui.window.third': 'Window'})
-        plugins_api.set_third_party_enabled(False)
+        """Check that external windows can be disabled."""
+        install_fake_plugin({'gui.window.external': 'Window'})
+        plugins_api.set_external_plugins_enabled(False)
         selector = make_selector()
-        assert 'third' not in selector._windows
+        assert 'external' not in selector._windows
 
     @parametrize('target,reason', _not_loadable.values(), ids=_not_loadable)
     def test_not_loadable(self, target, reason, install_fake_plugin,
@@ -244,25 +256,25 @@ class TestViPErLEEDSelectPlugin:
         assert reason in caplog.text
         assert selector._btns['pattern_simulator'].isEnabled()
 
-    def test_open_third_party(self, install_fake_plugin, make_selector,
-                              qtbot, qtc):
-        """Check opening a window of a third-party plugin."""
-        install_fake_plugin({'gui.window.third': 'Window'})
+    def test_open_external(self, install_fake_plugin, make_selector,
+                           qtbot, qtc):
+        """Check opening a window of an external plugin."""
+        install_fake_plugin({'gui.window.external': 'Window'})
         selector = make_selector()
-        qtbot.mouseClick(selector._btns['third'],
+        qtbot.mouseClick(selector._btns['external'],
                          qtc.Qt.MouseButton.LeftButton)
-        window = selector._open_modules['third']
+        window = selector._open_modules['external']
         qtbot.waitExposed(window)
-        assert window.extension is selector._windows['third'].extension
+        assert window.extension is selector._windows['external'].extension
         assert not window.is_core
         closed = selector.close()
         assert closed
-        assert selector._open_modules['third'] is None
+        assert selector._open_modules['external'] is None
 
     def test_placeholder(self, selector):
         """Check the disabled button of a window that will come."""
-        if 'measure' in set(_collect_builtin_windows()):
-            pytest.fail('Window measure is now a built-in gui.window '
+        if 'measure' in set(_collect_core_windows()):
+            pytest.fail('Window measure is now a core gui.window '
                         'extension: remove its entry from _PLACEHOLDERS '
                         'in viperleed.gui.selectplugin, and this test.')
         button = selector._btns['measure']
@@ -277,18 +289,6 @@ class TestViPErLEEDSelectPlugin:
         window = selector._windows['measure']
         assert window.extension is not None
         assert selector._btns['measure'].isEnabled()
-
-    def test_third_party_order(self, install_fake_plugin, make_selector):
-        """Check that third-party windows come last, sorted by key."""
-        plugin = install_fake_plugin({'gui.window.zzz': 'Window',
-                                      'gui.window.aaa': 'Window'})
-        selector = make_selector()
-        names = list(selector._windows)
-        assert names[-2:] == ['aaa', 'zzz']
-        assert names.index('measure') < names.index('aaa')
-        tooltip = selector._btns['aaa'].toolTip()
-        assert f'Provided by {plugin} 1.0' in tooltip
-        assert 'Not part of ViPErLEED core' in tooltip
 
 
 def test_windows_not_imported(import_with_qt):

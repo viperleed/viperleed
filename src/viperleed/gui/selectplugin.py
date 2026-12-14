@@ -3,8 +3,8 @@
 Defines the ViPErLEEDSelectPlugin class, i.e., the primary window of
 the ViPErLEED Graphical User Interface that allows users to pick what
 they want to do. The windows that it can open are the extensions with
-key 'gui.window.<name>' (see viperleed.plugins), both built-in and
-from third-party plugins. They are loaded only when the selector is
+key 'gui.window.<name>' (see viperleed.plugins), both core and
+from external plugins. They are loaded only when the selector is
 created, so that a broken window cannot break the selector.
 """
 
@@ -38,16 +38,16 @@ PRE_RELEASE_MODULES = (
     'measure',
     )
 
-# The order in which built-in windows appear in the selector. Every
-# built-in window must be listed, placeholders included. Windows from
-# third-party plugins follow, sorted by key.
-_BUILTIN_ORDER = (  # Not alphabetical: this is the order of buttons
+# The order in which core windows appear in the selector. Every
+# core window must be listed, placeholders included. Windows from
+# external plugins follow, sorted by key.
+_CORE_ORDER = (  # Not alphabetical: this is the order of buttons
     'pattern_simulator',
     'measure',
     )
 _ICON_SIZE = qtc.QSize(200, 122)
 
-# Built-in windows that are not available in this version, but will
+# Core windows that are not available in this version, but will
 # be in the future. They appear as disabled buttons, unless a window
 # with the same name is registered as an extension. Keys are names,
 # values are the path to the icon (relative to the viperleed package)
@@ -90,8 +90,8 @@ class ViPErLEEDSelectPlugin(ViPErLEEDWindow):
     """Window to pick what to do.
 
     The windows that can be opened are the extensions registered with
-    key 'gui.window.<name>' (see viperleed.plugins), both built-in and
-    from third-party plugins. They must be ViPErLEEDWindow
+    key 'gui.window.<name>' (see viperleed.plugins), both core and
+    from external plugins. They must be ViPErLEEDWindow
     subclasses. They are loaded when the selector is created, not
     when this module is imported. A window that cannot be loaded gets
     a disabled button, whose tooltip explains why.
@@ -215,7 +215,7 @@ class ViPErLEEDSelectPlugin(ViPErLEEDWindow):
                        f'<p>{html.escape(str(exc), quote=False)}</p>')
             return _WindowEntry(name, extension=extension, tooltip=tooltip)
         window = _WindowEntry(name, cls=cls, extension=extension)
-        if not extension.is_builtin:
+        if not extension.is_core:
             window.tooltip = (f'Provided by {extension.distribution}. '
                               'Not part of ViPErLEED core.')
         try:
@@ -287,7 +287,7 @@ class ViPErLEEDSelectPlugin(ViPErLEEDWindow):
         msg = (f'Cannot open window {window.name!r} from {provider}. '
                f'{type(exc).__name__}: {exc}')
         LOGGER.error(msg, exc_info=exc)
-        if not window.extension.is_builtin:
+        if not window.extension.is_core:
             msg += ('\n\nThis window is not part of ViPErLEED core. '
                     'Please report the problem to the authors of '
                     f'{provider.name}.')
@@ -311,12 +311,12 @@ class _WindowEntry:
         Raises
         ------
         RuntimeError
-            If this is a built-in window that is not in _BUILTIN_ORDER.
+            If this is a core window that is not in _CORE_ORDER.
         """
-        if self.extension is not None and not self.extension.is_builtin:
+        if self.extension is not None and not self.extension.is_core:
             return (1, self.extension.key)
         try:
-            return (0, _BUILTIN_ORDER.index(self.name))
+            return (0, _CORE_ORDER.index(self.name))
         except ValueError:
-            raise RuntimeError(f'Built-in window {self.name!r} is missing '
-                               f'in {__name__}._BUILTIN_ORDER.') from None
+            raise RuntimeError(f'Core window {self.name!r} is missing '
+                               f'in {__name__}._CORE_ORDER.') from None

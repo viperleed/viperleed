@@ -175,7 +175,8 @@ Windows of the graphical user interface
 
 Extensions with key ``gui.window.<name>`` appear as buttons in the window
 that opens when starting the ViPErLEED graphical user interface. Windows
-that come with ViPErLEED come first, then those of plugins, sorted by key.
+of core plugins come first, then those of external plugins, sorted by key.
+With ``--no-plugins``, the windows of external plugins are not shown.
 The target of the entry point must be a subclass of
 ``viperleed.gui.window.ViPErLEEDWindow`` (a ``QMainWindow``) that
 can be created without arguments. For example:
@@ -197,11 +198,11 @@ Your class may define the following class attributes:
   zip file (a normal installation, e.g., with ``pip``, is never zipped).
 - ``about_text``: optional rich text (a subset of HTML) about your window.
 
-Every window has an :guilabel:`About` menu. For windows of plugins, it shows,
-separately from the information about ViPErLEED itself, which plugin provides
-the window (name, version, and authors, from the metadata of your package),
-that it is not part of ViPErLEED, and where to report problems: the URL
-labelled ``Issues`` (or ``Bug Tracker``, ...), or ``Homepage``. Your
+Every window has an :guilabel:`About` menu. For windows of external plugins,
+it shows, separately from the information about ViPErLEED itself, which plugin
+provides the window (name, version, and authors, from the metadata of your
+package), that it is not part of ViPErLEED, and where to report problems: the
+URL labelled ``Issues`` (or ``Bug Tracker``, ...), or ``Homepage``. Your
 ``about_text`` goes there too. The text of the dialog scrolls if it does not
 fit into the screen. After creating your window, the selector sets
 its ``extension`` attribute to the ``Extension`` it was loaded from.

@@ -96,11 +96,11 @@ class TestAboutViPErLEED:
         assert about._scroll.verticalScrollBar().isVisible()
 
     def test_plugin(self, make_about, label_text):
-        """Check the information about a third-party plugin."""
+        """Check the information about an external plugin."""
         dist = DistributionInfo('fake-plugin', '1.2', summary='A summary',
                                 authors='Jane Doe <jane@example.org>',
                                 urls={'Issues': _ISSUES})
-        about = make_about(third_party=True, distribution=dist,
+        about = make_about(external=True, distribution=dist,
                            plugin_text='Some <b>extra</b> text')
         text = label_text(about, 'plugin_text')
         assert '<b>fake-plugin 1.2</b>' in text
@@ -109,14 +109,14 @@ class TestAboutViPErLEED:
         assert f'href="{_ISSUES}"' in text
         assert 'A summary' in text
         assert 'Some <b>extra</b> text' in text
-        assert '<b>Third-party plugin: fake-plugin</b>' in text
+        assert '<b>External plugin: fake-plugin</b>' in text
         assert '<b>ViPErLEED core</b>' in label_text(about, 'core_text')
 
     @parametrize('urls,expect', _report_urls.values(), ids=_report_urls)
     def test_plugin_report_url(self, urls, expect, make_about, label_text):
         """Check where users should report problems with plugins."""
         dist = DistributionInfo('fake-plugin', '1.2', urls=urls)
-        about = make_about(third_party=True, distribution=dist)
+        about = make_about(external=True, distribution=dist)
         text = label_text(about, 'plugin_text')
         if expect:
             assert f'href="{expect}"' in text
@@ -126,9 +126,9 @@ class TestAboutViPErLEED:
 
     def test_plugin_unknown(self, make_about, label_text):
         """Check the plugin box when the distribution is unknown."""
-        about = make_about(third_party=True)
+        about = make_about(external=True)
         text = label_text(about, 'plugin_text')
-        assert 'third-party plugin' in text
+        assert 'external plugin' in text
         assert '<b>not</b> part of ViPErLEED core.' in text
 
     def test_show_over(self, make_about, qtw, qtbot):

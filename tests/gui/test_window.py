@@ -29,13 +29,13 @@ class TestViPErLEEDWindow:
     """Tests for the base class of ViPErLEED windows."""
 
     # Values are: whether the class is not in viperleed, whether the
-    # extension it comes from is built in (None for no extension),
+    # extension it comes from is core (None for no extension),
     # and the expected result
     _is_core = {
-        'builtin extension': (False, True, True),
+        'core extension': (False, True, True),
         'core class': (False, None, True),
-        'third-party class': (True, None, False),
-        'third-party extension': (False, False, False),
+        'external class': (True, None, False),
+        'external extension': (False, False, False),
         }
 
     @fixture(name='make_window')
@@ -47,8 +47,8 @@ class TestViPErLEEDWindow:
             return window
         return _make
 
-    @fixture(name='third_party_cls')
-    def fixture_third_party_cls(self, module):
+    @fixture(name='external_cls')
+    def fixture_external_cls(self, module):
         """Return a window class that is not part of viperleed."""
         # pylint: disable-next=too-few-public-methods
         class _ThirdParty(module.ViPErLEEDWindow):
@@ -57,26 +57,26 @@ class TestViPErLEEDWindow:
         return _ThirdParty
 
     @staticmethod
-    def _extension(is_builtin):
+    def _extension(is_core):
         """Return a fake Extension."""
-        dist = DistributionInfo('viperleed' if is_builtin else 'fake', '1.0')
-        return SimpleNamespace(is_builtin=is_builtin, distribution=dist)
+        dist = DistributionInfo('viperleed' if is_core else 'fake', '1.0')
+        return SimpleNamespace(is_core=is_core, distribution=dist)
 
     def test_about_dialog_core(self, make_window, qtbot):
         """Check the 'About' dialog of a core window."""
         window = make_window()
         about = window.about_dialog
         qtbot.addWidget(about)
-        assert not about.third_party
+        assert not about.external
         assert window.about_dialog is about
 
-    def test_about_dialog_lazy(self, make_window, third_party_cls, qtbot):
+    def test_about_dialog_lazy(self, make_window, external_cls, qtbot):
         """Check that 'About' knows an extension set later."""
-        window = make_window(third_party_cls)
-        window.extension = self._extension(is_builtin=False)
+        window = make_window(external_cls)
+        window.extension = self._extension(is_core=False)
         about = window.about_dialog
         qtbot.addWidget(about)
-        assert about.third_party
+        assert about.external
         assert about.distribution is window.extension.distribution
         assert about.plugin_text == 'Extra text'
 
@@ -107,20 +107,20 @@ class TestViPErLEEDWindow:
     def test_extension_frozen(self, make_window, qtbot):
         """Check that the extension cannot change after 'About'."""
         window = make_window()
-        window.extension = self._extension(is_builtin=True)
-        window.extension = self._extension(is_builtin=False)  # No About
+        window.extension = self._extension(is_core=True)
+        window.extension = self._extension(is_core=False)  # No About
         qtbot.addWidget(window.about_dialog)
         with pytest.raises(RuntimeError):
             window.extension = None
 
-    @parametrize('third_party,builtin,expect', _is_core.values(), ids=_is_core)
-    def test_is_core(self, third_party, builtin, expect,
-                     make_window, third_party_cls):
+    @parametrize('external,core,expect', _is_core.values(), ids=_is_core)
+    def test_is_core(self, external, core, expect,
+                     make_window, external_cls):
         """Check whether windows are recognized as core ones."""
-        window = (make_window(third_party_cls) if third_party
+        window = (make_window(external_cls) if external
                   else make_window())
-        if builtin is not None:
-            window.extension = self._extension(builtin)
+        if core is not None:
+            window.extension = self._extension(core)
         assert window.is_core == expect
 
     def test_name(self, module, qtbot):
@@ -132,7 +132,7 @@ class TestViPErLEEDWindow:
             window.name = 'other'
 
     def test_selector_icon_path(self, module, import_with_qt):
-        """Check the path to the icon of a built-in window."""
+        """Check the path to the icon of a core window."""
         cls = module.ViPErLEEDWindow
         assert not cls.selector_icon_path()
         mainwindow = import_with_qt('viperleed.gui.leedsim.mainwindow_old')

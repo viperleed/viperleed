@@ -55,7 +55,7 @@ class ViPErLEEDWindow(qtw.QMainWindow):
     about_text : str
         Class attribute. Optional rich text with information about
         this window, shown in its 'About' dialog. For windows of
-        third-party plugins, it appears in the box about the plugin,
+        external plugins, it appears in the box about the plugin,
         separate from the one about ViPErLEED core.
     extension : Extension or None
         The viperleed.plugins.api.Extension from which this
@@ -137,12 +137,12 @@ class ViPErLEEDWindow(qtw.QMainWindow):
             ViPErLEED core.
         """
         if self._about is None:
-            third_party = not self.is_core
+            external = not self.is_core
             extension = self.extension
             self._about = AboutViPErLEED(
-                third_party=third_party,
+                external=external,
                 distribution=extension.distribution if extension else None,
-                plugin_text=self.about_text if third_party else '',
+                plugin_text=self.about_text if external else '',
                 )
         return self._about
 
@@ -180,11 +180,11 @@ class ViPErLEEDWindow(qtw.QMainWindow):
         -------
         is_core : bool
             Whether the extension that provides this window is a
-            built-in one. If this window was not created from an
+            core one. If this window was not created from an
             extension, whether its class is defined in viperleed.
         """
         if self.extension is not None:
-            return self.extension.is_builtin
+            return self.extension.is_core
         return type(self).__module__.startswith('viperleed.')
 
     @property
