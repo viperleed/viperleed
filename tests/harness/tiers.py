@@ -54,7 +54,7 @@ TENSORLEED_FIXTURES = frozenset((
 # RELEASE_CASES.
 MOCKED_CASES = {
     'run_phaseshift': (
-        'poscar-Al2O3_NiAl(111)_cHole_20061025_mocked',
+        'poscar_al2o3_nial111_mocked',
         'poscar_fe3o4_001_cod_mocked',
         'poscar_sb_si_111_mocked',
         'poscar_sto110_4x1_mocked',
@@ -107,7 +107,7 @@ SLOW_CASES = {
         'infoless_poscar-TiO2_supercell',
         'infoless_poscar-diamond',
         'infoless_poscar-graphene',
-        'poscar-Al2O3_NiAl(111)_cHole_20061025',
+        'poscar_al2o3_nial111',
         'poscar-Fe3O4_SCV',
         'poscar_36carbon_atoms_cm',
         'poscar_36carbon_atoms_p6m',
@@ -123,7 +123,7 @@ SLOW_CASES = {
         'infoless_poscar-36C_cm',
         'infoless_poscar-Al2O3_NiAl(111)_cHole_20061025',
         'infoless_poscar-TiO2_supercell',
-        'poscar-Al2O3_NiAl(111)_cHole_20061025',
+        'poscar_al2o3_nial111',
         'poscar_36carbon_atoms_cm',
         'poscar_fe3o4_001_cod',
         'poscar_tio2_supercell',
@@ -135,7 +135,7 @@ SLOW_CASES = {
         'infoless_poscar-Al2O3_NiAl(111)_cHole_20061025',
         'infoless_poscar-Fe3O4_(001)_cod1010369',
         'infoless_poscar-TiO2_supercell',
-        'poscar-Al2O3_NiAl(111)_cHole_20061025',
+        'poscar_al2o3_nial111',
         'poscar-Cu2O(111)_1x1_surplus_oxygen',
         'poscar-Fe3O4_SCV',
         'poscar_36carbon_atoms_cm',
@@ -157,7 +157,7 @@ SLOW_CASES = {
         'infoless_poscar-LSMO_001_A_site',
         'infoless_poscar-TiO2_supercell',
         'infoless_poscar-graphene',
-        'poscar-Al2O3_NiAl(111)_cHole_20061025',
+        'poscar_al2o3_nial111',
         'poscar_36carbon_atoms_cm',
         'poscar_36carbon_atoms_p6m',
         'poscar_tio2_supercell',
@@ -166,15 +166,15 @@ SLOW_CASES = {
         'infoless_poscar-Al2O3_NiAl(111)_cHole_20061025',
         ),
     _FIND_SYMMETRY + 'test_pipe_poscar': (
-        'poscar-Al2O3_NiAl(111)_cHole_20061025',
+        'poscar_al2o3_nial111',
         'poscar_tio2_supercell',
         ),
     _FIND_SYMMETRY + 'test_plane_group_to_outfile': (
-        'poscar-Al2O3_NiAl(111)_cHole_20061025',
+        'poscar_al2o3_nial111',
         'poscar_tio2_supercell',
         ),
     _FIND_SYMMETRY + 'test_plane_group_to_stdout': (
-        'poscar-Al2O3_NiAl(111)_cHole_20061025',
+        'poscar_al2o3_nial111',
         'poscar_tio2_supercell',
         ),
     _MODIFY_VACUUM + 'test_gap_relative': (
@@ -196,7 +196,7 @@ SLOW_CASES = {
         'infoless_poscar-In2O3_(111)',
         'infoless_poscar-TiO2_supercell',
         'infoless_poscar-graphene',
-        'poscar-Al2O3_NiAl(111)_cHole_20061025',
+        'poscar_al2o3_nial111',
         'poscar_36carbon_atoms_cm',
         'poscar_36carbon_atoms_p6m',
         'poscar_sb_si_111',
@@ -205,7 +205,7 @@ SLOW_CASES = {
     _PLANE_GROUP + 'test_correct_plane_group': (
         'infoless_poscar-36C_cm',
         'infoless_poscar-Al2O3_NiAl(111)_cHole_20061025',
-        'poscar-Al2O3_NiAl(111)_cHole_20061025',
+        'poscar_al2o3_nial111',
         'poscar_36carbon_atoms_cm',
         'poscar_36carbon_atoms_p6m',
         'poscar_ir111_2rt3',
@@ -230,7 +230,7 @@ SLOW_CASES = {
         'infoless_poscar-TiO2_supercell',
         'infoless_poscar-graphene',
         'p3m1',
-        'poscar-Al2O3_NiAl(111)_cHole_20061025',
+        'poscar_al2o3_nial111',
         'poscar_36carbon_atoms_cm',
         'poscar_36carbon_atoms_p6m',
         'poscar_lsmo_001_rt2',
@@ -260,7 +260,7 @@ SLOW_CASES = {
         'infoless_poscar-Sb_Si(111)_rect',
         'infoless_poscar-TiO2_supercell',
         'infoless_poscar-graphene',
-        'poscar-Al2O3_NiAl(111)_cHole_20061025',
+        'poscar_al2o3_nial111',
         'poscar_36carbon_atoms_cm',
         'poscar_36carbon_atoms_p6m',
         'poscar_fe2o3_012_1x1',
@@ -294,7 +294,7 @@ SLOW_CASES = {
 # test_stored_eeasisss.py, which is marked 'release' directly.
 RELEASE_CASES = {
     'run_phaseshift': (
-        'poscar-Al2O3_NiAl(111)_cHole_20061025',
+        'poscar_al2o3_nial111',
         'poscar_fe3o4_001_cod',
         'poscar_sb_si_111',
         'poscar_sto110_4x1',

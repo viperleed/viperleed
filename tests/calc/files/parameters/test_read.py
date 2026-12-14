@@ -3,18 +3,21 @@
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-10-17'
 __license__ = 'GPLv3+'
 
 import logging
 
 import pytest
-from pytest_cases import fixture, parametrize_with_cases
+from pytest_cases import fixture
+from pytest_cases import parametrize
+from pytest_cases import parametrize_with_cases
 
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.files.parameters.errors import ParameterHasNoValueError
 from viperleed.calc.files.parameters.errors import ParameterNotRecognizedError
+from viperleed.calc.files.parameters.errors import ParameterRemovedError
 from viperleed.calc.files.parameters.read import read, update
 from viperleed.calc.files.parameters.reader import ParametersReader
 from viperleed.calc.files.parameters.reader import RawLineParametersReader
@@ -101,6 +104,33 @@ class TestReadFailing:
         with pytest.raises(ParameterNotRecognizedError) as exc:
             read_parameters(args)
         assert exc.match(".*ENERGEIS:\n.*Did you mean 'THEO_ENERGIES'?")
+
+    @parametrize(noisy=[True, False])
+    def test_removed_parameter_raises(self, noisy, tmp_path):
+        """Check complaints when reading a removed parameter."""
+        fpath = tmp_path / 'PARAMETERS'
+        fpath.write_text('PARABOLA_FIT = type linear\n', encoding='utf-8')
+        reader = ParametersReader(fpath, noisy=noisy)
+        with reader, pytest.raises(ParameterRemovedError) as exc:
+            next(reader)
+        assert exc.match('PARABOLA_FIT.*removed.*0.15.0')
+        assert exc.value.removed_in == '0.15.0'
+
+    def test_removed_parameter_read_raises(self, tmp_path):
+        """Check that read raises for a removed parameter."""
+        (tmp_path / 'PARAMETERS').write_text('parabola_fit = off\n',
+                                             encoding='utf-8')
+        with pytest.raises(ParameterRemovedError):
+            read(tmp_path / 'PARAMETERS')
+
+    def test_removed_parameter_skipped(self, tmp_path):
+        """Check that read can ignore a removed parameter."""
+        (tmp_path / 'PARAMETERS').write_text(
+            'PARABOLA_FIT = type linear\nV0_IMAG = 5.0\n',
+            encoding='utf-8',
+            )
+        rpars = read(tmp_path / 'PARAMETERS', skip_removed=True)
+        assert set(rpars.readParams) == {'V0_IMAG'}
 
 
 class TestUpdate:

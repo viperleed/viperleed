@@ -165,7 +165,15 @@ def findBulkSymmetry(sl, rp):
 def findSymmetry(sl, rp, bulk=False, output=True, forceFindOri=False):
     """Reduces the unit cell if necessary and finds the plane group of the
     slab. Stores the plane group and the higher-symmetry direction of the
-    unit cell, if there is one."""
+    unit cell, if there is one.
+
+    .. versionchanged:: 0.15.0
+        With `bulk`, the search always runs on two bulk cells, so
+        that the plane group respects the stacking of the layers.
+        Previously, a single bulk cell was searched when it had at
+        least two sublayers, giving, e.g., p6m instead of p3m1 for
+        a bulk with one ABC-stacked layer of two elements.
+    """
     celltype = "ERROR - not recognized"
     planegroup = ""  # plane group will be stored in Hermann-Mauguin notation
     eps = rp.SYMMETRY_EPS
@@ -240,10 +248,13 @@ def findSymmetry(sl, rp, bulk=False, output=True, forceFindOri=False):
     sl.collapse_cartesian_coordinates()
     # create a testslab: C projected to Z
     ts = copy.deepcopy(sl)
-    if bulk:        # check whether there are at least 2 atomic layers
-        ts.create_sublayers(eps.z)
-        if ts.n_sublayers < 2:
-            ts = ts.with_double_thickness()
+    if bulk:
+        # In-plane operations of the bulk must also respect the
+        # stacking, i.e., the in-plane part of the repeat vector.
+        # Searching two bulk cells instead of one is enough: an
+        # operation that leaves both cells invariant leaves all
+        # of their periodic images invariant too.
+        ts = ts.with_double_thickness()
     ts.project_c_to_z()
     ts.sort_by_z()
 
