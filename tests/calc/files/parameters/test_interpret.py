@@ -1299,7 +1299,7 @@ class TestRun(_TestInterpretBase):
 
     def test_skip_unneeded_default(self, fake_backend, interpreter, caplog):
         """Check that the default RUN skips sections silently."""
-        caplog.set_level(logging.DEBUG)
+        caplog.set_level(logging.DEBUG, logger='viperleed.calc')
         fake_backend('search', requires_deltas=False)
         rpars = interpreter.rpars
         rpars.readParams['BACKEND'].append(
