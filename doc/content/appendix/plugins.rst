@@ -47,14 +47,16 @@ extensions that clash with others (see :ref:`plugin_clashes`).
 
 To run ViPErLEED without any external plugin, for example to check whether
 a problem comes from a plugin, pass ``--no-plugins`` to any ViPErLEED
-command-line tool. For example
+command-line tool, before or after the name of the tool. For example
 
 .. code-block:: bash
 
     viperleed calc --no-plugins
     viperleed --no-plugins gui
 
-Core plugins are always available.
+ViPErLEED then behaves as if no external plugin were installed: their
+extensions are neither used nor imported, and they are listed as skipped by
+:ref:`viperleed plugins<list_plugins>`. Core plugins are always available.
 
 
 .. _list_plugins:
