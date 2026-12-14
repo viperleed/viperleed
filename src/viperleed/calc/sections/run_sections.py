@@ -467,8 +467,32 @@ def _mark_all_domains_for_refcalc(rpars):
 
 
 def _check_exceeds_tl_limit(rpars, slab):
-    """Return whether any atom in `slab` is too far from its refcalc state."""
-    return any(rpars.MAX_TL_DISPLACEMENT.is_too_far(atom) for atom in slab)
+    """Return whether any atom is too far from its refcalc state.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The current parameters. If it has domains, the atoms of all
+        domain slabs are checked, and the domains that exceed the
+        limit are logged.
+    slab : Slab
+        The slab whose atoms are checked if `rpars` has no domains.
+
+    Returns
+    -------
+    bool
+        True if any atom is displaced more than MAX_TL_DISPLACEMENT.
+    """
+    too_far = rpars.MAX_TL_DISPLACEMENT.is_too_far
+    if not rpars.domainParams:
+        return any(too_far(atom) for atom in slab)
+    exceeding = [d.name for d in rpars.domainParams
+                 if any(too_far(atom) for atom in d.slab)]
+    if exceeding:
+        names = ', '.join(exceeding)
+        logger.info('Displacements exceed MAX_TL_DISPLACEMENT in '
+                    f'domains {names}.')
+    return bool(exceeding)
 
 
 def _should_stop_search(rpars, exceeds_tl_limit):

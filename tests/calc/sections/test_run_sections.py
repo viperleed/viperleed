@@ -380,10 +380,13 @@ class TestDomainRefcalcFlags:
         'none flagged': ([0, 4], '', [0, 2, 3], [],
                          'no domain requires a reference calculation'),
         'explicit around': ([0, 1, 4, 1], '',
-                            [0, 1, 2, 3, 1], [['A', 'B'], ['A', 'B']], ''),
-        'twice': ([0, 4, 4], '', [0, 2, 3, 1, 2, 3], [['A', 'B']], ''),
+                            [0, 1, 2, 3, 1], [['A', 'B'], ['A', 'B']],
+                            'no domain requires a reference calculation'),
+        'twice': ([0, 4, 4], '', [0, 2, 3, 1, 2, 3], [['A', 'B']],
+                  'reference calculations for domains A, B, then'),
         'twice, one flagged': ([0, 4, 4], 'B', [0, 1, 2, 3, 1, 2, 3],
-                               [['B'], ['A', 'B']], ''),
+                               [['B'], ['A', 'B']],
+                               'reference calculations for domains B, then'),
         }
 
     @parametrize('run,flagged,history,expect,message', _segment.values(),
@@ -430,3 +433,108 @@ class TestDomainRefcalcFlags:
         assert exit_code == 0
         assert rpars.runHistory == [0, 2, 3, 31, 12, 1, 11, 2, 3, 31, 12]
         assert refcalcs == [['A']]
+
+
+@pytest.mark.usefixtures('patch_common')
+class TestDomainMaxTLDisplacement:
+    """Tests for MAX_TL_DISPLACEMENT checks on all domain slabs."""
+
+    @staticmethod
+    def _make_slab(mocker, geo, vib):
+        """Return a slab with one atom displaced by `geo` and `vib`."""
+        atom = mocker.MagicMock()
+        atom.distance.return_value = geo
+        atom.site.vibamp = {'X': 0.1}
+        atom.site.oriState.vibamp = {'X': 0.1 + vib}
+        slab = mocker.MagicMock()
+        slab.__iter__.return_value = [atom]
+        return slab
+
+    @fixture(name='make_rpars')
+    def fixture_make_rpars(self, mocker):
+        """Return a factory of Rparams with domains A and B."""
+        def _flag_all(rpars):  # As run_section does after a search
+            for domain in rpars.domainParams:
+                domain.refcalc_required = True
+
+        def _make(action, shift_a, shift_b):
+            rpars = Rparams()
+            rpars.HALTING = 3
+            rpars.fileLoaded['EXPBEAMS'] = True
+            rpars.MAX_TL_DISPLACEMENT.action = action
+            rpars.disp_blocks = [('lines', 'block 1'), ('lines', 'block 2')]
+            rpars.RUN = [0, 2, 3]
+            rpars.domainParams = []
+            for name, shift in (('A', shift_a), ('B', shift_b)):
+                domain = DomainParameters('.', name)
+                domain.rpars = Rparams()
+                domain.rpars.HALTING = 3
+                # Limits of a domain are never used: only the main ones
+                domain.rpars.MAX_TL_DISPLACEMENT.assign_float_values(
+                    (100, 100)
+                    )
+                domain.slab = self._make_slab(mocker, *shift)
+                rpars.domainParams.append(domain)
+            mocker.patch(f'{_MODULE}.run_section',
+                         make_fake_run_section(every_call={3: _flag_all}))
+            return rpars
+        return _make
+
+    @staticmethod
+    def _check_log(caplog, message):
+        """Check that `message` was logged, or nothing if it is None."""
+        if message is None:
+            assert 'MAX_TL_DISPLACEMENT' not in caplog.text
+        else:
+            assert message in caplog.text
+
+    _limits = Rparams().MAX_TL_DISPLACEMENT
+    _under = (0, 0)
+    _geo = (10 * _limits.geo, 0)
+    _vib = (0, 10 * _limits.vib)
+    _refcalc = (0, 2, 3, 31, 12, 1, 11, 2, 3, 31, 12)
+    _no_refcalc = (0, 2, 3, 31, 12, 2, 3, 31, 12)
+    _new_refcalc = 'A new reference calculation will be performed'
+    _cases = {  # name: (action, shifts, history, message)
+        'refcalc': (MaxTLAction.REFCALC, (_under, _geo), _refcalc,
+                    _new_refcalc),
+        'stop': (MaxTLAction.STOP, (_under, _geo), (0, 2, 3, 31, 12),
+                 'MAX_TL_DISPLACEMENT. Search will stop.'),
+        'ignore': (MaxTLAction.IGNORE, (_under, _geo), _no_refcalc,
+                   'MAX_TL_DISPLACEMENT, but actions are disabled'),
+        'refcalc, first over': (MaxTLAction.REFCALC, (_geo, _under),
+                                _refcalc, _new_refcalc),
+        'refcalc, vibration': (MaxTLAction.REFCALC, (_under, _vib),
+                               _refcalc, _new_refcalc),
+        'refcalc, both under': (MaxTLAction.REFCALC, (_under, _under),
+                                _no_refcalc, None),
+        'stop, both under': (MaxTLAction.STOP, (_under, _under),
+                             _no_refcalc, None),
+        }
+
+    @parametrize('action,shifts,history,message', _cases.values(), ids=_cases)
+    def test_any_domain_over_limit(self, action, shifts, history, message,
+                                   make_rpars, caplog, mocker):
+        """Check the action taken if any domain exceeds the limit."""
+        rpars = make_rpars(action, *shifts)
+        caplog.set_level('INFO')
+        exit_code, _ = section_loop(rpars, mocker.MagicMock())
+        assert exit_code == 0
+        assert rpars.runHistory == list(history)
+        self._check_log(caplog, message)
+
+    _logged = {
+        'second': ((_under, _geo), 'in domains B.'),
+        'first': ((_geo, _under), 'in domains A.'),
+        'both': ((_geo, _vib), 'in domains A, B.'),
+        'none': ((_under, _under), None),
+        }
+
+    @parametrize('shifts,message', _logged.values(), ids=_logged)
+    def test_log_names_domains(self, shifts, message, make_rpars,
+                               caplog, mocker):
+        """Check that the domains over the limit are logged."""
+        rpars = make_rpars(MaxTLAction.IGNORE, *shifts)
+        caplog.set_level('INFO')
+        section_loop(rpars, mocker.MagicMock())
+        self._check_log(caplog, message)

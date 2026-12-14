@@ -89,6 +89,15 @@ class TestRefcalcDomains:
         assert mock_average.call_args[1]['weights'] == [20, 30, 50]
         assert not any(d.refcalc_required for d in rpars.domainParams)
 
+    @pytest.mark.usefixtures('all_flagged', 'mock_run', 'mock_average')
+    def test_averaged_spectrum_stored(self, rpars, mocker):
+        """Check that the averaged spectrum is stored for R factor."""
+        write_fd_out = mocker.patch(f'{_MODULE}.beams.writeFdOut',
+                                    return_value='averaged spectrum')
+        refcalc_domains(rpars)
+        write_fd_out.assert_called_once()
+        assert rpars.refcalc_fdout == 'averaged spectrum'
+
     def test_none_flagged(self, rpars, mock_run, mock_average, caplog):
         """Check that nothing runs when no domain is flagged."""
         for domain in rpars.domainParams:

@@ -1052,3 +1052,34 @@ def test_set_lmax_from_domains(main_lmax, expect, mocker):
     rpars = mocker.MagicMock(LMAX=main_lmax, domainParams=domains)
     _set_lmax_from_domains(rpars)
     assert expect == rpars.LMAX
+
+
+class TestDomainParametersFile:
+    """Tests for complaints about the PARAMETERS file of a domain."""
+
+    def test_max_tl_displacement_ignored(self, read_domain, caplog, mocker):
+        """Check a warning naming the domain for MAX_TL_DISPLACEMENT."""
+        spy = mocker.spy(_init_module, '_read_inputs_for_domain')
+        with caplog.at_level('WARNING'), pytest.raises(_StopReadingError):
+            read_domain('MAX_TL_DISPLACEMENT = 0.3\n',
+                        'MAX_TL_DISPLACEMENT = 0.5\n')
+        warnings = [r.getMessage() for r in caplog.records
+                    if 'MAX_TL_DISPLACEMENT' in r.getMessage()]
+        assert len(warnings) == 1
+        assert 'domain A' in warnings[0]
+        assert 'ignored' in warnings[0]
+        # The main value applies: the domain's is never used
+        _, main_rpars = spy.call_args[0]
+        assert main_rpars.MAX_TL_DISPLACEMENT.geo == pytest.approx(0.3)
+
+    def test_no_warning_without_max_tl_displacement(self, read_domain, caplog):
+        """Check that a domain file without the parameter is silent."""
+        with caplog.at_level('WARNING'), pytest.raises(_StopReadingError):
+            read_domain('MAX_TL_DISPLACEMENT = 0.3\n', 'N_BULK_LAYERS = 2\n')
+        assert 'MAX_TL_DISPLACEMENT' not in caplog.text
+
+    def test_run_4_without_domain_names_domain(self, read_domain):
+        """Check that the error for RUN 4 in a domain file names it."""
+        with pytest.raises(ParameterConflictError, match='domain A') as exc:
+            read_domain('', 'RUN = 1 2 3 4\n')
+        assert 'domain search (4)' in str(exc.value)

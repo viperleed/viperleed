@@ -269,6 +269,10 @@ the main file selects the beams of the whole calculation, the one in a
 domain is used for its reference calculation. If it is given in both
 files, the two values must agree.
 
+:ref:`MAX_TL_DISPLACEMENT<max_tl_displacement>` is given in the main
+file only and applies to all domains; a value in the |PARAMETERS| file
+of a domain is ignored with a warning.
+
 .. versionchanged:: 0.15.0
     These parameters can be given in the main PARAMETERS file, and are
     inherited by the domains. Earlier, they were ignored there, and each
