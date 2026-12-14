@@ -502,7 +502,8 @@ class ViPErLEEDCLI:
         # (False) the value given to a parent parser. This way, the
         # attribute is there only if the argument is given anywhere.
         parser.add_argument(plugins_api.NO_PLUGINS_ARG,
-                            help='do not load third-party plugins',
+                            help=('do not load external plugins (use only '
+                                  'the core ones)'),
                             action='store_true',
                             default=argparse.SUPPRESS)
 
@@ -598,13 +599,13 @@ class ViPErLEEDCLI:
         Notes
         -----
         If the global --no-plugins argument was given, this method
-        also disables third-party plugins for the current process.
+        also disables external plugins for the current process.
         """
         if not isinstance(args, argparse.Namespace):
             args = self.parser.parse_args(args)
         # else: Parsed already by someone else
         if getattr(args, 'no_plugins', False):
-            plugins_api.set_third_party_enabled(False)
+            plugins_api.set_external_plugins_enabled(False)
         return args
 
 

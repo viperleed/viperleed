@@ -2,7 +2,7 @@
 
 Discovery of extensions to ViPErLEED, and its state in the current
 process: the extensions found, those skipped, and whether
-third-party plugins are enabled. This module is private: the plugin
+external plugins are enabled. This module is private: the plugin
 API is module api of this package, which makes available the public
 classes and constants defined here.
 
@@ -55,7 +55,7 @@ GROUP = 'viperleed.plugins'
 
 LOGGER = logging.getLogger(__name__)
 
-_BUILTIN_DISTRIBUTION = 'viperleed'
+_CORE_DISTRIBUTION = 'viperleed'
 # Keys keep their case: they are the names of entry points, which
 # are case sensitive, and are reported as the plugin wrote them.
 # Keys differing only in case clash, though (see _Registry), as
@@ -111,9 +111,9 @@ class DistributionInfo:
     urls: dict = field(default_factory=dict, compare=False, hash=False)
 
     @property
-    def is_builtin(self):
+    def is_core(self):
         """Return whether this is the viperleed distribution itself."""
-        return _normalize(self.name) == _BUILTIN_DISTRIBUTION
+        return _normalize(self.name) == _CORE_DISTRIBUTION
 
     def __str__(self):
         """Return a string with name and version."""
@@ -182,9 +182,9 @@ class Extension:
         return self.key.rpartition('.')[0]
 
     @property
-    def is_builtin(self):
-        """Return whether this extension comes with viperleed itself."""
-        return self.distribution.is_builtin
+    def is_core(self):
+        """Return whether this extension comes from a core plugin."""
+        return self.distribution.is_core
 
     @property
     def key(self):
@@ -230,7 +230,7 @@ class Extension:
         if not self._loaded:
             try:
                 self._target = self._entry_point.load()
-            # Importing third-party code may raise anything, even
+            # Importing plugin code may raise anything, even
             # SystemExit (e.g., via sys.exit or argparse). A plugin
             # should never take the whole of ViPErLEED down with it.
             # KeyboardInterrupt still propagates: users must be
@@ -290,10 +290,10 @@ class _Registry:
     """The extensions of the current process, and their discovery."""
 
     def __init__(self):
-        """Initialize an empty registry with third-party plugins on."""
+        """Initialize an empty registry with external plugins on."""
         self.extensions = None
         self.skipped = None
-        self.third_party_enabled = True
+        self.external_plugins_enabled = True
 
     def get_extensions(self):
         """Return a sorted {key: Extension} dict of valid extensions."""
@@ -323,10 +323,10 @@ class _Registry:
         skipped = []
         for entry_point in entry_points(group=GROUP):
             extension = Extension(entry_point)
-            if not self.third_party_enabled and not extension.is_builtin:
+            if not self.external_plugins_enabled and not extension.is_core:
                 skipped.append(SkippedExtension(
                     extension,
-                    'third-party plugins are disabled'
+                    'external plugins are disabled'
                     ))
                 continue
             if not _KEY_PATTERN.fullmatch(extension.key):
@@ -366,37 +366,40 @@ class _Registry:
         Returns
         -------
         extension : Extension or None
-            The built-in extension, if there is one, otherwise the
-            only third-party extension. None if there are more
-            third-party extensions, from different distributions
+            The extension of a core plugin, if there is one,
+            otherwise the only one of an external plugin. None if
+            there are more, from different external plugins
             or with keys that differ in case.
         skipped : list
             SkippedExtension objects for all the other extensions.
         """
-        builtins = sorted((e for e in extensions if e.is_builtin),
-                          key=attrgetter('key'))
-        third_party = [e for e in extensions if not e.is_builtin]
-        if builtins:
-            builtin, *other_builtins = builtins
+        cores = sorted((e for e in extensions if e.is_core),
+                       key=attrgetter('key'))
+        external = [e for e in extensions if not e.is_core]
+        if cores:
+            # other_cores is empty: the keys of core plugins are unique,
+            # ignoring case, as test_core_keys_unique makes sure
+            core, *other_cores = cores
             skipped = [
-                SkippedExtension(e, f'clashes with built-in {builtin.key!r}')
-                for e in (*other_builtins, *third_party)
+                SkippedExtension(e,
+                                 f'clashes with {core.key!r} of a core plugin')
+                for e in (*other_cores, *external)
                 ]
-            for extension in third_party:
+            for extension in external:
                 same_key = (
-                    'this key' if extension.key == builtin.key
-                    else f'a key differing only in case ({builtin.key!r})'
+                    'this key' if extension.key == core.key
+                    else f'a key differing only in case ({core.key!r})'
                     )
                 LOGGER.warning(
                     f'Skipping extension {extension.key!r} from '
                     f'{extension.distribution}: {same_key} is used by a '
-                    'built-in extension.'
+                    'core plugin.'
                     )
-            return builtin, skipped
+            return core, skipped
         providers = {_normalize(e.distribution.name): str(e.distribution)
-                     for e in third_party}
+                     for e in external}
         provided_by = ', '.join(providers.values())
-        keys = sorted({e.key for e in third_party})
+        keys = sorted({e.key for e in external})
         if len(keys) > 1:
             clashing = ', '.join(repr(k) for k in keys)
             reason = f'keys differ only in case: {clashing}'
@@ -405,7 +408,7 @@ class _Registry:
                 'keys differ only in case. Keys must be unique, ignoring '
                 'case.'
                 )
-            return None, [SkippedExtension(e, reason) for e in third_party]
+            return None, [SkippedExtension(e, reason) for e in external]
         if len(providers) > 1:
             reason = f'provided by more than one plugin: {provided_by}'
             LOGGER.warning(
@@ -413,8 +416,8 @@ class _Registry:
                 f'than one plugin ({provided_by}). Uninstall all but one of '
                 'them to use it.'
                 )
-            return None, [SkippedExtension(e, reason) for e in third_party]
-        return third_party[0], []
+            return None, [SkippedExtension(e, reason) for e in external]
+        return external[0], []
 
 
 _REGISTRY = _Registry()
