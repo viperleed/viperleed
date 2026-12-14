@@ -38,6 +38,7 @@ KNOWN_TL_VERSIONS = (
     '1.7.6',
     '2.0.0',
     '2.1.0',
+    '2.1.1',
     )
 
 OLD_TL_VERSION_NAMES = {
