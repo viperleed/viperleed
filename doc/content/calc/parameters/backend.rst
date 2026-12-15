@@ -94,4 +94,4 @@ calculations for all domains at once: they are always those of the main
 :ref:`PARAMETERS` file. If a domain selects a different one, it is ignored,
 with a warning. All these backends must support multiple domains.
 
-.. versionadded:: 0.15.0
+.. versionadded:: 0.16.0
