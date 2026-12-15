@@ -283,7 +283,8 @@ def get_skipped_sections(rpars, run):
         follow a search, and the search backend can run superpos only
         as part of the search.
     """
-    search, search_tail = (3, 4), (31, 12)
+    search = (3, 4)
+    search_tail = (31, 12)
     try:
         search_cls = rpars.BACKEND.get_class(backend_roles.SEARCH)
     except UnknownBackendError:
