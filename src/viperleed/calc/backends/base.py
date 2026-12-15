@@ -190,8 +190,9 @@ class ErrorcalcBackend(Backend):
     """Base class of the backends for error calculations (section 5).
 
     An error calculation estimates the statistical errors of the
-    parameters in DISPLACEMENTS, i.e., how the R factor changes when
-    each of them is varied around its best value.
+    parameters in DISPLACEMENTS from how the R factor changes when
+    they are varied around their best values (e.g., each of them on
+    its own, as the TensErLEED backend does).
     """
 
     _role = backend_roles.ERRORCALC
