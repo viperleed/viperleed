@@ -121,14 +121,15 @@ the object that implements the extension. For example, in the
 .. code-block:: toml
 
     [project.entry-points.'viperleed.plugins']
-    'calc.backend.search.jax' = 'viperleed_jax.backend:JaxSearch'
-    'calc.parameters.jax'     = 'viperleed_jax.parameters:JaxParameters'
+    'calc.backend.search.viperleed-jax' = 'viperleed_jax.backend:JaxSearch'
+    'calc.parameters.viperleed-jax' = 'viperleed_jax.parameters:JaxParameters'
 
 The first parts of the key (e.g., ``calc.backend.search``) select which
 extension point of ViPErLEED the extension is for. They define what the
 object is expected to be (typically a subclass of a ViPErLEED base class).
-The last part of the key (e.g., ``jax``) is the name of the extension. Keys
-contain only letters, digits, underscores, and dashes, separated by dots.
+The last part of the key (e.g., ``viperleed-jax``) is the name of the
+extension. Keys contain only letters, digits, underscores, and dashes,
+separated by dots.
 
 The extension points currently known are:
 
@@ -174,8 +175,8 @@ Clashes between extensions
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Each key identifies a single extension. Keys are compared ignoring case:
-for example, ``calc.backend.search.Jax`` and ``calc.backend.search.jax``
-clash.
+for example, ``calc.backend.search.Viperleed-Jax`` and
+``calc.backend.search.viperleed-jax`` clash.
 
 - An extension of an external plugin that uses the same key as one of a core
   plugin is skipped, with a warning.
@@ -254,7 +255,7 @@ class attribute. For example:
 .. code-block:: toml
 
     [project.entry-points.'viperleed.plugins']
-    'calc.backend.search.jax' = 'viperleed_jax.backend:JaxSearch'
+    'calc.backend.search.viperleed-jax' = 'viperleed_jax.backend:JaxSearch'
 
 .. code-block:: python
 
@@ -262,8 +263,8 @@ class attribute. For example:
     from viperleed.calc.backends.errors import BackendCheckError
 
     class JaxSearch(SearchBackend):
-        name = 'jax'
-        aliases = ('vlj', 'viperleed-jax')
+        name = 'viperleed-jax'
+        aliases = ('jax', 'viperleed_jax', 'vlj')
         supports_domains = False
         includes_superpos_and_rfactor = True
         requires_deltas = False
