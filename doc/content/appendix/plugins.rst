@@ -356,8 +356,8 @@ key) must be the same as the ``name`` class attribute. For example:
 .. code-block:: toml
 
     [project.entry-points.'viperleed.plugins']
-    'calc.backend.search.jax' = 'viperleed_jax.backend:JaxSearch'
-    'calc.parameters.jax'     = 'viperleed_jax.parameters:JaxParameters'
+    'calc.backend.search.viperleed-jax' = 'viperleed_jax.backend:JaxSearch'
+    'calc.parameters.viperleed-jax' = 'viperleed_jax.parameters:JaxParameters'
 
 .. code-block:: python
 
@@ -366,7 +366,7 @@ key) must be the same as the ``name`` class attribute. For example:
     from viperleed.calc.files.parameters.utils import NumericBounds
 
     class JaxParameters(PluginParameters):
-        name = 'jax'
+        name = 'viperleed-jax'
         parameters = ('VLJ_BATCH_SIZE', 'VLJ_USE_GPU')
         aliases = {'VLJ_BATCH': 'VLJ_BATCH_SIZE'}
         defaults = {'VLJ_USE_GPU': False}
@@ -430,9 +430,9 @@ these methods are shown like those of ViPErLEED, if your plugin is used.
 
 Your backends find the values of your parameters, including the defaults
 of those that are not given, in ``rpars.backend_settings[<name>]``, e.g.,
-``rpars.backend_settings['jax']['VLJ_USE_GPU']``. The values are copied (e.g.,
-for each structural domain) and may be pickled, together with ``rpars``:
-use values that support :func:`copy.deepcopy` and :mod:`pickle`.
+``rpars.backend_settings['viperleed-jax']['VLJ_USE_GPU']``. The values are
+copied (e.g., for each structural domain) and may be pickled, together with
+``rpars``: use values that support :func:`copy.deepcopy` and :mod:`pickle`.
 
 A package normally registers one ``PluginParameters`` subclass. If it
 registers more, each needs its own name, and all of them are used as soon as
