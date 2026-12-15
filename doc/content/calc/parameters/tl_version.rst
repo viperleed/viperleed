@@ -40,5 +40,6 @@ legacy format of ``v<major>.<minor><patch>``.
     compute wrong tensors for layers with only one atom per surface unit cell
     when the surface has a larger unit cell than the bulk (a superstructure).
     This affects delta amplitudes, structure searches and error curves that
-    displace atoms of such layers, but not reference calculations. We
-    recommend upgrading to TensErLEED v2.1.1.
+    displace atoms of such layers, but not reference calculations. A warning
+    is now logged when a reference calculation computes such tensors with an
+    earlier version. We recommend upgrading to TensErLEED v2.1.1.

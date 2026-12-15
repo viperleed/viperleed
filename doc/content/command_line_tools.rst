@@ -145,4 +145,4 @@ skipped, and why. See :ref:`list_plugins` for an example.
         --load : @after
             The exit code is 2 if some extension cannot be loaded.
 
-.. versionadded:: 0.15.0
+.. versionadded:: 0.16.0
