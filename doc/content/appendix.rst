@@ -14,4 +14,5 @@ Appendix
         appendix/references
         appendix/glossary
         License<appendix/license>
+        appendix/plugins
         appendix/notes_for_developers

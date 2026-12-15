@@ -361,6 +361,10 @@ require ``pip>=21.3``. Update your ``pip`` with
 
     python -m pip install --upgrade pip
 
+Entry points (e.g., for the :ref:`core plugins<plugins>`) are
+read only at installation. Re-install your editable copy when you
+change the entry points in :file:`pyproject.toml`.
+
 
 Building this documentation
 ---------------------------
