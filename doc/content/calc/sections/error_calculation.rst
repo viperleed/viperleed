@@ -133,7 +133,7 @@ parameter :math:`p` and the line |R+varR|, the intersection points are
 used to calculate the (estimate of the) statistical uncertainty for
 :math:`p`. This is written to :ref:`errorscsv` and plotted in :ref:`errorspdf`.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
    |varR|, |R+varR|, and the statistical uncertainties of the parameters
    are also calculated for the smooth |R factor| |RS|.
 

@@ -39,7 +39,7 @@ information. The information given for each parameter is:
 For geometric displacements the column ``Direction`` lists the direction
 requested in :ref:`DISPLACEMENTS`.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
    ``var(R)``, ``-Δp``, and ``+Δp`` are also given for the smooth
    |R factor|.
 
@@ -88,5 +88,5 @@ separate single plots for each parameter. The axis labels name the
 TensErLEED older than v2.1.0, where the Pendry |R factor| is computed
 and named instead (see :ref:`RFACTORTYPE`).
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
    Earlier versions always labeled the axis as Pendry |R factor|.

@@ -96,7 +96,7 @@ class R_Error():
         The same formula is used for the smooth R-factor, which only
         differs from the Pendry one in the Y-function.
 
-        .. versionchanged:: 0.15.0
+        .. versionchanged:: 0.16.0
             Also for the smooth R-factor.
 
         Parameters

@@ -319,7 +319,7 @@ def make_errors_figs(errors,
         Strings are converted to RFactorType. The default is
         RFactorType.PENDRY.
 
-        .. versionchanged:: 0.15.0
+        .. versionchanged:: 0.16.0
             Accept RFactorType and all R-factor types, not only
             'pendry' and 'smooth'. The default is an RFactorType.
     formatting : dict, optional

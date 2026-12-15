@@ -49,7 +49,7 @@ R_FACTOR_LEGACY = ``False`` with an INTPOL_DEG other than 3 is rejected
 when the parameters are read. Set R_FACTOR_LEGACY to ``True`` to use other
 interpolation degrees.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
    R_FACTOR_LEGACY = ``False`` uses the python-native |R factor| that is
    part of ViPErLEED, for all four :ref:`R-factor types<rfactortype>`.
    Earlier versions used the python-native |R factor| only if an optional

@@ -23,6 +23,8 @@ after the reference calculation and during the search.
 .. versionchanged:: 0.15.0
    Parameter renamed from ``R_FACTOR_SMOOTH`` to ``R_FACTOR_SMOOTHING``.
    The old name is still accepted as an alias for backwards compatibility.
+
+.. versionchanged:: 0.16.0
    The warning for a non-zero value with R_FACTOR_LEGACY = ``False``
    (see below) is new.
 

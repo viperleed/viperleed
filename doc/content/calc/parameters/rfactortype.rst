@@ -62,8 +62,8 @@ For how the implementations differ in :math:`R_2`, see
 Note that var(R) in :ref:`error calculations<error_calculation>` is only
 supported for the Pendry and smooth |R factors|.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
    R_FACTOR_TYPE accepts names and synonyms of the |R-factor| types (see
    above). Earlier versions only accept the integer numbers 1 (Pendry) and
    2 (:math:`R_2`). The integer codes 3 (Zanazzi-Jona) and 4 (smooth) and
-   the smooth and Zanazzi-Jona |R-factor| types are new in version 0.15.0.
+   the smooth and Zanazzi-Jona |R-factor| types are new in version 0.16.0.
