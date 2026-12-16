@@ -9,10 +9,11 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2021-06-04'
 __license__ = 'GPLv3+'
 
+from fnmatch import fnmatchcase
 from functools import wraps
 import logging
 from pathlib import Path
@@ -55,6 +56,7 @@ _SUPP_FILES = (
     'POSCAR_bulk',
     'POSCAR_mincell',
     'POSCAR_oricell',
+    'POSCAR_TLOpt_*_intermediate',
     'POSCAR_vacuum_corrected',
     'refcalc-FIN',
     'refcalc-PARAM',
@@ -68,6 +70,8 @@ _SUPP_FILES = (
     'superpos-CONTRIN',
     'superpos-PARAM',
     'VIBROCC_generated',
+    'VIBROCC_TLOpt_*_intermediate',
+    'TLOpt_*_history.npz'
     )
 
 _SUPP_DIRS = (
@@ -264,8 +268,14 @@ def organize_workdir(rpars,
 
 def _collect_supp_contents(rpars):
     """Store relevant files/folder from the current directory to SUPP."""
-    files_to_copy = set(Path(f) for f in _SUPP_FILES
-                        if f not in rpars.files_to_out)
+    files_to_copy = set()
+
+    # Expand wildcards in _SUPP_FILES
+    for pattern in _SUPP_FILES:
+        for f in Path().glob(pattern):
+            if str(f) not in rpars.files_to_out:
+                files_to_copy.add(f)
+
     directories_to_copy = (Path(d) for d in _SUPP_DIRS)
 
     # Also add log files into SUPP: skip calc logs (they go to
@@ -292,7 +302,9 @@ def _collect_supp_contents(rpars):
 
 def _collect_out_contents(rpars):
     """Store relevant files/folder from the current directory to OUT."""
-    out_files = set(Path(f) for f in _OUT_FILES)
+    out_files = set()
+    for pattern in _OUT_FILES:
+        out_files.update(Path().glob(pattern))
     # Add R-factor output files
     out_files.update(Path().glob('R_*R=*'))
     # And POSCAR, PARAMETERS, VIBROCC files that we generated/edited.
@@ -515,12 +527,17 @@ def _find_next_workistory_contents(rpars, prerun):
         # is **removing them** from the root directory (via
         # fs_utils.move in _collect_worhistory_contents).
         files = [
-            f for f in all_files
+            f
+            for f in all_files
             if f not in rpars.manifest
             and f not in rpars.files_to_out
             and f not in _IOFILES
-            and (f.endswith('.log') or f in _OUT_FILES or f in _SUPP_FILES)
-            ]
+            and (
+                f.endswith(".log")
+                or any(fnmatchcase(f, pattern)
+                       for pattern in (*_OUT_FILES, *_SUPP_FILES))
+            )
+        ]
         directories = [d for d in all_dirs if d in (DEFAULT_SUPP, DEFAULT_OUT)]
     else:
         # Take only files from manifest, and all directories

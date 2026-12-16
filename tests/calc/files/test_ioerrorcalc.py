@@ -10,7 +10,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from pytest_cases import fixture
+from pytest_cases import parametrize
 
+from viperleed.calc.classes.rparams.special.r_factor_type import RFactorType
 from viperleed.calc.files import ioerrorcalc
 from viperleed.calc.lib.matplotlib_utils import CAN_PLOT
 from viperleed.calc.lib.matplotlib_utils import close_figures
@@ -109,6 +111,22 @@ class TestMakeErrorsFigsRPlusVar:
         """Check that each plot uses its own R minimum and variance."""
         levels = [_r_plus_var_levels(a) for a in geo_figs[1].axes[:2]]
         assert levels == [pytest.approx([0.35]), pytest.approx([0.4])]
+
+
+@parametrize('r_factor_type,ylabel', (
+    ('pendry', 'Pendry R-factor'),
+    ('r2', 'R2 R-factor'),
+    ('zj', 'Zanazzi-Jona R-factor'),
+    ('smooth', 'Smooth R-factor'),
+    ))
+def test_make_errors_figs_label(r_factor_type, ylabel):
+    """Check that error figures are labelled with the R-factor type."""
+    figs = ioerrorcalc.make_errors_figs([_StubError('geo')],
+                                        RFactorType(r_factor_type))
+    try:
+        assert figs[0].axes[0].get_ylabel() == ylabel
+    finally:
+        close_figures(ioerrorcalc.plt, *figs)
 
 
 class TestCrossings:

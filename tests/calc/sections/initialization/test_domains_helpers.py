@@ -193,6 +193,15 @@ class TestInheritFromMain:
             'execute_in_dir': mock_execute,
             }
 
+    @staticmethod
+    def check_copied(mock_copy, *domains):
+        """Check that main files were copied exactly once to domains."""
+        expect_calls = [(file, domain.workdir)
+                        for domain in domains
+                        for file in ('BEAMLIST', 'IVBEAMS')]
+        calls = [args for args, _ in mock_copy.call_args_list]
+        assert sorted(calls) == sorted(expect_calls)
+
     def test_inherit_lmax(self, mocks, mocker, make_domain, main_rpars):
         """Check inheritance of LMAX.max for early TL_VERSION."""
         domain = make_domain('domain')
@@ -205,8 +214,7 @@ class TestInheritFromMain:
         args, _ = domain.rpars.inherit_from.call_args
         assert all(inherited in args for inherited in self.expect_inherited)
 
-        # copy2 called once per domain
-        mocks['copy'].assert_called_once_with('IVBEAMS', domain.workdir)
+        self.check_copied(mocks['copy'], domain)
 
         # LMAX updated for TL_VERSION <= 1.6.0
         assert domain.rpars.LMAX.max == main_rpars.LMAX.max
@@ -237,8 +245,7 @@ class TestInheritFromMain:
         # LMAX should NOT be updated (since TL_VERSION > 1.6.0)
         assert domain.rpars.LMAX.max != main_rpars.LMAX.max
 
-        # IVBEAMS copied
-        mocks['copy'].assert_called_once_with('IVBEAMS', domain.workdir)
+        self.check_copied(mocks['copy'], domain)
         # But no parameters modified
         mocks['modify'].assert_not_called()  # All consistent
         mocks['execute_in_dir'].assert_called_once_with(domain.workdir)
@@ -263,7 +270,7 @@ class TestInheritFromMain:
         # Each domain's inherit_from called separately
         for domain in domains:
             domain.rpars.inherit_from.assert_called_once()
-        assert mocks['copy'].call_count == len(domains)
+        self.check_copied(mocks['copy'], *domains)
         assert mocks['execute_in_dir'].call_count == len(domains)
 
         expect_calls = [

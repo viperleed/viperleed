@@ -24,6 +24,8 @@ from viperleed.calc.files.iotensors import getTensorOriStates
 from viperleed.calc.files.iotensors import unpack_tensor_file
 from viperleed.calc.lib.context import execute_in_dir
 
+from ...helpers import not_raises
+
 _MODULE = 'viperleed.calc.files.iotensors'
 
 
@@ -188,3 +190,12 @@ class TestGetTensorOriStates:
             params_file.write('\nPARABOLA_FIT = type linear\n')
         getTensorOriStates(slab, stored_inputs)
         assert all(at.oriState is not None for at in slab)
+
+    def test_old_intpol_deg_accepted(self, stored_inputs):
+        """Check that old Tensors with INTPOL_DEG 5 are accepted."""
+        slab = self._read_slab(stored_inputs)
+        stored_params = stored_inputs / 'PARAMETERS'
+        with stored_params.open('a', encoding='utf-8') as params_file:
+            params_file.write('\nINTPOL_DEG = 5\n')
+        with not_raises(RuntimeError):
+            getTensorOriStates(slab, stored_inputs)
