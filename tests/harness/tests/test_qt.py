@@ -10,6 +10,8 @@ __license__ = 'GPLv3+'
 import pytest
 from pytest_cases import parametrize
 
+from viperleed.gui.qt_compat import binding as qt_binding
+
 from .. import optional_dependencies
 from .. import qt
 from .conftest import run_pytest
@@ -26,6 +28,16 @@ _DISPLAY_MARKS = {  # pylint: disable=R6101
     'show': (None, (qt.SHOW_WINDOWS_OPTION,), 'test_display'),
     'show but offscreen': ('offscreen', (qt.SHOW_WINDOWS_OPTION,),
                            'test_offscreen'),
+    }
+# ImportErrors and whether they mean that PyQt5 is not installed
+_ERRORS = {  # pylint: disable=R6101
+    'bad QT_API': (qt_binding.QtApiError('QT_API'), False),
+    'no binding': (qt_binding.QtBindingNotFoundError('none'), True),
+    'no PyQt5': (ModuleNotFoundError(name='PyQt5'), True),
+    'no QtCore': (ModuleNotFoundError(name='PyQt5.QtCore'), True),
+    'no QtWidgets': (ModuleNotFoundError(name='PyQt5.QtWidgets'), False),
+    'other': (ImportError('a library is missing'), False),
+    'too old': (qt_binding.QtBindingTooOldError('old'), False),
     }
 # A conftest that gives sample tests the fixtures of the GUI tests.
 # Loaded after the qt plugin, which tests.gui.conftest imports.
@@ -132,6 +144,12 @@ def test_display_marks(platform, args, runs, pytester, monkeypatch):
     result = run_pytest(pytester, *args, '-v', '-rs')
     result.assert_outcomes(passed=1, skipped=1)
     result.stdout.fnmatch_lines([f'*::{runs} PASSED*', _SKIP_REASONS[runs]])
+
+
+@parametrize('exc,expect', _ERRORS.values(), ids=_ERRORS)
+def test_is_not_installed(exc, expect):
+    """Check which ImportErrors mean that PyQt5 is not installed."""
+    assert qt.is_not_installed(exc) == expect
 
 
 @pytest.mark.slow  # About 1 s (pytester, subprocess)

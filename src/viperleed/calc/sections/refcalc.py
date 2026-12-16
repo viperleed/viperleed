@@ -33,6 +33,9 @@ from viperleed.calc.lib.version import Version
 
 logger = logging.getLogger(__name__)
 _LAST_TL_VERSION_ONE_LMAX = Version('1.6')  # Same LMAX at all energies
+# Earlier versions compute wrong tensors for Bravais (single-atom)
+# layers above a bulk with more than one beam set (a superstructure)
+_FIRST_TL_VERSION_RIGHT_BRAVAIS_TENSORS = Version('2.1.1')
 _SMALL_LMAX = DEFAULTS['LMAX_MIN']  # Smaller LMAX values are 'small'
 _TENSOR_INPUT_FILES = (
     # These are input/output files of the calculation that are stored
@@ -494,6 +497,7 @@ def refcalc(sl, rp, subdomain=False, parent_dir=Path()):
     except Exception:
         logger.error('Exception during writeAUXGEO: ')
         raise
+    _warn_if_wrong_bravais_tensors(sl, rp)
     try:
         fin = iorefcalc.collectFIN(version=rp.TL_VERSION)
     except Exception:
@@ -982,3 +986,43 @@ def _select_lmax(rpars, energies):
                             'currently not supported. LMAX was set to %d.',
                             max_supported, max_supported)
     return lmax
+
+
+def _warn_if_wrong_bravais_tensors(slab, rpars):
+    """Warn if TensErLEED computes wrong tensors for Bravais layers.
+
+    TensErLEED versions before v2.1.1 compute wrong tensors for
+    layers with only one atom per surface unit cell (Bravais layers)
+    when the surface has a larger unit cell than the bulk.
+
+    Parameters
+    ----------
+    slab : Slab
+        The slab of the reference calculation. Its layers must
+        be up to date.
+    rpars : Rparams
+        The parameters of the reference calculation. Its
+        TENSOR_OUTPUT must have one entry per non-bulk layer,
+        as it does after iorefcalc.writeAUXGEO.
+    """
+    version = rpars.TL_VERSION
+    if version is None or version >= _FIRST_TL_VERSION_RIGHT_BRAVAIS_TENSORS:
+        return
+    n_beam_sets = round(abs(np.linalg.det(rpars.SUPERLATTICE)))
+    if n_beam_sets <= 1:
+        return
+    affected = [layer.num + 1 for layer in slab.non_bulk_layers
+                if layer.n_atoms == 1 and rpars.TENSOR_OUTPUT[layer.num]]
+    if not affected:
+        return
+    layers = ', '.join(str(num) for num in affected)
+    logger.warning(
+        f'TensErLEED version {version} computes wrong tensors for '
+        'layers with only one atom per surface unit cell when the '
+        f'surface unit cell is larger than the bulk one. Tensors of '
+        f'layer(s) {layers} are affected, hence also delta amplitudes, '
+        'structure searches and error curves that displace atoms of '
+        'these layers. Reference-calculation I(V) curves are not. '
+        'Consider upgrading to TensErLEED v2.1.1 or later, available at '
+        'https://github.com/viperleed/viperleed-tensorleed/releases'
+        )
