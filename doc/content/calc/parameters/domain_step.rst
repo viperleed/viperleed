@@ -1,3 +1,5 @@
+.. include:: /substitutions.rst
+
 .. _domain_step:
 
 DOMAIN_STEP

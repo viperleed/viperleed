@@ -1,3 +1,5 @@
+.. include:: /substitutions.rst
+
 .. _max_tl_displacement:
 
 MAX_TL_DISPLACEMENT
