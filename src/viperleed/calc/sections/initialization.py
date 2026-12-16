@@ -806,14 +806,7 @@ def _check_domain_consistent(domain, main_rpars):
         logger.info(f'{cmessage}No IVBEAMS file loaded')
         domain.refcalc_required = True
         return inconsistent_params
-    ivbeams_consistent = (
-        len(main_rpars.ivbeams) == len(domain.rpars.ivbeams)
-        and all(
-            dom_b.isEqual(main_b)
-            for dom_b, main_b in zip(domain.rpars.ivbeams, main_rpars.ivbeams)
-            )
-        )
-    if not ivbeams_consistent:
+    if not _are_same_beams(domain.rpars.ivbeams, main_rpars.ivbeams):
         logger.info(f'{cmessage}IVBEAMS file mismatched with supercell.')
         domain.refcalc_required = True
         return inconsistent_params
@@ -822,19 +815,20 @@ def _check_domain_consistent(domain, main_rpars):
     tensors_beams = _read_tensors_beams(domain)
     if tensors_beams is None:
         domain.refcalc_required = True
-    elif not _are_same_beams(tensors_beams, main_rpars.ivbeams):
+    elif not _are_same_beams(tensors_beams, main_rpars.ivbeams,
+                             eps=_TENSORS_BEAMS_EPS):
         logger.info(f'{cmessage}Beams in {DEFAULT_TENSORS} are mismatched '
                     'or in a different order.')
         domain.refcalc_required = True
     return inconsistent_params
 
 
-def _are_same_beams(tensors_beams, ivbeams):
-    """Return whether beams are the same, in the same order."""
+def _are_same_beams(beams, other_beams, eps=1e-4):
+    """Return whether beams are the same within eps, in the same order."""
     return (
-        len(tensors_beams) == len(ivbeams)
-        and all(tensor_b.isEqual(main_b, eps=_TENSORS_BEAMS_EPS)
-                for tensor_b, main_b in zip(tensors_beams, ivbeams))
+        len(beams) == len(other_beams)
+        and all(beam.isEqual(other, eps=eps)
+                for beam, other in zip(beams, other_beams))
         )
 
 
