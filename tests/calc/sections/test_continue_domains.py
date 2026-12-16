@@ -17,6 +17,7 @@ import re
 import shutil
 from zipfile import ZipFile
 
+import numpy as np
 import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
@@ -24,6 +25,8 @@ from pytest_cases import parametrize
 from viperleed.calc.cli import ViPErLEEDCalcCLI
 from viperleed.calc.constants import LOG_PREFIX
 from viperleed.calc.files import tenserleed
+from viperleed.calc.files.beams import readOUTBEAMS
+from viperleed.calc.files.iorefcalc import readFdOut
 from viperleed.calc.lib.context import execute_in_dir
 
 from ...helpers import TEST_DATA
@@ -523,3 +526,122 @@ class TestStopAfterFirstBlock:
             in log
             )
         assert log.count('Starting search.') == 1
+
+
+# The beams of the first shell. Their order in BEAMLIST depends on the
+# plane group of the first domain.
+_FIRST_SHELL = (1, 0), (0, 1), (-1, 0), (1, -1), (-1, 1), (0, -1)
+_NO_DISPLACEMENT = """\
+== SEARCH z
+
+== DOMAIN STA
+
+       = GEO_DELTA
+               Te_top     z = -0.001 0.001 0.001
+
+== DOMAIN FAU
+
+       = GEO_DELTA
+               Te_top     z = -0.001 0.001 0.001
+"""
+
+
+def _prepare_different_plane_groups(home):
+    """Copy to `home` inputs for domains with different plane groups.
+
+    The Te_top atom of STA is moved in plane, so that its plane group
+    is p1 rather than the p3m1 of FAU. FAU is the first domain.
+    """
+    _prepare_full_run(home, '1')
+    (home / 'DISPLACEMENTS').write_text(_NO_DISPLACEMENT)
+    (home / 'IVBEAMS').write_text(
+        'h k\n' + ''.join(f'{h:10.6f}{k:10.6f}\n' for h, k in _FIRST_SHELL)
+        )
+    for domain in _DOMAIN_NAMES:
+        shutil.rmtree(home / domain / 'Tensors')
+        vibrocc = home / domain / 'VIBROCC'
+        vibrocc.write_text(_OCCUPATION.sub('', vibrocc.read_text()))
+        params = home / domain / 'PARAMETERS'
+        params.write_text(params.read_text().replace('LMAX = 7-12',
+                                                     'LMAX = 7'))
+    poscar = home / 'STA' / 'POSCAR'
+    te_top = '0.0000000000000000  0.0000000000000000  ' + _POSCAR_Z_ORIGINAL
+    text = poscar.read_text()
+    assert te_top in text
+    poscar.write_text(text.replace(te_top, f'0.03 0.00 {_POSCAR_Z_ORIGINAL}'))
+    with (home / 'PARAMETERS').open('a', encoding='utf-8') as params_file:
+        params_file.write('AVERAGE_BEAMS = False\n'
+                          'SEARCH_MAX_GEN = 20\nSEARCH_POPULATION = 10\n')
+    _swap_domains(home)  # STA is first in the test data
+
+
+def _swap_domains(home):
+    """Exchange the two DOMAIN lines in the main PARAMETERS."""
+    params = home / 'PARAMETERS'
+    text, n_swapped = re.subn(r'(DOMAIN \w+ = .*\n)(DOMAIN \w+ = .*\n)',
+                              r'\2\1',
+                              params.read_text())
+    assert n_swapped == 1
+    params.write_text(text)
+
+
+def _read_tensors_beams(root, index):
+    """Return the beams stored with the Tensors of a domain."""
+    archive = root / 'Tensors' / f'Tensors_{index:03d}.zip'
+    with ZipFile(archive, 'r') as zip_file:
+        extracted = zip_file.extract('refcalc-fd.out',
+                                     root / f'fd_out_{index}')
+    beams, _ = readFdOut(extracted, ampfile=None)
+    return beams
+
+
+@fixture(scope='session', name='swapped_domains')
+def fixture_swapped_domains(make_section_tempdir, tensorleed_path):
+    """Return home and log of RUN = 1, then 4 with domains swapped.
+
+    The main order of the beams is the one of the first domain, so
+    the Tensors of the first run have another order than the main one
+    in the second run. The search has practically no displacements.
+    """
+    fail_if_tl_version_missing(tensorleed_path, tenserleed.CURRENT_TL_VERSION)
+    home = make_section_tempdir('telluride_stacking', 'swapped_domains')
+    _prepare_different_plane_groups(home)
+    code, _ = _run_calc(home, tensorleed_path)
+    assert code == 0
+    _swap_domains(home)
+    params = home / 'PARAMETERS'
+    params.write_text(re.sub(r'RUN = \S+', 'RUN = 4', params.read_text()))
+    code, log = _run_calc(home, tensorleed_path)
+    assert code == 0
+    return home, log
+
+
+@parametrize(domain=_DOMAIN_NAMES)
+class TestBeamOrderOfTensors:
+    """Tensors with another beam order than main are not reused."""
+
+    def test_new_refcalc(self, domain, swapped_domains):
+        """Check that the domain got Tensors in the new order."""
+        home, log = swapped_domains
+        assert re.search(rf'Reference calculation required for .*{domain}.*: '
+                         'Beams in Tensors are mismatched', log)
+        old, new = ([b.hk for b in _read_tensors_beams(home / domain, i)]
+                    for i in (1, 2))
+        assert set(old) == set(new)
+        assert old != new
+
+    def test_beams_paired(self, domain, swapped_domains):
+        """Check that beams of the search are those of the refcalc."""
+        home, _ = swapped_domains
+        refcalc = _read_tensors_beams(home / domain, 1)
+        fitted = readOUTBEAMS(home / domain / 'OUT' / 'FITBEAMS.csv')
+        assert len(fitted) == len(_FIRST_SHELL)
+        for beam in fitted:
+            (expect,) = (b for b in refcalc if b.isEqual(beam))
+            energies = sorted(beam.intens)
+            assert energies
+            fitted_iv = np.array([beam.intens[e] for e in energies])
+            expect_iv = np.array([expect.intens[e] for e in energies])
+            # The right beam deviates by about 0.4%, inequivalent ones
+            # by at least 7%
+            assert abs(fitted_iv - expect_iv).sum() < 0.02 * expect_iv.sum()
