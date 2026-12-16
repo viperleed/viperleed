@@ -177,7 +177,7 @@ class Extension:
         -------
         extension_point : str
             For example, 'calc.backend.search' for an extension with
-            key 'calc.backend.search.jax'.
+            key 'calc.backend.search.viperleed-jax'.
         """
         return self.key.rpartition('.')[0]
 
