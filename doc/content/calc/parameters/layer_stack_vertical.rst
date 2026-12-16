@@ -31,7 +31,7 @@ the overall arrangement of atoms from the atom coordinates.
 However, ``LAYER_STACK_VERTICAL = False`` can make mostly
 equivalent layers more easily comparable in the AUXGEO file.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     In a domain calculation (with :ref:`DOMAIN<domain>`), LAYER_STACK_VERTICAL can be
     given in the main PARAMETERS file, and applies to all domains. A
     domain that does not set it takes the value of the main file; the

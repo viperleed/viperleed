@@ -75,7 +75,7 @@ here, only sqrt(value) and multiplicative expressions are parsed, so
 ``'2*sqrt(2)``' will be read correctly, but e.g. ``'(1/3)*sqrt(3)``'
 will yield an error. For these cases, using a matrix is usually better.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     SUPERLATTICE in the main PARAMETERS file of a domain calculation is an
     error whenever :ref:`DOMAIN<domain>` is given. Earlier, it was an
     error only if :ref:`RUN` contained a domain search, and was

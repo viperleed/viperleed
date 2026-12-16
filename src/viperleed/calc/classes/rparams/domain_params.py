@@ -52,7 +52,7 @@ class DomainParameters:
         files this domain uses, or None if it has no usable Tensors.
         Set by collect_input_files.
 
-        .. versionadded:: 0.15.0
+        .. versionadded:: 0.16.0
     """
 
     def __init__(self, workdir, name):
@@ -95,7 +95,7 @@ class DomainParameters:
             Tensors there are overwritten. Default is None, i.e.,
             the results go back to a source folder.
 
-            .. versionadded:: 0.15.0
+            .. versionadded:: 0.16.0
         """
         _LOGGER.info(f'Fetching input files for {self}')
         self._results_dir = (Path(results_dir).resolve() if results_dir

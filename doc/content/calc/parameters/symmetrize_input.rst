@@ -33,7 +33,7 @@ symmetry during the search. If that is your goal, the parameter you want is
 :ref:`ISYM`, symmetrization of atom positions will only be
 performed for the reduced symmetry even if SYMMETRIZE_INPUT is True.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     SYMMETRIZE_INPUT has no effect in the main PARAMETERS file of a domain
     calculation (with :ref:`DOMAIN<domain>`): each domain uses the value
     in its own PARAMETERS file. Giving it there is an error. Earlier,

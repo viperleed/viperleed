@@ -53,7 +53,7 @@ rounded to the smaller (finer) one; any value below 1 % (e.g., ``0.001``
 or ``5e-5``) becomes 1 %. For example, ``0.03`` and ``3`` both give a step
 of 2 %, and ``38`` gives a step of 50 %.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
    DOMAIN_STEP accepts a fraction (e.g., ``0.05``). A value that does not
    divide 100 % evenly is rounded to the nearest valid step with a warning,
    rather than being rejected.

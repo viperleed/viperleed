@@ -32,7 +32,7 @@ defined and VIBROCC file is missing.
     un-commented again, they would never be used as long as a :ref:`VIBROCC`
     file is present.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     T_DEBYE has no effect in the main PARAMETERS file of a domain
     calculation (with :ref:`DOMAIN<domain>`): each domain uses the value
     in its own PARAMETERS file. Giving it there is an error. Earlier,

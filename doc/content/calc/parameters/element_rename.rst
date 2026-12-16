@@ -44,7 +44,7 @@ be used for these sites.
    it is not a good idea to have "Atom1" and "Atom2" for different elements
    in the POSCAR, as both will be considered the same ("At").
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     ELEMENT_RENAME in the main PARAMETERS file of a domain calculation is an
     error whenever :ref:`DOMAIN<domain>` is given. Earlier, it was an
     error only if :ref:`RUN` contained a domain search, and was

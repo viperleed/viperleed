@@ -32,7 +32,7 @@ the bulk. See :ref:`BULKDOUBLEEPS`  for more information on layer doubling.
     criterion on :ref:`BULKDOUBLEEPS`  should be satisfied much earlier
     than after BULKDOUBLING_MAX iterations.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     In a domain calculation (with :ref:`DOMAIN<domain>`), BULKDOUBLING_MAX can be
     given in the main PARAMETERS file, and applies to all domains. A
     domain that does not set it takes the value of the main file; the

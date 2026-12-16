@@ -77,7 +77,7 @@ with a warning.
     This parameter is not available in versions <0.14.0. All earlier versions
     effectively behave like `MAX_TL_DISPLACEMENT action = ignore`.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     MAX_TL_DISPLACEMENT is checked for all domains in a domain
     calculation. Earlier, it never triggered in a domain calculation.
     A MAX_TL_DISPLACEMENT in the |PARAMETERS| file of a domain now

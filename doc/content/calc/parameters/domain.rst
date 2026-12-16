@@ -80,7 +80,7 @@ will be generated automatically.
     Relative ``DOMAIN`` paths also consider the folder in which |calc| was
     started. In earlier versions, only the work directory was searched.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     Parameters that only apply to the individual domains (e.g.,
     :ref:`SITE_DEF<sitedef>` or :ref:`LAYER_CUTS<layer_cuts>`) are rejected
     in the main PARAMETERS file whenever ``DOMAIN`` is given. Earlier,
@@ -96,7 +96,7 @@ will be generated automatically.
     same: the main PARAMETERS file uses it to select the beams of the whole
     calculation.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     Input files in the root of a domain directory take precedence over
     their copies in the most recent Tensors of that directory. Earlier,
     the input files in the Tensors were used. The Deltas file of the
@@ -104,7 +104,7 @@ will be generated automatically.
     the Tensors folder of ``Domain_<name>``, with the next free number,
     when the results of the domain are stored there.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     All domains take :ref:`THEO_ENERGIES`, :ref:`BEAMINCIDENCE` and
     :ref:`IVBEAMS` from the main directory. Earlier, domains with
     compatible Tensor files kept their own values unless a reference

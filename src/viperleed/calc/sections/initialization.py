@@ -755,7 +755,7 @@ def _check_domain_consistent(domain, main_rpars):
     Note that identical IVBEAMS does not guarantee an identical
     BEAMLIST, which may still cause issues down the line.
 
-    .. versionchanged:: 0.15.0
+    .. versionchanged:: 0.16.0
         THEO_ENERGIES, BEAM_INCIDENCE and LMAX are those of the
         PARAMETERS in the Tensors of `domain` (domain.tensors_dir),
         i.e., those the Tensors were calculated with, rather than

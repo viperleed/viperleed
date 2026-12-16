@@ -125,7 +125,7 @@ class TestDomainCalcMainParameters:
         'BULK_REPEAT', 'ELEMENT_MIX', 'ELEMENT_RENAME', 'LAYER_CUTS',
         'N_BULK_LAYERS', 'SITE_DEF', 'SUPERLATTICE',
         'SYMMETRY_CELL_TRANSFORM', 'TENSOR_INDEX', 'TENSOR_OUTPUT',
-        # Ignored in the main PARAMETERS, rejected since 0.15.0 (#145)
+        # Ignored in the main PARAMETERS, rejected since 0.16.0 (#145)
         'SYMMETRIZE_INPUT', 'SYMMETRY_EPS', 'SYMMETRY_FIND_ORI',
         'SYMMETRY_FIX', 'T_DEBYE', 'T_EXPERIMENT', 'VIBR_AMP_SCALE',
         'BULK_LIKE_BELOW',

@@ -37,7 +37,7 @@ The doubling process is repeated a maximum number of times equal to
 do not change by more that BULKDOUBLING_EPS between two subsequent
 doubling iterations.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     In a domain calculation (with :ref:`DOMAIN<domain>`), BULKDOUBLING_EPS can be
     given in the main PARAMETERS file, and applies to all domains. A
     domain that does not set it takes the value of the main file; the

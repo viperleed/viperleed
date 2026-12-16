@@ -728,7 +728,7 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
         step that does not divide 100 % is rounded to the nearest one
         that does, with a warning; a step below 1 % becomes 1 %.
 
-        .. versionchanged:: 0.15.0
+        .. versionchanged:: 0.16.0
             Accept a fraction. Round a non-divisor of 100 with a
             warning rather than raising ParameterValueError.
 

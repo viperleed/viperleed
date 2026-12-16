@@ -32,7 +32,7 @@ Tensors can be found in the Tensors_*.zip file.
     to either adapt your job script accordingly, or move the required .zip
     files to the work folder yourself, for TENSOR_INDEX to work.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     TENSOR_INDEX in the main PARAMETERS file of a domain calculation is an
     error whenever :ref:`DOMAIN<domain>` is given. Earlier, it was an
     error only if :ref:`RUN` contained a domain search, and was

@@ -30,7 +30,7 @@ the best match. However, this can also be used as a cross-check at the end
 of the search: If the the filament workfunction is set correctly, any
 significant energy shift in the fit will indicate that something is wrong.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     In a domain calculation (with :ref:`DOMAIN<domain>`), FILAMENT_WF can be
     given in the main PARAMETERS file, and applies to all domains. A
     domain that does not set it takes the value of the main file; the

@@ -186,7 +186,7 @@ follows a search runs reference calculations for all domains, as the search
 changes all their structures. However, as discussed above, it is recommended
 to run the reference calculations separately beforehand for better control.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     ``RUN = 4`` is resolved when it is reached during execution, rather
     than replaced at initialization by ``2-3`` or ``1-3``.
 
@@ -273,7 +273,7 @@ files, the two values must agree.
 file only and applies to all domains; a value in the |PARAMETERS| file
 of a domain is ignored with a warning.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     These parameters can be given in the main PARAMETERS file, and are
     inherited by the domains. Earlier, they were ignored there, and each
     domain used its own value or the default.

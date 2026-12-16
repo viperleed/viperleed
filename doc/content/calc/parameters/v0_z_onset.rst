@@ -28,7 +28,7 @@ only exceptions are those cases in which the topmost layer is severely rough
 might be a good idea to try out a few different values: moving the plane closer
 to the surface (i.e., decreasing V0_Z_ONSET) might lead to an improvement.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     In a domain calculation (with :ref:`DOMAIN<domain>`), V0_Z_ONSET can be
     given in the main PARAMETERS file, and applies to all domains. A
     domain that does not set it takes the value of the main file; the

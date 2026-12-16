@@ -93,7 +93,7 @@ Tangent               tan()   tan(a), a in radians
 Hyperbolic tangent    tanh()  tanh(a)
 ===================== ======= ===================================
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     In a domain calculation (with :ref:`DOMAIN<domain>`), V0_REAL can be
     given in the main PARAMETERS file, and applies to all domains. A
     domain that does not set it takes the value of the main file; the

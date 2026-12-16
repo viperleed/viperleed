@@ -148,7 +148,7 @@ possible (e.g., if no reference calculation was specified, but the Tensors are
 missing or incompatible). Use index 4 where it adds something, i.e., to run
 reference calculations only for the domains without usable Tensor files.
 
-.. versionchanged:: 0.15.0
+.. versionchanged:: 0.16.0
     Index 4 is resolved when it is reached, rather than replaced by
     ``2 3`` or ``1 2 3`` at initialization. With ``RUN = 1 4 1``, the
     domains that need a reference calculation at the start no longer
