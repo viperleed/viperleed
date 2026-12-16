@@ -1726,3 +1726,25 @@ class TestVLJParameters(_TestInterpretBase):
             user_values,
             defaults,
             )
+
+    # One valid, non-default value for each of the VLJ_CONFIG settings
+    vlj_config_non_default = {
+        'precondition': ('False', False),
+        'use_symmetry': ('False', False),
+        'recalc_ref_t_matrices': ('True', True),
+        't-leed-l_max': ('4', 4),
+        'occ_norm': ('project', 'project'),
+        'preoptimize_v0r': ('False', False),
+        }
+
+    @parametrize(setting=DEFAULTS['VLJ_CONFIG'])
+    def test_interpret_vlj_config_setting(self, setting, interpreter):
+        """Check assignment of a non-default value to one setting."""
+        value_str, expected = self.vlj_config_non_default[setting]
+        assignment = Assignment(f'{setting} {value_str}', 'VLJ_CONFIG')
+        interpreter.interpret_vlj_config(assignment)
+        config = interpreter.rpars.VLJ_CONFIG
+        self.check_merged_over_defaults(config,
+                                        {setting: expected},
+                                        DEFAULTS['VLJ_CONFIG'])
+        assert type(config[setting]) is type(expected)

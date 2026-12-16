@@ -1292,7 +1292,7 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
             'recalc_ref_t_matrices': bool,
             't-leed-l_max': int,
             'occ_norm': str,
-            'preoptimize_v0r': True,
+            'preoptimize_v0r': bool,
         }
         flag_aliases = {
             'precon': 'precondition',
