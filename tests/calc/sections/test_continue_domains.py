@@ -414,6 +414,15 @@ class TestNarrowerMainEnergies:
 _OCCUPATION = re.compile(r'^= Occupations\n(?:.*\S.*\n)*', re.M)
 
 
+def _simplify_search(home):
+    """Make the search in `home` short, and without occupations."""
+    for domain in _DOMAIN_NAMES:
+        vibrocc = home / domain / 'VIBROCC'
+        vibrocc.write_text(_OCCUPATION.sub('', vibrocc.read_text()))
+    with (home / 'PARAMETERS').open('a', encoding='utf-8') as params_file:
+        params_file.write('SEARCH_MAX_GEN = 20\nSEARCH_POPULATION = 10\n')
+
+
 @fixture(scope='session', name='search_after_delta_run')
 def fixture_search_after_delta_run(make_section_tempdir, tensorleed_path):
     """Return exit codes and logs of RUN = 1-3, then 3 in one folder.
@@ -425,12 +434,8 @@ def fixture_search_after_delta_run(make_section_tempdir, tensorleed_path):
     fail_if_tl_version_missing(tensorleed_path, tenserleed.CURRENT_TL_VERSION)
     home = make_section_tempdir('telluride_stacking', 'search_after_delta')
     _prepare_full_run(home, '1-3')
-    for domain in _DOMAIN_NAMES:
-        vibrocc = home / domain / 'VIBROCC'
-        vibrocc.write_text(_OCCUPATION.sub('', vibrocc.read_text()))
+    _simplify_search(home)
     params = home / 'PARAMETERS'
-    with params.open('a', encoding='utf-8') as params_file:
-        params_file.write('SEARCH_MAX_GEN = 20\nSEARCH_POPULATION = 10\n')
     first_code, first_log = _run_calc(home, tensorleed_path)
     params.write_text(re.sub(r'RUN = \S+', 'RUN = 3', params.read_text()))
     second_code, second_log = _run_calc(home, tensorleed_path)
@@ -492,13 +497,10 @@ def fixture_stop_after_first_block(make_section_tempdir, tensorleed_path):
     fail_if_tl_version_missing(tensorleed_path, tenserleed.CURRENT_TL_VERSION)
     home = make_section_tempdir('telluride_stacking', 'stop_after_block')
     _prepare_full_run(home, '1-3')
+    _simplify_search(home)
     (home / 'DISPLACEMENTS').write_text(_TWO_BLOCKS)
-    for domain in _DOMAIN_NAMES:
-        vibrocc = home / domain / 'VIBROCC'
-        vibrocc.write_text(_OCCUPATION.sub('', vibrocc.read_text()))
     with (home / 'PARAMETERS').open('a', encoding='utf-8') as params_file:
-        params_file.write('SEARCH_MAX_GEN = 20\nSEARCH_POPULATION = 10\n'
-                          'MAX_TL_DISPLACEMENT = 0.001\n'
+        params_file.write('MAX_TL_DISPLACEMENT = 0.001\n'
                           'MAX_TL_DISPLACEMENT action = stop\n')
     return _run_calc(home, tensorleed_path)
 
@@ -531,7 +533,7 @@ class TestStopAfterFirstBlock:
 # The beams of the first shell. Their order in BEAMLIST depends on the
 # plane group of the first domain.
 _FIRST_SHELL = (1, 0), (0, 1), (-1, 0), (1, -1), (-1, 1), (0, -1)
-_NO_DISPLACEMENT = """\
+_TINY_DISPLACEMENT = """\
 == SEARCH z
 
 == DOMAIN STA
@@ -553,14 +555,13 @@ def _prepare_different_plane_groups(home):
     is p1 rather than the p3m1 of FAU. FAU is the first domain.
     """
     _prepare_full_run(home, '1')
-    (home / 'DISPLACEMENTS').write_text(_NO_DISPLACEMENT)
+    _simplify_search(home)
+    (home / 'DISPLACEMENTS').write_text(_TINY_DISPLACEMENT)
     (home / 'IVBEAMS').write_text(
         'h k\n' + ''.join(f'{h:10.6f}{k:10.6f}\n' for h, k in _FIRST_SHELL)
         )
     for domain in _DOMAIN_NAMES:
         shutil.rmtree(home / domain / 'Tensors')
-        vibrocc = home / domain / 'VIBROCC'
-        vibrocc.write_text(_OCCUPATION.sub('', vibrocc.read_text()))
         params = home / domain / 'PARAMETERS'
         params.write_text(params.read_text().replace('LMAX = 7-12',
                                                      'LMAX = 7'))
@@ -570,8 +571,7 @@ def _prepare_different_plane_groups(home):
     assert te_top in text
     poscar.write_text(text.replace(te_top, f'0.03 0.00 {_POSCAR_Z_ORIGINAL}'))
     with (home / 'PARAMETERS').open('a', encoding='utf-8') as params_file:
-        params_file.write('AVERAGE_BEAMS = False\n'
-                          'SEARCH_MAX_GEN = 20\nSEARCH_POPULATION = 10\n')
+        params_file.write('AVERAGE_BEAMS = False\n')
     _swap_domains(home)  # STA is first in the test data
 
 
