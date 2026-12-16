@@ -2,6 +2,7 @@
 
 __authors__ = (
     'Florian Kraushofer (@fkraushofer)',
+    'Michele Riva (@michele-riva)',
     )
 __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2026-11-24'
@@ -10,10 +11,12 @@ __license__ = 'GPLv3+'
 import logging
 
 import pytest
+from pytest_cases import fixture
 from pytest_cases import parametrize
 
 from viperleed.calc.classes.rparams.special.layer_cuts import LayerCuts
 from viperleed.calc.lib.context import execute_in_dir
+from viperleed.calc.lib.version import Version
 from viperleed.calc.sections.initialization import _log_auto_layer_cuts
 from viperleed.calc.sections.initialization import initialization
 
@@ -79,3 +82,74 @@ def test_auto_cuts_decided_before_bulk_like_below(ag100, tmp_path, mocker):
         initialization(slab, rpars)
     assert not any(t.is_auto_cut for t in rpars.LAYER_CUTS)
     log_cuts.assert_called_once_with(rpars, slab, user_auto_cuts=True)
+
+
+class TestInitializationBeams:
+    """Tests for BEAMLIST and IVBEAMS handling in initialization."""
+
+    _mocked = (
+        'calc_and_write_beamlist',
+        'experiment_symmetry',
+        'iobeams',
+        'make_compile_logs_dir',
+        'parameters',
+        'phaseshifts',
+        'poscar',
+        'runPhaseshiftGen',
+        'runPhaseshiftGen_old',
+        )
+
+    @fixture(name='run_init')
+    def fixture_run_init(self, ag100, tmp_path, mocker):
+        """Return a function running initialization without file I/O."""
+        slab, rpars, *_ = ag100
+        rpars.paths.tensorleed = tmp_path
+        rpars.TL_VERSION = Version('2.0.0')
+        mocks = {name: mocker.patch(f'{_MODULE}.{name}')
+                 for name in self._mocked}
+        for ps_gen in ('runPhaseshiftGen', 'runPhaseshiftGen_old'):
+            mocks[ps_gen].return_value = '', []
+        mocker.patch.object(rpars, 'try_loading_expbeams_file')
+        mocker.patch.object(rpars, 'updateDerivedParams')
+        def _run(subdomain):
+            with execute_in_dir(tmp_path):
+                initialization(slab, rpars, subdomain=subdomain)
+            return rpars, mocks
+        return _run
+
+    def test_main(self, run_init):
+        """Check that BEAMLIST and IVBEAMS are generated for main."""
+        rpars, mocks = run_init(subdomain=False)
+        mocks['make_compile_logs_dir'].assert_called_once_with(rpars)
+        mocks['calc_and_write_beamlist'].assert_called_once()
+        mocks['experiment_symmetry'].write.assert_called_once()
+        iobeams = mocks['iobeams']
+        iobeams.readBEAMLIST.assert_called_once()
+        iobeams.writeIVBEAMS.assert_called_once()
+        iobeams.sortIVBEAMS.assert_called_once()
+        assert rpars.beamlist is iobeams.readBEAMLIST.return_value
+        assert rpars.ivbeams is iobeams.sortIVBEAMS.return_value
+        assert rpars.fileLoaded['BEAMLIST']
+        assert rpars.fileLoaded['IVBEAMS']
+        assert rpars.ivbeams_sorted
+
+    def test_subdomain(self, run_init):
+        """Check that a subdomain leaves BEAMLIST/IVBEAMS to main."""
+        rpars, mocks = run_init(subdomain=True)
+        mocks['make_compile_logs_dir'].assert_called_once_with(rpars)
+        mocks['calc_and_write_beamlist'].assert_not_called()
+        mocks['experiment_symmetry'].write.assert_not_called()
+        assert not mocks['iobeams'].mock_calls
+        assert not rpars.beamlist
+        assert not rpars.fileLoaded['BEAMLIST']
+        assert not rpars.ivbeams_sorted
+
+    def test_subdomain_ivbeams_not_sorted(self, run_init, ag100):
+        """Check that a subdomain does not sort an IVBEAMS it read."""
+        _, rpars, *_ = ag100
+        ivbeams = ['some beam']
+        rpars.ivbeams = ivbeams
+        rpars.fileLoaded['IVBEAMS'] = True
+        run_init(subdomain=True)
+        assert rpars.ivbeams is ivbeams
+        assert not rpars.ivbeams_sorted

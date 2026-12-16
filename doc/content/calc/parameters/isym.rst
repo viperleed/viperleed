@@ -100,3 +100,9 @@ are listed in the table below.
 +-----------+------------------------------------------------------------------+
 | ``p6m``   | --                                                               |
 +-----------+------------------------------------------------------------------+
+
+.. versionchanged:: 0.15.0
+    SYMMETRY_FIX has no effect in the main PARAMETERS file of a domain
+    calculation (with :ref:`DOMAIN<domain>`): each domain uses the value
+    in its own PARAMETERS file. Giving it there is an error. Earlier,
+    it was silently ignored.

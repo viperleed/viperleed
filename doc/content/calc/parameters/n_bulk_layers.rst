@@ -58,3 +58,9 @@ files, created during initialization.
 
 **See also**: :ref:`BULK_LIKE_BELOW`, another way to specify which layers of
 the input file are used as bulk.
+
+.. versionchanged:: 0.15.0
+    N_BULK_LAYERS in the main PARAMETERS file of a domain calculation is an
+    error whenever :ref:`DOMAIN<domain>` is given. Earlier, it was an
+    error only if :ref:`RUN` contained a domain search, and was
+    silently ignored otherwise.

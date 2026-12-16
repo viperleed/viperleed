@@ -57,3 +57,9 @@ be *ignored* (with a warning).
 
 .. todo::
     Add examples of one correct and one incorrect definition with figures.
+
+.. versionchanged:: 0.15.0
+    BULK_LIKE_BELOW has no effect in the main PARAMETERS file of a domain
+    calculation (with :ref:`DOMAIN<domain>`): each domain uses the value
+    in its own PARAMETERS file. Giving it there is an error. Earlier,
+    it was silently ignored.

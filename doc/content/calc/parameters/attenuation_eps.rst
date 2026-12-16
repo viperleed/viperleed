@@ -40,3 +40,10 @@ Changelog
 
 .. versionchanged:: TensErLEED 1.61
    The lower limit was changed from 1e-4 to 1e-6 (read by FORTRAN as a F7.4).
+
+.. versionchanged:: 0.15.0
+    In a domain calculation (with :ref:`DOMAIN<domain>`), the value in
+    the main PARAMETERS file selects the beams in the BEAMLIST of the
+    whole calculation, the value in the PARAMETERS file of a domain is
+    used for its reference calculation. Giving ATTENUATION_EPS in both,
+    with different values, is an error.

@@ -9,7 +9,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2020-08-19'
 __license__ = 'GPLv3+'
 
@@ -39,6 +39,7 @@ from viperleed.calc.sections import refcalc
 from viperleed.calc.sections import rfactor
 from viperleed.calc.sections import search
 from viperleed.calc.sections import superpos
+from viperleed.calc.sections.calc_section import CalcSection as Section
 from viperleed.calc.sections.cleanup import cleanup, move_oldruns
 
 
@@ -237,8 +238,7 @@ def run_section(index, sl, rp):
         # ensure that a possible reference calculation segment after
         # this search will actually execute. This may happen because
         # of explicit user input or because of MAX_TL_DISPLACEMENT.
-        for domain in rp.domainParams:
-            domain.refcalc_required = True
+        _mark_all_domains_for_refcalc(rp)
 
 
 def section_loop(rp, sl):
@@ -268,9 +268,17 @@ def section_loop(rp, sl):
     sectionorder = [0, 1, 6, 11, 2, 3, 31, 12, 4, 5]
     search_loop_R = {}   # dict of R for each loop
     initHalt = False
+    refcalc_inserted = False  # For MAX_TL_DISPLACEMENT
     while rp.RUN:
         try:
             sec = rp.RUN.pop(0)
+            if sec == Section.DOMAINS.value:
+                sec = _resolve_domain_segment(rp)
+            elif sec == Section.REFCALC.value and not refcalc_inserted:
+                # A refcalc in the user's RUN is for all domains. The
+                # one inserted is for those flagged, as a 4 would be.
+                _mark_all_domains_for_refcalc(rp)
+            refcalc_inserted = False
             if rp.runHistory and (sectionorder.index(sec)
                                   < sectionorder.index(rp.runHistory[-1])):
                 logger.info("\nExecution repeats. Moving old output to "
@@ -366,6 +374,7 @@ def section_loop(rp, sl):
                             )
                         search_loop_R.clear()  # Ignore previous Rs
                         rp.RUN = [1, 2, 3] + rp.RUN
+                        refcalc_inserted = True
                     else:
                         if rp.RUN[:2] != [2, 3]:
                             rp.RUN = [2, 3] + rp.RUN
@@ -414,9 +423,76 @@ def section_loop(rp, sl):
     return 0, state_recorder
 
 
+def _resolve_domain_segment(rpars):
+    """Return the section to run for a domain segment (RUN = 4).
+
+    A domain segment runs reference calculations for the domains
+    that need one at this moment, if any, then delta amplitudes and
+    a search. The sections following the first one are inserted at
+    the beginning of `rpars.RUN`.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The run parameters. Its RUN is modified in place.
+
+    Returns
+    -------
+    section : int
+        The section to run now: 1 if any domain requires a reference
+        calculation, 2 otherwise.
+    """
+    flagged = [d.name for d in rpars.domainParams if d.refcalc_required]
+    if flagged:
+        logger.info('Domain segment: running reference calculations '
+                    f'for domains {", ".join(flagged)}, then delta '
+                    'amplitudes and search.')
+        rpars.RUN[:0] = [2, 3]
+        return 1
+    logger.info('Domain segment: no domain requires a reference '
+                'calculation. Running delta amplitudes and search.')
+    rpars.RUN.insert(0, 3)
+    return 2
+
+
+def _mark_all_domains_for_refcalc(rpars):
+    """Flag all domains (if any) of `rpars` as needing a refcalc.
+
+    This happens after a search, and before an explicit reference
+    calculation segment in RUN: it runs for all domains, as it does
+    in a single-domain calculation.
+    """
+    for domain in rpars.domainParams:
+        domain.refcalc_required = True
+
+
 def _check_exceeds_tl_limit(rpars, slab):
-    """Return whether any atom in `slab` is too far from its refcalc state."""
-    return any(rpars.MAX_TL_DISPLACEMENT.is_too_far(atom) for atom in slab)
+    """Return whether any atom is too far from its refcalc state.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The current parameters. If it has domains, the atoms of all
+        domain slabs are checked, and the domains that exceed the
+        limit are logged.
+    slab : Slab
+        The slab whose atoms are checked if `rpars` has no domains.
+
+    Returns
+    -------
+    bool
+        True if any atom is displaced more than MAX_TL_DISPLACEMENT.
+    """
+    too_far = rpars.MAX_TL_DISPLACEMENT.is_too_far
+    if not rpars.domainParams:
+        return any(too_far(atom) for atom in slab)
+    exceeding = [d.name for d in rpars.domainParams
+                 if any(too_far(atom) for atom in d.slab)]
+    if exceeding:
+        names = ', '.join(exceeding)
+        logger.info('Displacements exceed MAX_TL_DISPLACEMENT in '
+                    f'domains {names}.')
+    return bool(exceeding)
 
 
 def _should_stop_search(rpars, exceeds_tl_limit):

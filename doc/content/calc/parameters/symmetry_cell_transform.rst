@@ -46,3 +46,9 @@ in the same way as during :ref:`optimization of the POSCAR unit cell<POSCAR>`.
 
 **TODO Florian (@Michele, Alex: Florian said this is on his TODO list)**: add
 figures to help
+
+.. versionchanged:: 0.15.0
+    SYMMETRY_CELL_TRANSFORM in the main PARAMETERS file of a domain calculation is an
+    error whenever :ref:`DOMAIN<domain>` is given. Earlier, it was an
+    error only if :ref:`RUN` contained a domain search, and was
+    silently ignored otherwise.

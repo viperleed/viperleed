@@ -9,7 +9,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2021-06-04'
 __license__ = 'GPLv3+'
 
@@ -816,6 +816,11 @@ def _organize_all_work_directories(rpars):
         )
     for kwargs in to_sort:
         organize_workdir(delete_unzipped=True, **kwargs)
+    # Tensors that were not calculated but came with the domain input
+    # are handed back with the results, next to the Deltas
+    for domain in rpars.domainParams:
+        if domain.keep_tensors:
+            domain.rpars.manifest.add(DEFAULT_TENSORS)
 
 
 def _silently_remove_files(*files):

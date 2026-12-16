@@ -33,6 +33,7 @@ from .utils import Assignment
 
 
 _LOGGER = logging.getLogger(parent_name(__name__))
+_INHERITED_MARK = '[inherited]'
 
 
 def comment_out(rpars, modpar, comment='', original=None):
@@ -77,6 +78,38 @@ def modify(rpars, modpar, new=None, comment='', original=None):
     with ParametersFileEditor(rpars) as editor:
         new_param = editor.modify_param(modpar, new, comment, original)
     return new_param
+
+
+def note_inherited(rpars, main_rpars, params):
+    """Note in the PARAMETERS file that `params` were inherited.
+
+    One comment line per parameter is written below the header of
+    automatically generated lines (which is added if missing), e.g.,
+    `! V0_Z_ONSET = 1.5    ! [inherited] from the main PARAMETERS`.
+    The lines are comments, so reading the file again does not give
+    a value for the parameter. All notes written earlier are removed,
+    also those for parameters that are not in `params`. Other lines of
+    the file are not changed, and the file is left untouched if
+    `params` is empty and it has no notes. If the file is written,
+    'PARAMETERS' is added to `rpars.files_to_out`.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The parameters whose PARAMETERS file (in the current
+        directory) is edited.
+    main_rpars : Rparams
+        The parameters the values were inherited from. The text of
+        the last assignment of each parameter in `readParams` is used.
+    params : Sequence of str
+        Names of the inherited parameters.
+
+    Returns
+    -------
+    None.
+    """
+    with ParametersFileEditor(rpars) as editor:
+        editor.note_inherited(main_rpars, params)
 
 
 # This is almost a dataclass (but not quite), all the
@@ -270,6 +303,7 @@ class ParametersFileEditor(AbstractContextManager):
     """A context manager for editing a PARAMETERS file."""
 
     _filename = 'PARAMETERS'
+    _head_mark = '! #  THE FOLLOWING LINES WERE GENERATED AUTOMATICALLY  #'
     _header = """
 
 ! ######################################################
@@ -284,6 +318,7 @@ class ParametersFileEditor(AbstractContextManager):
         self._rpars = rpars
 
         self._to_modify = {}  # Parameters to modify/comment out
+        self._inherited_notes = None  # Lines noting inherited parameters
         self._has_header = False
         self._write_param_file = None  # The file object to write to
 
@@ -325,23 +360,45 @@ class ParametersFileEditor(AbstractContextManager):
         self._to_modify[(param, to_edit)] = modified
         return modified
 
+    def note_inherited(self, main_rpars, params):
+        """Mark `params` as to be noted as inherited from `main_rpars`.
+
+        All earlier notes of inherited parameters are removed when
+        the file is written.
+        """
+        notes = []
+        for param in params:
+            assignment = main_rpars.readParams[param][-1]
+            lhs = ' '.join(s for s in (param, assignment.flags_str) if s)
+            notes.append(f'! {lhs} = {assignment.values_str}    '
+                         f'! {_INHERITED_MARK} from the main PARAMETERS\n')
+        self._inherited_notes = notes
+
     def write_modified_parameters(self):
         """Write a new PARAMETERS, modifying all the requested lines."""
-        if not self._to_modify:
+        if not self._to_modify and self._inherited_notes is None:
             return
 
         # Collect the contents of the PARAMETERS
         # file before re-opening it for writing
         lines = self._collect_lines()
+        if not self._to_modify and not (
+            self._inherited_notes
+            or any(_INHERITED_MARK in raw for *_, raw in lines)
+        ):
+            return
         self._has_header = False
-        _head_mark = '! #  THE FOLLOWING LINES WERE GENERATED AUTOMATICALLY  #'
         with self._file.open('w', encoding='utf-8') as self._write_param_file:
             for param, assignment, raw_line in lines:
-                if _head_mark in raw_line:
+                if self._head_mark in raw_line:
                     self._has_header = True
+                if self._is_stale_note(param, raw_line):
+                    continue
                 self._write_one_line(param, assignment, raw_line)
-            self._write_missing_parameters()
+            needs_newline = bool(lines) and not lines[-1][2].endswith('\n')
+            self._write_missing_parameters(needs_newline=needs_newline)
         self._to_modify.clear()
+        self._inherited_notes = None
 
         # Finally, mark the file as being modified
         self._rpars.files_to_out.add(self._filename)
@@ -453,14 +510,32 @@ class ParametersFileEditor(AbstractContextManager):
         self._write_param_file.write(modified.line)
         modified.already_written = True
 
-    def _write_missing_parameters(self):
-        """Write all the parameters that were not found."""
+    def _is_stale_note(self, param, raw_line):
+        """Return whether `raw_line` is a note to be replaced."""
+        return (self._inherited_notes is not None
+                and not param
+                and _INHERITED_MARK in raw_line)
+
+    def _write_missing_parameters(self, *, needs_newline=False):
+        """Write all the parameters that were not found, and the notes.
+
+        Parameters
+        ----------
+        needs_newline : bool, optional
+            Whether the last line written does not end with a newline
+            character. If so, one is written before any new line.
+            Default is False.
+        """
         to_be_written = [p for p in self._to_modify.values()
                          if not p.already_written]
-        if not to_be_written:
+        notes = self._inherited_notes or ()
+        if not to_be_written and not notes:
             return
+        if needs_newline:
+            self._write_param_file.write('\n')
         if not self._has_header:
             self._write_param_file.write(self._header)
         for modified in to_be_written:
             self._update_read_params(modified)
         self._write_param_file.writelines(p.line for p in to_be_written)
+        self._write_param_file.writelines(notes)
