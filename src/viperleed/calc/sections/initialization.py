@@ -759,9 +759,8 @@ def _check_domain_consistent(domain, main_rpars):
         - IVBEAMS file: present and identical
         - Beams in the Tensors: same as the main ones, in the same
           order. The delta-amplitudes calculation identifies the
-          beams in the Tensor files only by their position.
-    Note that identical IVBEAMS does not guarantee an identical
-    BEAMLIST, which may still cause issues down the line.
+          beams in the Tensor files only by their position, and
+          identical IVBEAMS do not guarantee an identical BEAMLIST.
 
     .. versionchanged:: 0.16.0
         THEO_ENERGIES, BEAM_INCIDENCE and LMAX are those of the

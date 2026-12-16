@@ -40,15 +40,6 @@ the main one: all domains run with the :ref:`THEO_ENERGIES` and
 :ref:`BEAMINCIDENCE` of the main PARAMETERS file, which are also written
 to the PARAMETERS file of each domain, and with the main :ref:`IVBEAMS`
 file, which is copied to each domain directory.
-The order of the beams that counts is the one in which the Tensor files were
-calculated, not the one in the IVBEAMS file. All domains use the order of the
-:ref:`BEAMLIST` of the domain with the largest surface unit cell (the first one
-listed, if several have the same size), which may depend on the plane group of
-that domain. Thus, a domain may need a new reference calculation when its
-Tensors come from a separate calculation with the same IVBEAMS, or when the
-order of the domains changes. The same holds when the beams of the Tensors
-cannot be determined because the :file:`refcalc-fd.out` file in the Tensors.zip
-is missing or unreadable.
 If the right-hand side is a directory
 instead, the program will first check for existing Tensors files in that
 directory, and check them as described above. If no Tensors files are found,
@@ -70,6 +61,16 @@ its Tensors folder, next to the Deltas, with the next free number there
 (e.g., as Tensors_003.zip if ``Domain_<name>`` already contains
 Tensors_002.zip), so that no earlier Tensors and Deltas are overwritten.
 Later calculations can then continue from that directory.
+
+The order of the beams that counts is the one in which the Tensor files were
+calculated, not the one in the IVBEAMS file. All domains use the order of the
+:ref:`BEAMLIST` of the domain with the largest surface unit cell (the first one
+listed, if several have the same size), which may depend on the plane group of
+that domain. Thus, a domain may need a new reference calculation when its
+Tensors come from a separate calculation with the same IVBEAMS, or when the
+order of the domains changes. A new reference calculation is always needed
+when the beams of the Tensors cannot be determined because their
+:file:`refcalc-fd.out` file is missing or unreadable.
 
 The target directories or Tensor archives
 must contain the following input files:
