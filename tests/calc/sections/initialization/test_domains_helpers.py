@@ -48,10 +48,22 @@ _MAIN_LMAX = {  # id: (main LMAX, expected LMAX)
 _MODULE = 'viperleed.calc.sections.initialization'
 
 
+def _write_tensors_beams(tensors_dir, beams_hk):
+    """Write a refcalc-fd.out with `beams_hk`, in this order."""
+    lines = [' system name', f'{len(beams_hk):5d}']
+    lines.extend(f'{i:5d}{h:10.5f}{k:10.5f}  1'
+                 for i, (h, k) in enumerate(beams_hk, start=1))
+    intensities = ''.join(f'{0.01:14.5E}' for _ in beams_hk)
+    lines.append(f'{50:7.2f} 0.0001{intensities}')
+    (tensors_dir / 'refcalc-fd.out').write_text('\n'.join(lines) + '\n',
+                                                encoding='utf-8')
+
+
 class TestCheckDomainConsistent:
     """Tests for the _check_domain_consistent domain helper function."""
 
     main_params = 'THEO_ENERGIES = 50 152 3\n'
+    main_beams = (1, 0), (-1, 1), (1/3, -2/3)
 
     @fixture(name='rpars')
     def fixture_mock_rpars(self, mocker):
@@ -61,7 +73,7 @@ class TestCheckDomainConsistent:
             THEO_ENERGIES=TheoEnergies(50, 152, 3),
             BEAM_INCIDENCE=BeamIncidence(0.0, 0.0),
             TL_VERSION=Version('1.6.0'),
-            ivbeams=[],
+            ivbeams=[Beam(hk) for hk in self.main_beams],
             fileLoaded={'IVBEAMS': True}
             )
 
@@ -70,8 +82,9 @@ class TestCheckDomainConsistent:
         """Create a mock DomainParameters-like object.
 
         Its rpars (read from the domain root) agree with the main
-        ones, and so does the PARAMETERS file in its Tensors folder.
-        Tests change the latter with write_tensors_params.
+        ones, and so do the PARAMETERS file and the beams in its
+        Tensors folder. Tests change the latter two with
+        write_tensors_params and _write_tensors_beams.
         """
         tensors_dir = tmp_path / 'Tensors' / 'Tensors_001'
         tensors_dir.mkdir(parents=True)
@@ -82,6 +95,7 @@ class TestCheckDomainConsistent:
             )
         domain.__str__.return_value = 'domain fake'
         self.write_tensors_params(domain, self.main_params)
+        _write_tensors_beams(tensors_dir, self.main_beams)
         return domain
 
     @staticmethod
@@ -90,12 +104,8 @@ class TestCheckDomainConsistent:
         (domain.tensors_dir / 'PARAMETERS').write_text(contents,
                                                        encoding='utf-8')
 
-    def test_all_consistent(self, domain, rpars, mocker, caplog):
+    def test_all_consistent(self, domain, rpars, caplog):
         """Check expected behavior if everything is consistent."""
-        dom_beam, main_beam = mocker.MagicMock(), mocker.MagicMock()
-        dom_beam.isEqual.return_value = True
-        domain.rpars.ivbeams = [dom_beam]
-        rpars.ivbeams = [main_beam]
         with caplog.at_level('INFO'):
             result = _check_domain_consistent(domain, rpars)
         assert not result
@@ -243,6 +253,51 @@ SYMMETRY_EPS = 0.1
         assert not result
         assert domain.refcalc_required
         expect_log = 'Found no Tensors folder for domain fake'
+        assert expect_log in caplog.text
+
+    @parametrize(tensors_beams=(
+        ((-1, 1), (1, 0), (1/3, -2/3)),
+        ((1, 0), (-1, 1), (2/3, -1/3)),
+        ((1, 0), (-1, 1)),
+        ((1, 0), (-1, 1), (1/3, -2/3), (1, 1)),
+        ), ids=('other order', 'other beam', 'fewer beams', 'more beams'))
+    def test_mismatched_tensors_beams(self, tensors_beams, domain, rpars,
+                                      caplog):
+        """Check that other beams, or another order, need a refcalc."""
+        _write_tensors_beams(domain.tensors_dir, tensors_beams)
+        with caplog.at_level('INFO'):
+            result = _check_domain_consistent(domain, rpars)
+        assert not result
+        assert domain.refcalc_required
+        expect_log = 'Beams in Tensors are mismatched or in a different order'
+        assert expect_log in caplog.text
+
+    def test_tensors_beams_missing(self, domain, rpars, caplog):
+        """Check that Tensors without a list of beams need a refcalc."""
+        fd_file = domain.tensors_dir / 'refcalc-fd.out'
+        fd_file.unlink()
+        with caplog.at_level('WARNING'):
+            result = _check_domain_consistent(domain, rpars)
+        assert not result
+        assert domain.refcalc_required
+        assert [r.levelname for r in caplog.records] == ['WARNING']
+        expect_log = f'Found no {fd_file} for domain fake'
+        assert expect_log in caplog.text
+
+    @parametrize(contents=('',
+                           ' name\n    3\n    1   1.00000   0.00000  1\n',
+                           ' name\nnot_a_number\n',
+                           ' SOME ERROR OCCURED WHILE READING\n'),
+                 ids=('empty', 'truncated', 'not a number', 'error'))
+    def test_tensors_beams_unreadable(self, contents, domain, rpars, caplog):
+        """Check that an unreadable list of beams needs a refcalc."""
+        fd_file = domain.tensors_dir / 'refcalc-fd.out'
+        fd_file.write_text(contents, encoding='utf-8')
+        with caplog.at_level('WARNING'):
+            result = _check_domain_consistent(domain, rpars)
+        assert not result
+        assert domain.refcalc_required
+        expect_log = f'Could not read {fd_file} for domain fake'
         assert expect_log in caplog.text
 
     def test_mismatched_ivbeams_content(self, domain, rpars, mocker, caplog):
@@ -590,12 +645,17 @@ class TestInitDomainsBeamOrder:
         # pylint: disable-next=too-many-arguments
         def _run(main_order, domain_order, *,  # noqa: PLR0913
                  run=(2,), domain_params='', flag_refcalc=False,
-                 tl_version='2.0.0', home=None, tensors_params=None):
+                 tl_version='2.0.0', home=None, tensors_params=None,
+                 tensors_order=None):
             if tensors_params is None:  # Tensors made like the root
                 tensors_params = domain_params or 'THEO_ENERGIES = 50 152 3\n'
 
             def _init_one_domain(domain, rpars):
-                self.unpack_tensors(domain, tensors_params)
+                self.unpack_tensors(
+                    domain,
+                    tensors_params,
+                    tensors_order or sorted(main_order),  # As in BEAMLIST
+                    )
                 slab = mocker.MagicMock(ab_cell=np.identity(2),
                                         ucell=np.identity(3))
                 slab.bulkslab.ab_cell = np.identity(2)
@@ -634,8 +694,7 @@ class TestInitDomainsBeamOrder:
 
         return _run
 
-    @staticmethod
-    def unpack_tensors(domain, params):
+    def unpack_tensors(self, domain, params, beams_order):
         """Make the Tensors that collect_input_files would unpack."""
         # Not Path(...).resolve(): on Windows, Python < 3.10 leaves a
         # missing path relative (bpo-38671), and the cwd changes
@@ -643,6 +702,8 @@ class TestInitDomainsBeamOrder:
         domain.tensors_dir.mkdir(parents=True)
         (domain.tensors_dir / 'PARAMETERS').write_text(params,
                                                        encoding='utf-8')
+        _write_tensors_beams(domain.tensors_dir,
+                             [self.beams[i] for i in beams_order])
 
     def make_beams(self, order):
         """Return Beams for the given indices in self.beams."""
@@ -665,7 +726,7 @@ class TestInitDomainsBeamOrder:
                            else [None, None])
 
     def test_ivbeams_sorted_before_consistency_check(self, run_init, mocker):
-        """Check that a different beam order forces no refcalc."""
+        """Check that another order in IVBEAMS forces no refcalc."""
         spy = mocker.spy(_init_module, '_check_domain_consistent')
         sort_spy = mocker.spy(_init_module.iobeams, 'sortIVBEAMS')
         rpars = run_init((0, 3, 1, 2), (2, 1, 3, 0))
@@ -680,6 +741,13 @@ class TestInitDomainsBeamOrder:
             assert domain.rpars.ivbeams_sorted
             assert domain.rpars.beamlist == list(self.beamlist)
             assert not domain.refcalc_required
+
+    def test_tensors_beam_order_needs_refcalc(self, run_init):
+        """Check that Tensors with another beam order need a refcalc."""
+        rpars = run_init((0, 1, 2, 3), (0, 1, 2, 3), run=(4,),
+                         tensors_order=(0, 2, 1, 3))
+        assert rpars.domainParams
+        assert all(d.refcalc_required for d in rpars.domainParams)
 
     def test_beamlist_in_each_domain_workdir(self, run_init):
         """Check that all domains get a BEAMLIST, even if no refcalc."""

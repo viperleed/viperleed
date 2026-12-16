@@ -35,6 +35,7 @@ from viperleed.calc.constants import DEFAULT_TENSORS
 from viperleed.calc.files import beams as iobeams
 from viperleed.calc.files import parameters
 from viperleed.calc.files import experiment_symmetry
+from viperleed.calc.files import iorefcalc
 from viperleed.calc.files import phaseshifts
 from viperleed.calc.files import poscar
 from viperleed.calc.files import vibrocc
@@ -55,6 +56,10 @@ logger = logging.getLogger(__name__)
 _LMAX = 'LMAX'
 _TENSORS_CHECKED_PARAMS = frozenset({'THEO_ENERGIES', 'BEAM_INCIDENCE',
                                      _LMAX})
+
+# Tolerance for the indices of the beams in the Tensors, which have
+# few digits. Same value as used for refcalc results in refcalc.py.
+_TENSORS_BEAMS_EPS = 1e-3
 
 
 def initialization(sl, rp, subdomain=False):
@@ -752,6 +757,9 @@ def _check_domain_consistent(domain, main_rpars):
         - BEAM_INCIDENCE: equal
         - LMAX, only for TL_VERSION <= 1.6.0: same maximum value
         - IVBEAMS file: present and identical
+        - Beams in the Tensors: same as the main ones, in the same
+          order. The delta-amplitudes calculation identifies the
+          beams in the Tensor files only by their position.
     Note that identical IVBEAMS does not guarantee an identical
     BEAMLIST, which may still cause issues down the line.
 
@@ -762,6 +770,7 @@ def _check_domain_consistent(domain, main_rpars):
         those in domain.rpars. Values that this file does not give
         are taken from domain.rpars. If the file cannot be read, a
         new reference calculation is required.
+        The order of the beams in the Tensors is checked too.
     """
     inconsistent_params = []
     if domain.refcalc_required:  # No/incomplete tensors or supercell
@@ -807,7 +816,59 @@ def _check_domain_consistent(domain, main_rpars):
     if not ivbeams_consistent:
         logger.info(f'{cmessage}IVBEAMS file mismatched with supercell.')
         domain.refcalc_required = True
+        return inconsistent_params
+    # The order in the IVBEAMS file says nothing about the one in the
+    # Tensors, as IVBEAMS are sorted when read
+    tensors_beams = _read_tensors_beams(domain)
+    if tensors_beams is None:
+        domain.refcalc_required = True
+    elif not _are_same_beams(tensors_beams, main_rpars.ivbeams):
+        logger.info(f'{cmessage}Beams in {DEFAULT_TENSORS} are mismatched '
+                    'or in a different order.')
+        domain.refcalc_required = True
     return inconsistent_params
+
+
+def _are_same_beams(tensors_beams, ivbeams):
+    """Return whether beams are the same, in the same order."""
+    return (
+        len(tensors_beams) == len(ivbeams)
+        and all(tensor_b.isEqual(main_b, eps=_TENSORS_BEAMS_EPS)
+                for tensor_b, main_b in zip(tensors_beams, ivbeams))
+        )
+
+
+def _read_tensors_beams(domain):
+    """Return the beams in the Tensors of `domain`, in their order.
+
+    Parameters
+    ----------
+    domain : DomainParameters
+        The domain whose Tensors' beams should be read from
+        domain.tensors_dir.
+
+    Returns
+    -------
+    beams : list of Beam or None
+        The beams read from the output of the reference calculation
+        that produced the Tensors. None if there is no such file or
+        it cannot be read, in which case a warning is logged.
+    """
+    fd_file = domain.tensors_dir / 'refcalc-fd.out'
+    if not fd_file.is_file():  # readFdOut would log an error
+        logger.warning(f'Found no {fd_file} for {domain}. A new '
+                       'reference calculation is required.')
+        return None
+    try:
+        beams, _ = iorefcalc.readFdOut(str(fd_file), ampfile=None)
+    # readFdOut raises a bare Exception for some malformed files
+    # pylint: disable-next=broad-exception-caught
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f'Could not read {fd_file} for {domain} '
+                       f'({type(exc).__name__}: {exc}). A new reference '
+                       'calculation is required.')
+        return None
+    return beams
 
 
 def _read_tensors_parameters(domain):
