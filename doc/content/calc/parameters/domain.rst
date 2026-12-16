@@ -40,6 +40,15 @@ the main one: all domains run with the :ref:`THEO_ENERGIES` and
 :ref:`BEAMINCIDENCE` of the main PARAMETERS file, which are also written
 to the PARAMETERS file of each domain, and with the main :ref:`IVBEAMS`
 file, which is copied to each domain directory.
+The order of the beams that counts is the one in which the Tensor files were
+calculated, not the one in the IVBEAMS file. All domains use the order of the
+:ref:`BEAMLIST` of the domain with the largest surface unit cell (the first one
+listed, if several have the same size), which may depend on the plane group of
+that domain. Thus, a domain may need a new reference calculation when its
+Tensors come from a separate calculation with the same IVBEAMS, or when the
+order of the domains changes. The same holds when the beams of the Tensors
+cannot be determined because the :file:`refcalc-fd.out` file in the Tensors.zip
+is missing or unreadable.
 If the right-hand side is a directory
 instead, the program will first check for existing Tensors files in that
 directory, and check them as described above. If no Tensors files are found,
@@ -110,3 +119,8 @@ will be generated automatically.
     compatible Tensor files kept their own values unless a reference
     calculation was requested, which gave wrong R factors when their
     energy range was wider than the main one.
+
+.. versionchanged:: 0.16.0
+    The beams of the Tensors of each domain, and their order, are compared
+    with those of the whole calculation to decide whether the domain needs a
+    new reference calculation. The order in the IVBEAMS file is irrelevant.
