@@ -90,9 +90,9 @@ class TestOptimizerChainBestResult:
             monkeypatch.setattr(search.copy, 'deepcopy',
                                 lambda _: mocker.MagicMock(name='tmp_slab'))
             search.vlj_search(slab, rpars)
-            final_x = [call.args[2] for call in
+            final_x = [args[2] for args, _ in
                        calculator.apply_to_slab.call_args_list
-                       if call.args[0] is slab]
+                       if args[0] is slab]
             return rpars, final_x
         return _run
 
