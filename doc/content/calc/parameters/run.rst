@@ -136,9 +136,13 @@ structures of all domains, an index 4 after a search runs reference
 calculations for all domains. An explicit index 1 always runs reference
 calculations for all domains, wherever it stands in RUN. With several search
 blocks in :ref:`DISPLACEMENTS`, a search runs all blocks before the next index
-is reached: ``RUN = 4 4`` runs all blocks, reference calculations for all
-domains, then all blocks again. In ``RUN = 2 3 2 3``, instead, the second
-``2 3`` continues with the next block.
+is reached: ``RUN = 4 4`` runs all blocks, then reference calculations for all
+domains. It should then run all blocks again, but this does not work at
+present: the second pass has no displacements, and its search usually fails.
+The same holds for ``RUN = 1-3 1-3``, also without domains (see
+`Issue #107 <https://github.com/viperleed/viperleed/issues/107>`__).
+To repeat the search, start a new calculation instead.
+In ``RUN = 2 3 2 3``, the second ``2 3`` continues with the next block.
 
 It is recommended to specify the segments of a domain calculation explicitly
 (e.g., ``RUN = 2-3 1`` if compatible Tensor files exist for all domains, or
