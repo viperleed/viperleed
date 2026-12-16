@@ -140,9 +140,11 @@ release tier also checks that the stored outputs are up to date
 for each of the five slabs, it writes the stored data anew with EEASiSSS, as
 the regeneration command does, and compares it with the committed files (input
 of EEASiSSS, its raw outputs, and :file:`PHASESHIFTS`). The input is compared
-exactly; numbers in the raw outputs and in :file:`PHASESHIFTS` may differ by
-one unit in their last printed digit (``LAST_DIGIT_TOLERANCE``), as EEASiSSS
-may round differently with another compiler or OS. Naming a release case
+exactly, the raw outputs only by their names, and the numbers in
+:file:`PHASESHIFTS` within the default ``PHASESHIFT_EPS``
+(``PHASESHIFTS_TOLERANCE``): the same EEASiSSS binary gives slightly different
+phase shifts on other machines, and the tests that use the stored data compare
+phase shifts with no tighter tolerance. Naming a release case
 by node id or with ``-m release`` also needs ``--release``; otherwise nothing
 runs (a serial run says why). The option combines with
 ``-n``, ``--quick`` and ``-m``: ``--release`` only removes the deselection of
@@ -176,10 +178,11 @@ Except for :program:`eeasisss`, each case has one subdirectory for the files
 written for :term:`TensErLEED` 1.6.0--1.6.1 and one for 1.7.3 and later
 (``1.6.0-1.6.1``, ``1.7.3-``). The :file:`PHASESHIFTS` block of
 :file:`refcalc-FIN` is replaced by a single placeholder line. The tests of the
-``1.7.3-`` group run at both ends of it (:term:`TensErLEED` 1.7.4 and 2.1.0)
-against the same references. The tests pin timestamps and paths (the
-timestamp, and the relative path of the :file:`seSernelius` file), and the
-files are compared verbatim, so the references hold them as written.
+``1.7.3-`` group run at both ends of it (:term:`TensErLEED` 1.7.4 and the
+newest version known to the checksums) against the same references. The tests
+pin timestamps and paths (the timestamp, and the relative path of the
+:file:`seSernelius` file), and the files are compared verbatim, so the
+references hold them as written.
 
 Rewrite the references only if what ViPErLEED writes was intentionally
 changed, or when adding a group for a new :term:`TensErLEED` version. From the

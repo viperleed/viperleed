@@ -76,17 +76,19 @@ class TestFirstMismatch:
     _within_tolerance = {
         'identical': _stored,
         'other whitespace': _stored.replace('    20.0', ' 20.0'),
-        'one unit up': _stored.replace('0.2808', '0.2809'),
-        'one unit down': _stored.replace('0.2808', '0.2807'),
-        'one unit in packed fields': _stored.replace('-0.1719', '-0.1720'),
-        'one unit with exponent': _stored.replace('1.2E-05', '1.3E-05'),
+        'up': _stored.replace('0.2808', '0.2958'),
+        'down': _stored.replace('0.2808', '0.2658'),
+        'at the tolerance': _stored.replace('0.2808', '0.3008'),
+        'in packed fields': _stored.replace('-0.1719', '-0.1869'),
+        'with exponent': _stored.replace('1.2E-05', '9.9E-05'),
         'Fortran exponent': _stored.replace('1.2E-05', '1.2D-05'),
         'sign of zero': _stored.replace(' 0.0000', '-0.0000'),
         }
     _beyond_tolerance = {
-        'two units': _stored.replace('0.2808', '0.2810'),
-        'few units in packed fields': _stored.replace('-0.1719', '-0.1722'),
-        'few units with exponent': _stored.replace('1.2E-05', '1.5E-05'),
+        'up': _stored.replace('0.2808', '0.3009'),
+        'down': _stored.replace('0.2808', '0.2607'),
+        'in packed fields': _stored.replace('-0.1719', '-0.1920'),
+        'with exponent': _stored.replace('1.2E-05', '1.2E-01'),
         'other name': _stored.replace('PS.r.14.100', 'PS.r.14.101'),
         'other integer': _stored.replace(' 17 ', ' 18 '),
         'number for name': _stored.replace('stored-input', '0.1234'),
@@ -101,7 +103,7 @@ class TestFirstMismatch:
                  _within_tolerance.values(),
                  ids=tuple(_within_tolerance))
     def test_mismatch_within_tolerance(self, written):
-        """Check that numbers off by one in the last digit match."""
+        """Check that numbers within PHASESHIFTS_TOLERANCE match."""
         assert stored_eeasisss.first_mismatch(self._stored, written) is None
 
     @parametrize('written',
@@ -115,7 +117,7 @@ class TestFirstMismatch:
 def _archive_contents(folder):
     """Return (name, bytes) of the files in the raw-output archive.
 
-    Unlike stored_eeasisss._read_archive, keep the order of the files
+    Unlike stored_eeasisss._archive_names, keep the order of the files
     and their bytes, which the regeneration must reproduce exactly.
     """
     archive_path = folder / stored_eeasisss.RAW_OUTPUT_ARCHIVE
@@ -205,7 +207,7 @@ class TestCheckStoredData:
     _added_output = 'PS.r.99.1'  # Not among the stored raw outputs
     _encoding = stored_eeasisss._ENCODING  # pylint: disable=protected-access
     _written_number = '-10.33'  # First number of PHASESHIFTS and PS.r.*
-    _edited_number = '-10.35'   # The same, beyond the tolerance
+    _edited_number = '-10.36'   # The same, beyond the tolerance
 
     @staticmethod
     def _write_archive(folder, contents):
@@ -233,17 +235,6 @@ class TestCheckStoredData:
         return (f"{stored_eeasisss.REFERENCE}: line 1: "
                 f"'{self._written_number}' instead of '{self._edited_number}'")
 
-    def _edit_raw_output(self, stored):
-        """Change a number in the first raw output beyond tolerance."""
-        (name, contents), *kept = _archive_contents(stored)
-        edited = contents.decode(self._encoding).replace(self._written_number,
-                                                         self._edited_number,
-                                                         1)
-        self._write_archive(stored,
-                            [(name, edited.encode(self._encoding)), *kept])
-        return (f"{name}: line 1: "
-                f"'{self._written_number}' instead of '{self._edited_number}'")
-
     def _add_raw_output(self, stored):
         """Add to the stored archive a raw output eeasisss lacks."""
         archive_path = stored / stored_eeasisss.RAW_OUTPUT_ARCHIVE
@@ -268,10 +259,27 @@ class TestCheckStoredData:
         fake_eeasisss.assert_called_once()
         _assert_same_data(tmp_path / _CASE_ID, _STORED_DATA)
 
+    def test_raw_output_values_ignored(self,
+                                       fake_eeasisss,
+                                       stored_copy,
+                                       stub_eeasisss_tree,
+                                       tmp_path):
+        """Check that the values of the raw outputs are not compared."""
+        (name, contents), *kept = _archive_contents(stored_copy)
+        edited = contents.decode(self._encoding).replace(self._written_number,
+                                                         self._edited_number,
+                                                         1)
+        assert edited != contents.decode(self._encoding)
+        self._write_archive(stored_copy,
+                            [(name, edited.encode(self._encoding)), *kept])
+        stored_eeasisss.check_stored_data(_CASE_ID,
+                                          stub_eeasisss_tree,
+                                          tmp_path)
+        fake_eeasisss.assert_called_once()
+
     # The edits are the functions defined above, called with self
     @parametrize(edit=(_edit_input,
                        _edit_phaseshifts,
-                       _edit_raw_output,
                        _add_raw_output,
                        _remove_raw_output))
     def test_check_stored_data_fails(self,
