@@ -1059,18 +1059,12 @@ class WindowsCamera:
             If this method is called more than once
             before rebooting a camera.
         """
-        # Make sure the callbacks have been wrapped correctly.
-        allowed = ('FrameReadyCallbackType', 'DisconnectedCallbackType')
-        for cb in (on_frame_ready, on_disconnected):
-            if not hasattr(cb, '__call__'):
-                raise TypeError(f'Callback {cb.__name__} '
-                                'is not a callable.')
-            if (not hasattr(cb, '__ctypeswrapper__')
-                    or cb.__ctypeswrapper__ not in allowed):
-                raise ValueError(f'Callback {cb.__name__} was not '
-                                 'decorated with an allowed callback '
-                                 'type. This is needed to ensure '
-                                 'appropriate type checking/conversions')
+        callbacks_and_markers = (
+            (on_frame_ready, FrameReadyCallbackType.__ctypeswrapper__),
+            (on_disconnected, DisconnectedCallbackType.__ctypeswrapper__),
+            )
+        for callback, wrapper_marker in callbacks_and_markers:
+            self.__check_callback(callback, wrapper_marker)
         if (not self._has_disconnected_callback
                 and not self._has_frame_ready_callback):
             self._dll_set_callback(self.__handle, on_frame_ready,
@@ -1130,17 +1124,8 @@ class WindowsCamera:
             If this method is called more than once
             before rebooting a camera.
         """
-        raise NotImplementedError('This function should no longer be used.'
-                                  'Use set_callbacks instead.')
-        # Make sure the frame-ready callback has been wrapped correctly
-        if not hasattr(on_frame_ready, '__call__'):
-            raise TypeError(f"Frame-ready callback {on_frame_ready.__name__} "
-                            "is not a callable")
-        if (not hasattr(on_frame_ready, '__ctypeswrapper__')
-                or on_frame_ready.__ctypeswrapper__ != 'FrameReadyCallbackType'):
-            raise ValueError("Frame-ready callback was not decorated with "
-                             "@FrameReadyCallbackType. This is needed to "
-                             "ensure appropriate type checking/conversions")
+        self.__check_callback(on_frame_ready,
+                              FrameReadyCallbackType.__ctypeswrapper__)
         if not self._has_frame_ready_callback:
             self._dll_set_frame_ready_callback(self.__handle, on_frame_ready,
                                                py_obj_for_callback)
@@ -1545,6 +1530,35 @@ class WindowsCamera:
         self._dll_trigger_property_once(
             self.__handle, _to_bytes(property_name), _to_bytes(element_name)
             )
+
+    @staticmethod
+    def __check_callback(func, wrapper_marker):
+        """Raise if func is not a callback decorated with the right type.
+
+        Parameters
+        ----------
+        func : callable
+            The callback to be checked.
+        wrapper_marker : str
+            The __ctypeswrapper__ of the CFUNCTYPE that func should
+            have been decorated with (e.g., 'FrameReadyCallbackType').
+
+        Raises
+        ------
+        TypeError
+            If func is not callable.
+        ValueError
+            If func was not decorated with the CFUNCTYPE
+            identified by wrapper_marker.
+        """
+        # NB: Use repr rather than __name__ in the messages, as
+        # functions decorated with a CFUNCTYPE have no __name__.
+        if not callable(func):
+            raise TypeError(f'Callback {func!r} is not callable.')
+        if getattr(func, '__ctypeswrapper__', None) != wrapper_marker:
+            raise ValueError(f'Callback {func!r} was not decorated with '
+                             f'@{wrapper_marker}. This is needed to ensure '
+                             'appropriate type checking/conversions.')
 
     _dll_list_video_formats = _dll.IC_ListVideoFormats
     _dll_list_video_formats.argtypes = GrabberHandlePtr, c_char_p, c_int
