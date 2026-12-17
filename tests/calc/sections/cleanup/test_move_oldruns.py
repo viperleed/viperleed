@@ -3,7 +3,7 @@
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-02-03'
 __license__ = 'GPLv3+'
 
@@ -211,6 +211,20 @@ class TestFindNextWorkistoryContents:
         files, directories = _find_next_workistory_contents(rpars, prerun=True)
         assert set(files) == collected_files
         assert set(directories) == collected_dirs
+
+    def test_prerun_backend_files(self, rpars, fake_backend, mocker):
+        """Check that files declared by backends are collected."""
+        fake_backend('search', out_files=('fake_*.csv',),
+                     supp_files=('fake.log',))
+        rpars.BACKEND['search'] = 'fake'
+        collected_files = {'fake_out.csv', 'fake.log'}
+        all_files = collected_files | {'fake.txt'}
+        contents = tuple(Path(f) for f in all_files)
+        mocker.patch('pathlib.Path.iterdir', return_value=contents)
+        mocker.patch('pathlib.Path.is_file', lambda f: f.name in all_files)
+        mocker.patch('pathlib.Path.is_dir', return_value=False)
+        files, _ = _find_next_workistory_contents(rpars, prerun=True)
+        assert set(files) == collected_files
 
 
 class TestFindNextWorkistoryDirName:

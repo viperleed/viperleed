@@ -11,11 +11,13 @@ __authors__ = (
     'Florian Kraushofer (@fkraushofer)',
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-10-23'
 __license__ = 'GPLv3+'
 
 import logging
+
+from viperleed.calc.backends import roles as backend_roles
 
 
 # The name we expect for folders containing TensErLEED Fortran code
@@ -33,6 +35,13 @@ NO_VALUE = None
 # are used for them.
 DEFAULTS = {
     # BASIC PARAMETERS
+    'BACKEND': {  # {role: name}, see viperleed.calc.backends
+        backend_roles.DELTAS: 'tenserleed',
+        backend_roles.ERRORCALC: 'tenserleed',
+        backend_roles.PHASESHIFTS: 'eeasisss',
+        backend_roles.REFCALC: 'tenserleed',
+        backend_roles.SEARCH: 'tenserleed',
+        },
     'FILAMENT_WF': {
         'lab6': 2.65,  # This is the default if nothing is given
         'w': 4.5,
@@ -41,6 +50,7 @@ DEFAULTS = {
     # SEARCH_CONVERGENCE
     'GAUSSIAN_WIDTH' : 0.1,
     'GAUSSIAN_WIDTH_SCALING' : 0.5,
+    'LMAX_MIN' : 6,  # smallest LMAX if none is given by the user
     'LOG_LEVEL' : {
         NO_VALUE: logging.INFO,
         'debug': logging.DEBUG,
@@ -65,12 +75,11 @@ DEFAULTS = {
     'SEARCH_EVAL_TIME': 60,  # time interval between reads of SD.TL,            # TODO: should be dynamic?
     'SEARCH_MAX_DGEN': {'all': 0, 'best': 0, 'dec': 100},
     'SYMMETRY_FIX': '',
-    'THETA': 0,   # perpendicular incidence
     'TL_VERSION': None,
-    'PHI': 0,     # not needed in case of perpendicular incidence
     'ZIP_COMPRESSION_LEVEL': 2,
 
     # SPECIAL PARAMETERS
+    'BEAM_INCIDENCE': (0, 0),  # (THETA, PHI): perpendicular incidence
     'IV_SHIFT_RANGE': (-3, 3, NO_VALUE),  # NO_VALUE step: from data
     'LAYER_CUTS': 'dz(1.2)',
     'LMAX': (NO_VALUE, NO_VALUE),

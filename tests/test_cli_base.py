@@ -3,7 +3,7 @@
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-03-19'
 __license__ = 'GPLv3+'
 
@@ -362,6 +362,29 @@ class TestViPErLEEDCLI:
         sys.exit.assert_called_once()
         # pylint: disable-next=magic-value-comparison
         assert 'keyboard' in captured.err
+
+    _no_plugins = {
+        'none': ([], False),
+        'parent': (['--no-plugins', 'test'], True),
+        'child': (['test', '--no-plugins'], True),
+        }
+
+    @parametrize('args,disabled', _no_plugins.values(), ids=_no_plugins)
+    def test_no_plugins(self, args, disabled, make_cli_cls, mocker):
+        """Check that --no-plugins disables external plugins."""
+        disable = mocker.patch(
+            'viperleed.plugins.api.set_external_plugins_enabled'
+            )
+        parent_cls, _ = make_cli_cls(cli_name='test')
+        parsed = parent_cls().parse_cli_args(args)
+        if disabled:
+            disable.assert_called_once_with(False)
+        else:
+            disable.assert_not_called()
+        # Once more, with arguments parsed already
+        disable.reset_mock()
+        parent_cls().parse_cli_args(parsed)
+        assert disable.called is disabled
 
     def test_parse_cli_args(self, make_cli_cls):
         """Check parsing of valid CLI arguments."""

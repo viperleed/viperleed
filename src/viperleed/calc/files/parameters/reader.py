@@ -13,12 +13,13 @@ a PARAMETERS file.
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-10-16'
 __license__ = 'GPLv3+'
 
 import re
 
+from viperleed import __version__
 from viperleed.calc.files.input_reader import InputFileReader
 from viperleed.calc.files.input_reader import ShouldSkipLineError
 from viperleed.calc.lib.string_utils import strip_comments
@@ -26,8 +27,11 @@ from viperleed.calc.lib.string_utils import strip_comments
 from .errors import MissingEqualsError
 from .errors import ParameterHasNoValueError
 from .errors import ParameterNotRecognizedError
-from .known_parameters import did_you_mean
-from .known_parameters import from_alias
+from .errors import ParameterRemovedError
+from .known_parameters import raise_if_removed
+from .plugin_parameters import UNKNOWN_PARAMETER_HINT
+from .plugin_parameters import did_you_mean
+from .plugin_parameters import from_alias
 from .utils import Assignment
 
 
@@ -36,6 +40,28 @@ from .utils import Assignment
 # pylint: disable-next=too-few-public-methods
 class ParametersReader(InputFileReader):
     """A context manager that iterates the contents of a PARAMETERS file."""
+
+    def __init__(self, filename, noisy=True, *, skip_removed=False):
+        """Initialize instance.
+
+        Parameters
+        ----------
+        filename : str or Path
+            Path to the file to be read.
+        noisy : bool, optional
+            Whether the reader will emit logging messages and raise
+            errors if unknown or malformed lines are encountered.
+        skip_removed : bool, optional
+            Whether lines with a parameter that was removed from
+            ViPErLEED are skipped. If False, such lines raise a
+            ParameterRemovedError. Default is False.
+
+        Returns
+        -------
+        None.
+        """
+        super().__init__(filename, noisy=noisy)
+        self._skip_removed = skip_removed
 
     def _complain_about_line_parse_errors(self, line, exc):
         """Re-raise an exception occurred while line was being parsed."""
@@ -46,10 +72,13 @@ class ParametersReader(InputFileReader):
         try:
             close_match = did_you_mean(param)
         except ParameterNotRecognizedError:
-            # No close match. Stick to the original exception
-            raise exc from None
+            # No close match. Stick to the original message
+            new_message = f'{exc.message}. {UNKNOWN_PARAMETER_HINT}'
+            raise ParameterNotRecognizedError(exc.parameter,
+                                              message=new_message) from None
         new_message = (f'{exc.message} (at line {self._current_line}). '
-                       f'Did you mean {close_match!r}?')
+                       f'Did you mean {close_match!r}? '
+                       f'{UNKNOWN_PARAMETER_HINT}')
         raise ParameterNotRecognizedError(exc.parameter, message=new_message)
 
     def _complain_about_missing_equals(self, line):
@@ -68,8 +97,6 @@ class ParametersReader(InputFileReader):
 
     def _read_one_line(self, line):
         """Return a parameter and other custom information from one line."""
-        line = strip_comments(line)
-
         # We treat STOP differently, as its presence, even without
         # an equal sign, is interpreted as 'please, stop right now'
         if self._stop_requested(line):
@@ -94,6 +121,12 @@ class ParametersReader(InputFileReader):
         param, flags, values_str = self._tokenize_line(line)
         if not param:
             return '', None
+        try:
+            raise_if_removed(param, __version__)
+        except ParameterRemovedError:
+            if not self._skip_removed:
+                raise
+            raise ShouldSkipLineError from None
         param = from_alias(param)
         values_str = values_str.strip()
         if not values_str:
@@ -157,7 +190,7 @@ class RawLineParametersReader(ParametersReader):
             The whole raw line, exactly as read from file.
         """
         try:
-            param, assignment = super()._read_one_line(line)
+            param, assignment = super()._read_one_line(strip_comments(line))
         except ShouldSkipLineError:
             param, assignment = '', None
         return param, assignment, line

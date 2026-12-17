@@ -13,13 +13,12 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2020-08-18'
 __license__ = 'GPLv3+'
 
 from collections.abc import Sequence
 from contextlib import nullcontext
-import copy
 from functools import partialmethod, wraps
 import logging
 from pathlib import Path
@@ -28,6 +27,13 @@ import re
 import numpy as np
 
 from viperleed import __version__
+from viperleed.calc.backends import registry as backends
+from viperleed.calc.backends import roles as backend_roles
+from viperleed.calc.backends.errors import BackendCheckError
+from viperleed.calc.backends.errors import UnknownBackendError
+from viperleed.calc.classes.rparams.special.beam_incidence import (
+    BeamIncidence,
+    )
 from viperleed.calc.classes.rparams.special.energy_range import EnergyRange
 from viperleed.calc.classes.rparams.special.energy_range import IVShiftRange
 from viperleed.calc.classes.rparams.special.energy_range import TheoEnergies
@@ -53,7 +59,6 @@ from viperleed.calc.lib.woods_notation import readWoodsNotation
 from viperleed.calc.sections.calc_section import CalcSection as Section
 
 from .checker import ParametersChecker
-from .errors import ParameterBooleanConversionError
 from .errors import ParameterConversionError
 from .errors import ParameterError
 from .errors import ParameterFloatConversionError
@@ -68,7 +73,12 @@ from .errors import ParameterRangeError
 from .errors import ParameterUnknownFlagError
 from .errors import ParameterValueError
 from .errors import SuperfluousParameterError
+from .interpreter_base import InterpreterBase
 from .known_parameters import KNOWN_PARAMS, is_deprecated, warn_if_deprecated
+from .plugin_parameters import UNKNOWN_PARAMETER_HINT
+from .plugin_parameters import get_declared_parameters
+from .plugin_parameters import get_plugin_distribution
+from .plugin_parameters import get_selected_plugins
 from .utils import Assignment, NumericBounds, POSITIVE_FLOAT, POSITIVE_INT
 
 if CAN_PLOT:
@@ -84,8 +94,6 @@ _LOGGER = logging.getLogger(parent_name(__name__))
 _SIMPLE_BOOL_PARAMS = {
     'LAYER_STACK_VERTICAL' : ({False: 'c', True: 'z'},),
     'LOG_SEARCH' : (),
-    'PHASESHIFTS_CALC_OLD' : (),
-    'PHASESHIFTS_OUT_OLD' : (),
     'R_FACTOR_LEGACY' : (),
     'STOP': (),
     'SUPPRESS_EXECUTION' : (),
@@ -119,7 +127,7 @@ _SIMPLE_NUMERICAL_PARAMS = {
     # Other integers
     'HALTING' : NumericBounds(type_=int, range_=(1, 3)),
     'N_BULK_LAYERS' : NumericBounds(type_=int, range_=(1, 2)),
-    'R_FACTOR_SMOOTH' : NumericBounds(type_=int, range_=(0, 999)),
+    'R_FACTOR_SMOOTHING' : NumericBounds(type_=int, range_=(0, 999)),
     'R_FACTOR_TYPE' : NumericBounds(type_=int, range_=(1, 2)),
     'ZIP_COMPRESSION_LEVEL' : NumericBounds(type_=int, range_=(0, 9))
     }
@@ -155,11 +163,11 @@ def interpret(rpars, slab=None, silent=False):
 def _with_dynamic_methods(cls):
     """Attach dynamically generated methods to the ParameterInterpreter cls."""
 
-    def _interpret_deprecated(interpreter_method, param):
+    def _interpret_deprecated(interpreter_method):
         """Interpret a deprecated PARAMETER."""
         @wraps(interpreter_method)
         def _wrapper_method(self, assignment, **kwargs):
-            if warn_if_deprecated(param, __version__):
+            if warn_if_deprecated(assignment.parameter, __version__):
                 self.rpars.setHaltingLevel(3)
             interpreter_method(self, assignment, **kwargs)
         return _wrapper_method
@@ -178,7 +186,7 @@ def _with_dynamic_methods(cls):
         *_, param = method_name.split('interpret_')
         if not is_deprecated(param, __version__):
             continue
-        setattr(cls, method_name, _interpret_deprecated(method, param))
+        setattr(cls, method_name, _interpret_deprecated(method))
     return cls
 
 
@@ -187,11 +195,18 @@ def _with_dynamic_methods(cls):
 # Methods are public, but are very rarely used. Most of the times
 # they are used via the .interpret() interface.
 @_with_dynamic_methods
-class ParameterInterpreter:  # pylint: disable=too-many-public-methods
+# pylint: disable-next=too-many-public-methods
+class ParameterInterpreter(InterpreterBase):
     """Class to interpret parameters from the PARAMETERS file.
 
     To add a new parameter, add a method with the name
     'interpret_<param>' and with a single assignment argument.
+
+    Parameters of plugins are interpreted by the PluginParameters of
+    the plugin that declares them, if one of the backends selected
+    comes from the same plugin. They are ignored otherwise. While
+    they are interpreted and checked, the log messages of the package
+    of the plugin are shown like those of viperleed.calc.
     """
 
     domains_ignore_params = {
@@ -204,16 +219,12 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
         'p1', 'p2', 'pm', 'pg', 'cm', 'rcm', 'pmm', 'pmg', 'pgg', 'cmm',
         'rcmm', 'p4', 'p4m', 'p4g', 'p3', 'p3m1', 'p31m', 'p6', 'p6m']
 
-    bool_synonyms = {
-        True: {'true', 'yes', '1', 't', 'y', 'on', 'enable', '.true.'},
-        False: {'false', 'no', '0', 'f', 'n', 'off', 'disable', '.false.'}
-        }
-
     def __init__(self, rpars):
         """Initialize interpreter instance from an Rparams."""
-        self.rpars = rpars
-        self.slab = None
+        super().__init__(rpars)
         self._param_names = []  # In precedence order
+        self._plugin_interpreters = None  # {plugin: PluginParameters}
+        self._plugin_params = {}  # {param: plugin}, of all plugins
 
         # Some flags
         self._search_conv_read = False
@@ -222,6 +233,7 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
         """Interpret all known parameters using slab."""
         self.slab = slab
         self._search_conv_read = False
+        self._plugin_interpreters = None  # Created after BACKEND
 
         log_context = (logger_silent(_LOGGER, logging.ERROR) if silent
                        else nullcontext)
@@ -232,10 +244,17 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
                 self._interpret_param(param, assignment)
                 _LOGGER.log(LOG_VERY_VERBOSE,
                             f'Successfully interpreted parameter {param}')
+            if 'RUN' not in self.rpars.readParams:
+                self._skip_default_sections()
 
             # Make sure there is no inconsistent combination of parameters
             checker = ParametersChecker()
             checker.check_parameter_conflicts(self.rpars)
+            # Also for the plugins used. This also sets the defaults
+            # of the parameters of plugins that were not given.
+            for interpreter in self._get_plugin_interpreters().values():
+                with backends.plugin_logs_shown(type(interpreter), _LOGGER):
+                    interpreter.check_parameter_conflicts()
 
     # ----------------  Helper methods for interpret() ----------------
     def _complain_if_invalid_param_in_domain_calc(self, param):
@@ -259,189 +278,87 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
             )
         yield from flat_params
 
+    def _get_plugin_interpreters(self):
+        """Return the PluginParameters of the plugins used, by name."""
+        if self._plugin_interpreters is None:
+            self._plugin_interpreters = {
+                plugin: cls(self.rpars)
+                for plugin, cls in get_selected_plugins(self.rpars).items()
+                }
+        for interpreter in self._plugin_interpreters.values():
+            interpreter.slab = self.slab
+        return self._plugin_interpreters
+
     def _interpret_param(self, param, assignment):
         """Interpret the value of a single PARAMETER if known, or complain."""
+        plugin = self._plugin_params.get(param)
+        if plugin is not None:
+            self._interpret_plugin_param(plugin, param, assignment)
+            return
         interpreter = getattr(self, f'interpret_{param.lower()}', None)
         if interpreter is None:
             # Complain about unknown parameter
             self.rpars.setHaltingLevel(2)
-            raise ParameterNotRecognizedError(param)
+            message = f'Parameter not recognized. {UNKNOWN_PARAMETER_HINT}'
+            raise ParameterNotRecognizedError(param, message=message)
         interpreter(assignment)
+
+    def _interpret_plugin_param(self, plugin, param, assignment):
+        """Interpret a parameter of `plugin`, if it is used."""
+        interpreter = self._get_plugin_interpreters().get(plugin)
+        if interpreter is None:
+            distribution = get_plugin_distribution(plugin)
+            _LOGGER.warning(
+                f'PARAMETERS file: {param} is ignored. It is a parameter of '
+                f'plugin {plugin!r} (from {distribution}), but none of the '
+                'backends of this plugin is selected. Select one via '
+                'BACKEND <role> = <name>.'
+                )
+            self.rpars.setHaltingLevel(1)
+            return
+        with backends.plugin_logs_shown(type(interpreter), _LOGGER):
+            getattr(interpreter, f'interpret_{param.lower()}')(assignment)
+
+    def _skip_default_sections(self):
+        """Remove from the default RUN the sections that do not run.
+
+        The default RUN is treated like a range: sections that the
+        selected backends skip are removed silently.
+        """
+        run = self.rpars.RUN
+        self.rpars.RUN = backends.remove_skipped_sections(self.rpars, run)
 
     def _update_param_order(self):
         """Define order in which parameters should be read."""
-        ordered_params = 'LOG_LEVEL', 'RUN'
+        # BACKEND comes before RUN, as the sections
+        # in RUN depend on which backends are selected
+        ordered_params = 'LOG_LEVEL', 'BACKEND', 'RUN'
         self._param_names = [p for p in ordered_params
                              if p in self.rpars.readParams]
         self._param_names.extend(
             p for p in KNOWN_PARAMS
             if p in self.rpars.readParams and p not in self._param_names
             )
+        # Parameters of plugins last: they may need the core ones.
+        # Find them once here, rather than for each assignment.
+        self._plugin_params = get_declared_parameters()
+        self._param_names.extend(p for p in self._plugin_params
+                                 if p in self.rpars.readParams)
 
-    # ---------- Methods for interpreting simple parameters -----------
-    # Disable pylint warning since, while 6 is a bit many, we can't
-    # really do much better than this. Merging some in a container
-    # does not seem clearer.
-    # pylint: disable-next=too-many-arguments
-    def interpret_bool_parameter(self, assignment,
-                                 allowed_values=None,
-                                 param=None, return_only=False,
-                                 no_flags=False):
-        """Set a parameter to a boolean value.
-
-        Parameters
-        ----------
-        assignment : Assignment
-            The assignment of the parameter, read from PARAMETERS.
-        allowed_values : dict, optional
-            Additional string values which should be interpreted as
-            False or True. E.g. by default, 'f' and 'false' are False,
-            't' and 'true' are True. Keys should be True and False,
-            values are Sequences of acceptable strings.
-        param : str, optional
-            The name of the parameter in PARAMETERS, if it differs
-            from assignment.parameter. Also used as attribute name
-            for self.rpars. Default is None.
-        return_only: bool, optional
-            If True, only return the value of the parameter, but do
-            not set it. Default is False.
-        no_flags : bool, optional
-            If True, complain if assignment has flags. Default is
-            False.
-
-        Returns
-        -------
-        value : bool
-            The value of the parameter.
-
-        Raises
-        ------
-        ValueError
-            If allowed_values contains keys other than True and False.
-        ValueError
-            If allowed_values contains identical aliases for True
-            and False.
-        ParameterUnknownFlagError
-            When assignment has flags but no_flag is True.
-        ParameterBooleanConversionError
-            If the string value of the parameter does not
-            have an acceptable boolean correspondent.
-        """
-        if allowed_values is None:
-            allowed_values = {}
-        if no_flags:
-            self._ensure_no_flags_assignment(assignment, param)
-
-        _bool_synonyms = copy.deepcopy(self.bool_synonyms)
-        for option, values in allowed_values.items():
-            try:
-                _bool_synonyms[option].update(v.lower() for v in values)
-            except KeyError:
-                raise ValueError(f'Unexpected option={option} '
-                                 'in allowed_values') from None
-
-        # Make sure there is no intersection between the two sets
-        if set(_bool_synonyms[True]) & set(_bool_synonyms[False]):
-            raise ValueError('The sets of allowed values for '
-                             'True and False must not overlap')
-
-        # Check if the value is in the allowed ones
-        str_value = assignment.value.lower()
-        try:
-            value = next(bool_ for bool_, synonyms in _bool_synonyms.items()
-                         if str_value in synonyms)
-        except StopIteration:  # Value is invalid
-            self.rpars.setHaltingLevel(1)
-            raise ParameterBooleanConversionError(assignment.parameter,
-                                                  assignment.value) from None
-
-        param = param or assignment.parameter
-        if not return_only:
-            setattr(self.rpars, param.upper(), value)
-        return value
-
-    # Disable pylint warning since, while 6 is a bit many, we can't
-    # really do much better than this. Merging some in a container
-    # does not seem clearer.
-    # pylint: disable-next=too-many-arguments
-    def interpret_numerical_parameter(self, assignment,
-                                      param=None, return_only=False,
-                                      bounds=NumericBounds(),                   # TODO: ideally one could default to actually using the limits known from self.rpars.get_limits!
-                                      no_flags=False):
-        """Set a parameter to a numeric (int or float) value.
-
-        Parameters
-        ----------
-        assignment : Assignment
-            The assignment of the parameter, read from PARAMETERS.
-        param : str, optional
-            The name of the parameter in PARAMETERS, if it differs
-            from assignment.parameter. Also used as attribute name
-            for self.rpars. Default is None.
-        return_only: bool, optional
-            If True, only return the value of the parameter, but
-            do not set it. Default is False.
-        bounds : NumericBounds, optional
-            Acceptable limits for value, and what to do in case an
-            out-of-bounds value is given. Default is an unbounded
-            float.
-        no_flags : bool, optional
-            If True, complain if assignment has flags. Default is
-            False.
-
-        Returns
-        ----------
-        value : int or float
-            The interpreted value.
-
-        Raises
-        ------
-        ParameterFloatConversionError
-            When conversion of a float-type value to float fails.
-        ParameterIntConversionError
-            When conversion of a int-type value to int fails.
-        ParameterRangeError
-            When a the value falls outside the constraints of bounds.
-        ParameterUnknownFlagError
-            When assignment has flags but no_flag is True.
-        """
-        if no_flags:
-            self._ensure_no_flags_assignment(assignment, param)
-        type_ = bounds.type_
-        exc_cls = (ParameterFloatConversionError if type_ is float
-                   else ParameterIntConversionError)
-        exc = exc_cls(assignment.parameter, assignment.value)
-
-        try:
-            # First convert to float. Necessary for, e.g., 1e6 as int
-            float_value = float(assignment.value)
-        except ValueError:
-            self.rpars.setHaltingLevel(1)
-            raise exc from None
-
-        value = type_(float_value)
-        if type_ is int and not np.isclose(value, float_value):
-            raise exc
-
-        in_range = all(bounds.is_in_range(value))
-        if not in_range and bounds.fail:
-            self.rpars.setHaltingLevel(1)
-            out_of_range = bounds.format_out_of_range(value)
-            raise ParameterRangeError(assignment.parameter,
-                                      message=out_of_range)
-
-        if not in_range:
-            in_range_value = bounds.make_in_range(value)
-            out_of_range = bounds.format_out_of_range(value)
-            _LOGGER.warning(f'PARAMETERS file: {assignment.parameter}: '
-                            f'{out_of_range}. '
-                            f'Value will be set to {in_range_value}.')
-            value = in_range_value
-
-        param = param or assignment.parameter
-        if not return_only:
-            setattr(self.rpars, param.upper(), value)
-        return value
+    def _warn_skipped_section(self, section):
+        """Warn that a section given explicitly in RUN will not run."""
+        search = self.rpars.BACKEND[backend_roles.SEARCH]
+        reason = (
+            'is not needed by'
+            if section is Section.DELTAS
+            else 'is done as part of the search by'
+            )
+        _LOGGER.warning(
+            f'Section {section.value} ({section.long_name}) in RUN '
+            f'{reason} the search backend selected ({search}), and will '
+            'not run separately.'
+            )
+        self.rpars.setHaltingLevel(1)
 
     @classmethod
     def _make_methods(cls, wrapped, kwargs_names, new_methods_info):
@@ -502,52 +419,6 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
                           ('bounds',),
                           _SIMPLE_NUMERICAL_PARAMS)
 
-    # ----- Methods to make sure no extra flags/values are given ------
-    def _ensure_single_flag_assignment(self, assignment, param=None,
-                                       message=None,
-                                       must_have_exaclty_one=True):
-        """Raise if assignment contains multiple or, optionally, no flags."""
-        if param is None:
-            param = assignment.parameter
-        if must_have_exaclty_one and not assignment.flag:
-            self.rpars.setHaltingLevel(1)
-            raise ParameterNeedsFlagError(param, message)
-        if message is None:
-            message = assignment.flags_str
-        if assignment.other_flags:
-            self.rpars.setHaltingLevel(1)
-            raise ParameterUnknownFlagError(param, message)
-
-    def _ensure_single_value_assignment(self, assignment, param=None):
-        """Raise if assignment contains multiple values."""
-        n_values = len(assignment.values)
-        if param is None:
-            param = assignment.parameter
-        if not n_values:
-            self.rpars.setHaltingLevel(1)
-            raise ParameterHasNoValueError(param)
-        if n_values != 1:
-            self.rpars.setHaltingLevel(1)
-            raise ParameterNumberOfInputsError(param, (n_values, 1))
-
-    def _ensure_no_flags_assignment(self, assignment, param=None):
-        """Raise if assignment contains any flag."""
-        if param is None:
-            param = assignment.parameter
-        if assignment.flags:
-            self.rpars.setHaltingLevel(1)
-            raise ParameterUnknownFlagError(param, assignment.flag)
-
-    def _ensure_simple_assignment(self, assignment, param=None):
-        """Raise if assignment is not simple (i.e., one value, no flags)."""
-        self._ensure_no_flags_assignment(assignment, param)
-        self._ensure_single_value_assignment(assignment, param)
-
-    def _ensure_single_flag_and_value_assignment(self, assignment, param=None):
-        """Raise if assignment does not have a single flag--value pair."""
-        self._ensure_single_flag_assignment(assignment, param)
-        self._ensure_single_value_assignment(assignment, param)
-
     # ----------- Methods to interpret individual parameters ----------
     def interpret_average_beams(self, assignment):                              # TODO: Issue #135
         """Assign parameter AVERAGE_BEAMS."""
@@ -564,14 +435,33 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
 
         # Otherwise, try to parse the value
         angles = self._parse_incidence_angles(param, assignment)
-        self.rpars.AVERAGE_BEAMS = angles['THETA'], angles['PHI']
+        incidence = BeamIncidence(angles['THETA'], angles['PHI'])
+        self.rpars.AVERAGE_BEAMS = tuple(incidence)
+
+    def interpret_backend(self, assignment):
+        """Assign parameter BACKEND for one role."""
+        param = 'BACKEND'
+        self._ensure_single_flag_and_value_assignment(assignment)
+        role = assignment.flag.lower()
+        if role not in backend_roles.ROLES:
+            self.rpars.setHaltingLevel(2)
+            message = (f'Unknown role {assignment.flag!r}. Roles are: '
+                       + ', '.join(backend_roles.ROLES))
+            raise ParameterUnknownFlagError(param, message=message)
+        try:
+            name = backends.resolve_backend_name(role, assignment.value)
+        except UnknownBackendError as exc:
+            self.rpars.setHaltingLevel(2)
+            raise ParameterValueError(param, message=str(exc)) from None
+        self.rpars.BACKEND[role] = name
 
     def interpret_beam_incidence(self, assignment):
         """Assign parameter BEAM_INCIDENCE."""
         param = 'BEAM_INCIDENCE'
         self._ensure_no_flags_assignment(assignment)
         angles = self._parse_incidence_angles(param, assignment)
-        self.rpars.THETA, self.rpars.PHI = angles['THETA'], angles['PHI']
+        self.rpars.BEAM_INCIDENCE = BeamIncidence(angles['THETA'],
+                                                  angles['PHI'])
 
     def interpret_bulk_repeat(self, assignment):
         """Assign parameter BULK_REPEAT."""
@@ -1064,45 +954,6 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
             raise ParameterUnknownFlagError(param, f'{flag!r}') from None
         self.rpars.OPTIMIZE[flag] = numeric
 
-    def interpret_parabola_fit(self, assignment):                               # TODO: Issue #137
-        """Assign parameter PARABOLA_FIT."""
-        if assignment.values_str.lower() == 'off':
-            self.rpars.PARABOLA_FIT['type'] = 'none'
-            return
-        for flag_value_pair in assignment.values_str.split(','):
-            self._interpret_parabola_fit_flag_value_pair(flag_value_pair)
-
-    def _interpret_parabola_fit_flag_value_pair(self, flag_value_pair):
-        """Interpret one 'flag value' pair for PARABOLA_FIT."""
-        param = 'PARABOLA_FIT'
-        flag, value = self._get_flag_value_from_pair(param, flag_value_pair)
-        if flag == 'localise':
-            flag = 'localize'
-        value_error = (f'Invalid value {value} for flag {flag}. '
-                       'Value will be ignored')
-        if flag not in ('type', 'alpha', 'mincurv', 'localize'):
-            self.rpars.setHaltingLevel(1)
-            raise ParameterValueError(param, f'Unknown flag={flag!r}')
-        if flag == 'type' and value not in ('linear', 'linearregression',
-                                            'lasso', 'ridge', 'elasticnet',
-                                            'none'):
-            self.rpars.setHaltingLevel(1)
-            raise ParameterValueError(param, value_error)
-        if flag == 'type':
-            self.rpars.PARABOLA_FIT[flag] = value
-            return
-        try:
-            value_float = float(value)
-        except ValueError:
-            self.rpars.setHaltingLevel(1)
-            raise ParameterFloatConversionError(param, value) from None
-        if value_float >= 0:
-            self.rpars.PARABOLA_FIT[flag] = value_float
-            return
-        self.rpars.setHaltingLevel(1)
-        raise ParameterRangeError(param,
-                                  message=f'{flag} value must be non-negative')
-
     def interpret_phaseshift_eps(self, assignment):
         """Assign parameter PHASESHIFT_EPS."""
         param = 'PHASESHIFT_EPS'
@@ -1263,23 +1114,45 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
             )
 
     def interpret_run(self, assignment):
-        """Assign parameter RUN, inserting an initialization if needed."""
+        """Assign parameter RUN, inserting an initialization if needed.
+
+        Sections that the selected backends skip are removed (see
+        viperleed.calc.backends.registry.get_skipped_sections): those
+        from ranges silently, those given explicitly with a warning.
+        BACKEND must be interpreted before RUN.
+        """
         param = 'RUN'
         segments = []
+        explicit = set()  # Positions of sections not from ranges
         for section_str in assignment.values:
             try:
-                segments.extend(Section.sequence_from_string(section_str))
+                sections = Section.sequence_from_string(section_str)
             except ValueError as exc:
                 self.rpars.setHaltingLevel(2)
-                raise ParameterValueError(param, section_str) from exc
+                raise ParameterValueError(param, section_str,
+                                          message=str(exc)) from exc
+            if len(sections) == 1:
+                explicit.add(len(segments))
+            segments.extend(sections)
         if Section.DOMAINS in segments:
             _LOGGER.info('Found domain search.')
         if not segments:
             self.rpars.setHaltingLevel(3)
             message = f'{param} was defined, but no values were read'
             raise ParameterHasNoValueError(param, message)
+        try:
+            skipped = backends.get_skipped_sections(
+                self.rpars,
+                [s.value for s in segments],
+                )
+        except BackendCheckError as exc:
+            self.rpars.setHaltingLevel(2)
+            raise ParameterValueError(param, message=str(exc)) from None
+        for position in sorted(skipped & explicit):
+            self._warn_skipped_section(segments[position])
+        segments = [s for i, s in enumerate(segments) if i not in skipped]
         # Insert initialization section if not present
-        if segments[0] is not Section.INITIALIZATION:
+        if not segments or segments[0] is not Section.INITIALIZATION:
             segments.insert(0, Section.INITIALIZATION)
         self.rpars.RUN = [s.value for s in segments]                            # TODO: replace with "segments" to keep Section objects
 
@@ -1913,17 +1786,6 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
             self.rpars.setHaltingLevel(3)
             raise ParameterUnknownFlagError(param, message=msg)
 
-    def _get_flag_value_from_pair(self, param, flag_value_pair):
-        """Return lowercase flag and value from a pair, or complain."""
-        try:
-            flag, value = (s.strip()
-                           for s in flag_value_pair.lower().strip().split())
-        except ValueError:
-            err_ = f'Expected "flag value" pairs, found "{flag_value_pair}"'
-            self.rpars.setHaltingLevel(1)
-            raise ParameterNumberOfInputsError(param, message=err_) from None
-        return flag, value
-
     def _get_valid_slab_element_from_flag(self, param, assignment):
         """Return a valid POSCAR element from assignment; raise otherwise."""
         element = assignment.flag.capitalize()
@@ -1966,11 +1828,12 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
             raise new_exc(assignment.parameter,
                           message=assignment.values_str) from exc
 
-    def _parse_incidence_angles(self, param, assignment):                       # TODO: Issue #147
+    def _parse_incidence_angles(self, param, assignment):
         """Return a dictionary with incidence angles from an assignment."""
         bounds = {'THETA': NumericBounds(type_=float, range_=(-90, 90),
                                          out_of_range_event='fail'),
                   'PHI': NumericBounds(type_=float, range_=(0, 360),
+                                       accept_limits=(True, False),
                                        out_of_range_event='modulo')}
         if ',' not in assignment.values_str and len(assignment.values) != 2:
             self.rpars.setHaltingLevel(1)
@@ -2004,11 +1867,6 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
                 bounds=bounds[name],
                 return_only=True,
                 )
-
-        # Check for negative theta and adjust phi
-        if angles['THETA'] < 0:
-            angles['THETA'] = abs(angles['THETA'])
-            angles['PHI'] = (angles['PHI'] + 180) % 360
         return angles
 
     def _check_n_incidence_angles_ok(self, param, right_side):
@@ -2052,3 +1910,7 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
         except ValueError:
             self.rpars.setHaltingLevel(1)
             raise ParameterFloatConversionError(param, matrix) from None
+
+    def _set_parameter_value(self, param, value):
+        """Store `value` as the attribute of self.rpars called `param`."""
+        setattr(self.rpars, param.upper(), value)

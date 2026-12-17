@@ -5,17 +5,19 @@ __authors__ = (
     'Michele Riva (@michele-riva)',
     'Florian Kraushofer (@fkraushofer)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-06-09'
 __license__ = 'GPLv3+'
 
+import importlib
 import logging
+import os
+from pathlib import Path
 
 import numpy as np
 import pytest
-from pytest_cases import parametrize, parametrize_with_cases
+from pytest_cases import fixture, parametrize, parametrize_with_cases
 
-from viperleed import __version__
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.classes.rparams.special.l_max import LMax
 from viperleed.calc.classes.rparams.special.layer_cuts import (
@@ -30,9 +32,11 @@ from viperleed.calc.classes.rparams.special.max_tl_displacement import (
 from viperleed.calc.files import parameters
 from viperleed.calc.files.parameters import errors as err
 from viperleed.calc.files.parameters.checker import ParametersChecker
-from viperleed.calc.files.parameters.known_parameters import is_deprecated
+from viperleed.calc.files.parameters.interpret import _with_dynamic_methods
+from viperleed.calc.files.parameters.known_parameters import _DEPRECATED
 from viperleed.calc.files.parameters.utils import Assignment
 from viperleed.calc.files.parameters.utils import NumericBounds as Bounds
+from viperleed.calc.lib import fortran_utils
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
 
@@ -113,6 +117,191 @@ class TestInterpreterBasics:
         with pytest.raises(ValueError):
             interpreter.interpret_bool_parameter(None, aliases)
 
+    def test_unknown_param_hint(self, interpreter):
+        """Check that unknown parameters hint at plugins."""
+        # pylint: disable=protected-access
+        with pytest.raises(err.ParameterNotRecognizedError, match='plugin'):
+            interpreter._interpret_param('UNKNOWN_PARAMETER', None)
+
+
+class TestInterpretPluginParameters:
+    """Tests for interpreting parameters of plugins."""
+
+    @fixture(name='plugin_logs')
+    def fixture_plugin_logs(self, rpars, fake_plugins, monkeypatch,
+                            calc_handler):
+        """Make the fake plugin log. Return the messages of calc."""
+        module = importlib.import_module(
+            f'{fake_plugins.module_prefix}fake_parameters'
+            )
+        plugin_logger = logging.getLogger(module.__name__)
+        monkeypatch.setattr(
+            module.FakeParameters, 'interpret_fake_bool',
+            lambda _, assignment: plugin_logger.warning(assignment.value),
+            raising=True,
+            )
+        monkeypatch.setattr(
+            module.FakeParameters, '_check_logs',
+            lambda _: plugin_logger.warning('checked'),
+            raising=False,
+            )
+        return calc_handler.messages
+
+    @fixture(name='rpars')
+    def fixture_rpars(self, fake_plugin_parameters):
+        """Return an Rparams, with a fake plugin installed."""
+        fake_plugin_parameters()
+        return Rparams()
+
+    @fixture(name='uses_plugin')
+    def fixture_uses_plugin(self, rpars):
+        """Select in rpars the backend of the fake plugin."""
+        self._add(rpars, 'BACKEND', 'fakesearch', flags_str='search')
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_check_conflicts(self, rpars):
+        """Check that the _check_ methods of plugins are called."""
+        self._add(rpars, 'FAKE_NUMBER', '3')
+        with pytest.raises(err.ParameterConflictError):
+            parameters.interpret(rpars)
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_declared_found_once(self, rpars, mocker):
+        """Check that parameters of plugins are not found for each line."""
+        self._add(rpars, 'FAKE_BOOL', 'yes')
+        self._add(rpars, 'FAKE_LIST', 'one', flags_str='a')
+        self._add(rpars, 'FAKE_LIST', 'two', flags_str='b')
+        # The module, not function parameters.interpret
+        interpreter_cls = parameters.ParameterInterpreter
+        module = importlib.import_module(interpreter_cls.__module__)
+        find = mocker.spy(module, 'get_declared_parameters')
+        parameters.interpret(rpars)
+        find.assert_called_once_with()
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_defaults(self, rpars):
+        """Check that defaults are set for the plugins selected."""
+        parameters.interpret(rpars)
+        assert rpars.backend_settings == {
+            'fake': {'FAKE_BOOL': False, 'FAKE_LIST': []}
+            }
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_interpret(self, rpars):
+        """Check interpretation of parameters of a selected plugin."""
+        self._add(rpars, 'FAKE_BOOL', 'yes')
+        self._add(rpars, 'FAKE_NUMBER', '3')
+        parameters.interpret(rpars)
+        assert rpars.backend_settings['fake'] == {'FAKE_BOOL': True,
+                                                  'FAKE_LIST': [],
+                                                  'FAKE_NUMBER': 3}
+        assert not rpars.halt
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_invalid(self, rpars):
+        """Check that errors of plugin interpreters are raised."""
+        self._add(rpars, 'FAKE_NUMBER', '30')
+        with pytest.raises(err.ParameterRangeError):
+            parameters.interpret(rpars)
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_logs_shown(self, rpars, plugin_logs):
+        """Check that messages of plugins reach the handlers of calc."""
+        self._add(rpars, 'FAKE_BOOL', 'interpreted')
+        parameters.interpret(rpars)
+        assert plugin_logs == ['interpreted', 'checked']
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_logs_silent(self, rpars, plugin_logs):
+        """Check that messages of plugins are silenced like calc ones."""
+        self._add(rpars, 'FAKE_BOOL', 'interpreted')
+        parameters.interpret(rpars, silent=True)
+        assert not plugin_logs
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_multiple_assignments(self, rpars):
+        """Check that all assignments are interpreted, in order."""
+        self._add(rpars, 'FAKE_LIST', 'one', flags_str='a')
+        self._add(rpars, 'FAKE_LIST', 'two', flags_str='b')
+        parameters.interpret(rpars)
+        assert rpars.backend_settings['fake']['FAKE_LIST'] == [('a', 'one'),
+                                                               ('b', 'two')]
+
+    def test_not_selected(self, rpars, caplog):
+        """Check that parameters of plugins not selected are ignored."""
+        caplog.set_level(logging.WARNING)
+        self._add(rpars, 'FAKE_BOOL', 'yes')
+        parameters.interpret(rpars)
+        assert not rpars.backend_settings
+        assert 'FAKE_BOOL is ignored' in caplog.text
+        assert "plugin 'fake' (from fake-plugin-fake 1.0)" in caplog.text
+        assert rpars.halt == 1
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_order(self, rpars):
+        """Check that parameters of plugins come after the core ones."""
+        self._add(rpars, 'FAKE_BOOL', 'yes')
+        self._add(rpars, 'V0_IMAG', '5')
+        self._add(rpars, 'RUN', '1')
+        interpreter = parameters.ParameterInterpreter(rpars)
+        # pylint: disable-next=protected-access
+        interpreter._update_param_order()
+        # pylint: disable-next=protected-access
+        assert interpreter._param_names == ['BACKEND', 'RUN',
+                                            'V0_IMAG', 'FAKE_BOOL']
+
+    @pytest.mark.usefixtures('uses_plugin')
+    def test_settings_inherited(self, rpars):
+        """Check that existing values are kept, if not given again."""
+        rpars.backend_settings['fake'] = {'FAKE_NUMBER': 5}
+        self._add(rpars, 'FAKE_BOOL', 'true')
+        parameters.interpret(rpars)
+        assert rpars.backend_settings['fake'] == {'FAKE_BOOL': True,
+                                                  'FAKE_LIST': [],
+                                                  'FAKE_NUMBER': 5}
+
+    @staticmethod
+    def _add(rpars, param, value, flags_str=''):
+        """Add an assignment of `param` to rpars.readParams."""
+        rpars.readParams[param].append(
+            Assignment(value, param, flags_str=flags_str)
+            )
+
+
+class TestDeprecatedParameter:
+    """Tests for the interpretation of deprecated parameters."""
+
+    @staticmethod
+    def _interpret_fake(mocker, versions):
+        """Interpret a fake parameter with deprecation `versions`."""
+        mocker.patch.dict(_DEPRECATED, {'fakedeprecated': versions})
+
+        class _Interpreter(parameters.ParameterInterpreter):
+            """An interpreter with a fake deprecated parameter."""
+
+            def interpret_fakedeprecated(self, assignment):
+                """Do nothing."""
+
+        interpreter = _with_dynamic_methods(_Interpreter)(Rparams())
+        interpreter.interpret_fakedeprecated(
+            Assignment('on', 'FAKEDEPRECATED')
+            )
+        return interpreter.rpars
+
+    def test_warns_and_halts(self, mocker, caplog):
+        """Check that interpreting a deprecated parameter warns."""
+        with caplog.at_level(logging.WARNING):
+            rpars = self._interpret_fake(mocker, ('0.0.1', None))
+        assert 'PARAMETER FAKEDEPRECATED is deprecated' in caplog.text
+        assert rpars.halt >= 3
+
+    def test_not_deprecated_yet(self, mocker, caplog):
+        """Check that a future deprecation does not complain."""
+        with caplog.at_level(logging.WARNING):
+            rpars = self._interpret_fake(mocker, ('99.0.0', None))
+        assert not caplog.text
+        assert rpars.halt < 3
+
 
 class _TestInterpretBase:
     """Base class for parameter-interpretation tests."""
@@ -137,9 +326,14 @@ class _TestInterpretBase:
         attr = self.rpars_value(interpreter)
         assert expected == pytest.approx(attr)
 
-    def check_raises(self, interpreter, value_str, exc, **kwargs):
-        """Assert that an attempt to interpret raises an exc."""
-        with pytest.raises(exc):
+    def check_raises(self, interpreter, value_str, exc,
+                     exc_match=None, **kwargs):
+        """Assert that an attempt to interpret raises an exc.
+
+        If `exc_match` is given, also check that the message of the
+        exception matches it, as in pytest.raises.
+        """
+        with pytest.raises(exc, match=exc_match):
             self.interpret(interpreter, value_str, **kwargs)
 
     def rpars_value(self, interpreter):
@@ -157,10 +351,12 @@ class TestNumericalParameter(_TestInterpretBase):
         'int at bound': ('100', Bounds(type_=int, range_=(0, 100)), 100),
         'float at bound': ('-0.5', Bounds(range_=(-0.5, 1)), -0.5),
         'float modulo': ('2.5',
-                         Bounds(range_=(0, 2), out_of_range_event='modulo'),
+                         Bounds(range_=(0, 2), accept_limits=(True, False),
+                                out_of_range_event='modulo'),
                          0.5),
         'int modulo': ('12',
                        Bounds(type_=int, range_=(0, 10),
+                              accept_limits=(True, False),
                               out_of_range_event='modulo'),
                        2),
         }
@@ -232,7 +428,8 @@ class TestAverageBeams(_TestInterpretBase):
     param = 'AVERAGE_BEAMS'
     valid = {'off': ('off', False),
              'all': ('all', (0.0, 0.0)),
-             'custom': ('45.0 60', (45.0, 60.0)), }
+             'custom': ('45.0 60', (45.0, 60.0)),
+             'negative theta': ('-30 30', (30.0, 210.0)), }
     invalid = {
         'invalid input': ('invalid input', err.ParameterFloatConversionError),
         }
@@ -248,6 +445,75 @@ class TestAverageBeams(_TestInterpretBase):
         self.check_raises(interpreter, val, exc)
 
 
+class TestBackend(_TestInterpretBase):
+    """Tests for interpreting BACKEND."""
+
+    param = 'BACKEND'
+    valid = {  # flag, value, role, expected name
+        'name': ('search', 'tenserleed', 'search', 'tenserleed'),
+        'case': ('refcalc', 'TensErLEED', 'refcalc', 'tenserleed'),
+        'flag case': ('PhaseShifts', 'eeasisss', 'phaseshifts', 'eeasisss'),
+        }
+    invalid = {  # flag, value, exception, match_
+        'no flag': ('', 'tenserleed', err.ParameterNeedsFlagError, None),
+        'two flags': ('search refcalc', 'tenserleed',
+                      err.ParameterUnknownFlagError, None),
+        'unknown role': ('rfactor', 'tenserleed',
+                         err.ParameterUnknownFlagError, 'Roles are'),
+        'unknown name': ('search', 'unknown', err.ParameterValueError,
+                         'Available search backends: tenserleed.*plugins'),
+        'two values': ('search', 'tenserleed eeasisss',
+                       err.ParameterNumberOfInputsError, None),
+        'no value': ('search', '', err.ParameterHasNoValueError, None),
+        }
+
+    def test_external_alias(self, fake_backend, interpreter):
+        """Check selection of a plugin backend via its alias."""
+        fake_backend('search', aliases=('my-search',))
+        self.interpret(interpreter, 'MY-SEARCH', flags_str='search')
+        assert interpreter.rpars.BACKEND['search'] == 'fake'
+
+    def test_interpret_before_run(self, interpreter):
+        """Check that BACKEND comes before RUN."""
+        rpars = interpreter.rpars
+        for param in ('V0_IMAG', 'BACKEND', 'AVERAGE_BEAMS', 'RUN',
+                      'LOG_LEVEL'):
+            rpars.readParams[param].append(Assignment('1', param))
+        # pylint: disable-next=protected-access
+        interpreter._update_param_order()
+        # pylint: disable-next=protected-access
+        assert interpreter._param_names[:3] == [
+            'LOG_LEVEL',
+            'BACKEND',
+            'RUN',
+            ]
+
+    @parametrize('flag,val,exc,match_', invalid.values(), ids=invalid)
+    def test_interpret_invalid(self, flag, val, exc, match_, interpreter):
+        """Ensure invalid BACKEND raises exceptions."""
+        self.check_raises(interpreter, val, exc, exc_match=match_,
+                          flags_str=flag)
+
+    @parametrize('flag,val,role,expect', valid.values(), ids=valid)
+    def test_interpret_valid(self, flag, val, role, expect, interpreter):
+        """Check correct interpretation of valid BACKEND."""
+        defaults = Rparams().BACKEND
+        self.interpret(interpreter, val, flags_str=flag)
+        assert interpreter.rpars.BACKEND == {**defaults, role: expect}
+
+    def test_multiple_assignments(self, fake_backend, interpreter):
+        """Check that one BACKEND can be given for each role."""
+        fake_backend('phaseshifts')
+        rpars = interpreter.rpars
+        rpars.readParams['BACKEND'].extend((
+            self.assignment('fake', flags_str='phaseshifts'),
+            self.assignment('tenserleed', flags_str='search'),
+            self.assignment('eeasisss', flags_str='phaseshifts'),
+            ))
+        interpreter.interpret(slab=None)
+        assert rpars.BACKEND == Rparams().BACKEND  # Last one wins
+
+
 class TestBeamIncidence(_TestInterpretBase):
     """Tests for interpreting BEAM_INCIDENCE."""
 
@@ -257,6 +523,10 @@ class TestBeamIncidence(_TestInterpretBase):
         'negative theta': ('-30 30', (30.0, 210.0)),
         'comma': ('THETA 19.3, PHI 138', (19.3, 138)),
         'comma swap': ('phi 37, THETA 21', (21.0, 37.0)),
+        'phi 360': ('20 360', (20.0, 0.0)),
+        'phi comma 360': ('THETA 20, PHI 360', (20.0, 0.0)),
+        'phi above 360': ('20 725', (20.0, 5.0)),
+        'phi negative': ('20 -10', (20.0, 350.0)),
         }
     invalid = {
         'not float': ('invalid input', '', err.ParameterFloatConversionError),
@@ -281,10 +551,11 @@ class TestBeamIncidence(_TestInterpretBase):
 
     @parametrize('val,expect', valid.values(), ids=valid)
     def test_interpret_valid(self, val, expect, interpreter):
-        """Check interpretation of valid BEAM_INCIDENCE into THETA and PHI."""
+        """Check interpretation of valid BEAM_INCIDENCE."""
         self.interpret(interpreter, val)
         rpars = interpreter.rpars
-        assert (rpars.THETA, rpars.PHI) == expect
+        incidence = rpars.BEAM_INCIDENCE
+        assert (incidence.theta, incidence.phi) == expect
 
     @parametrize('val,flag,exc', invalid.values(), ids=invalid)
     def test_interpret_invalid(self, val, flag, exc, interpreter):
@@ -554,6 +825,9 @@ class TestFortranComp(_TestInterpretBase):
     """Tests for interpreting FORTRAN_COMP."""
 
     param = 'FORTRAN_COMP'
+    # A test that skips on a missing one of these fails with
+    # --require-all.
+    gnu_compilers = 'gfortran', 'mpifort'
     valid = {  # id: (assign_flag, assign_value, expect_pre, expect_post)
         'default_intel': ('', 'ifort',
                           'ifort -O2 -I/opt/intel/mkl/include',
@@ -587,7 +861,7 @@ class TestFortranComp(_TestInterpretBase):
     @parametrize('flag,val,pre,post', valid.values(), ids=valid)
     # pylint: disable-next=too-many-arguments
     def test_interpret_valid(self, flag, val, pre, post,
-                             interpreter, subtests):
+                             interpreter, subtests, missing_dependency):
         """Check correct interpretation of valid FORTRAN_COMP(_MPI)."""
         assignment = self.assignment(val, flags_str=flag)
         rpars = interpreter.rpars
@@ -598,10 +872,19 @@ class TestFortranComp(_TestInterpretBase):
         try:
             finish_interpret._check_and_update_fortran_comp()
         except FileNotFoundError:
-            pytest.skip(f'Compiler {val} not available')
+            if val in self.gnu_compilers:
+                missing_dependency(val, 'compiler not found')
+            pytest.skip(f'Intel compiler {val} not installed '
+                        '(optional alternative to gfortran/mpifort)')
         # pylint: enable=protected-access
         attr_name = self.param + ('_MPI' if 'mpi' in flag else '')
         compiler = getattr(rpars,  attr_name)
+        if os.name == 'nt' and val == 'ifort':
+            self._check_default_ifort_on_windows(*compiler)
+            return
+        if os.name == 'nt' and val == 'gfortran':
+            self._check_default_gfortran_on_windows(*compiler)
+            return
         if pre is not None:
             with subtests.test('Check pre'):
                 assert pre in compiler[0]
@@ -631,6 +914,20 @@ class TestFortranComp(_TestInterpretBase):
         compiler, post = rpars.FORTRAN_COMP_MPI
         assert compiler == expect
         assert not post
+
+    @staticmethod
+    def _check_default_gfortran_on_windows(pre, post):
+        """Check the default flags for gfortran on Windows."""
+        blas = ('-lopenblas' if fortran_utils.gfortran_finds_openblas()
+                else '-llapack -lpthread -lblas')
+        assert pre == 'gfortran -O2'
+        assert post == f'{blas} -fbacktrace'
+
+    def _check_default_ifort_on_windows(self, pre, post):
+        """Check the default flags for ifort on Windows."""
+        mkl_path = Path(os.environ['MKLROOT'], 'include').resolve()
+        assert pre == f'ifort -O2 -I"{mkl_path}"'
+        assert post == '-Qmkl:parallel -traceback'
 
 
 class TestIntpolDeg(_TestInterpretBase):
@@ -943,47 +1240,6 @@ class TestOptimize(_TestInterpretBase):
             assert 'RUN does not include' in caplog.text
 
 
-class TestParabolaFit(_TestInterpretBase):
-    """Tests for interpreting PARABOLA_FIT."""
-
-    param = 'PARABOLA_FIT'
-    _defaults = getattr(Rparams(), param)
-    valid = {
-        'off': ('off', {**_defaults, 'type': 'none'}),
-        'localize': ('type linear, localise 0.3',
-                     {**_defaults, 'type': 'linear', 'localize': 0.3}),
-        'none': ('type none, alpha 3.17',
-                 {**_defaults, 'type': 'none', 'alpha': 3.17}),
-        }
-    invalid = {
-        'type': ('type not_a_known_type', err.ParameterValueError),
-        'float': ('type linear, alpha abc', err.ParameterFloatConversionError),
-        'negative': ('type linear, alpha -1.3', err.ParameterRangeError),
-        'flag': ('type linear, who_knows 0.5', err. ParameterValueError),
-        'too many': ('type linear abcd', err. ParameterNumberOfInputsError),
-        'off+invalid': ('off this_is_wrong, so is_this, and this too',
-                        err.ParameterValueError),
-        }
-
-    @parametrize('val,expect', valid.values(), ids=valid)
-    def test_interpret_valid(self, val, expect, interpreter):
-        """Check correct interpretation of valid PARABOLA_FIT."""
-        self.check_assigned(interpreter, val, expect)
-
-    @parametrize('val,exc', invalid.values(), ids=invalid)
-    def test_interpret_invalid(self, val, exc, interpreter):
-        """Ensure invalid PARABOLA_FIT raises exceptions."""
-        self.check_raises(interpreter, val, exc)
-
-    @pytest.mark.skipif(not is_deprecated(param, __version__),
-                        reason='Not deprecated')
-    def test_deprecated(self, interpreter, caplog):
-        """Ensure that PARABOLA_FIT is flagged as deprecated."""
-        val, *_ = self.valid['off']
-        self.interpret(interpreter, val)
-        assert 'deprecated' in caplog.text
-
-
 class TestPhaseshiftEps(_TestInterpretBase):
     """Tests for interpreting PHASESHIFT_EPS."""
 
@@ -1088,21 +1344,132 @@ class TestRun(_TestInterpretBase):
         'single': ('1', [0, 1]),
         'multiple': ('1 2 3', [0, 1, 2, 3]),
         'range': ('1-3', [0, 1, 2, 3]),
+        'colon range': ('ref:search', [0, 1, 2, 3]),
+        'colon number': ('1:search', [0, 1, 2, 3]),
+        'colon superpos': ('search:superpos', [0, 3, 31]),
+        'hyphen names': ('ref-search', [0, 1, 2, 3]),
+        'hyphen name number': ('init-3', [0, 1, 2, 3]),
+        'rfactor end': ('0-11', [0, 1, 11]),
+        'side section apart': ('1-3 5', [0, 1, 2, 3, 5]),
+        'underscore calc': ('ref_calc delta_amplitudes', [0, 1, 2]),
         }
-    invalid = {'section': ('invalid', err.ParameterValueError),
-               'empty': ('', err.ParameterHasNoValueError),
-               'syntax underscore': ('1 _ 2', err.ParameterValueError),
-               'syntax section': ('1, x', err.ParameterValueError)}
+    invalid = {
+        'section': ('invalid', err.ParameterValueError, None),
+        'empty': ('', err.ParameterHasNoValueError, None),
+        'syntax underscore': ('1 _ 2', err.ParameterValueError, None),
+        'syntax section': ('1, x', err.ParameterValueError, None),
+        'colon in name': ('super:pos', err.ParameterValueError,
+                          'CalcSection'),
+        'three-part range': ('ref:search:x', err.ParameterValueError,
+                             'CalcSection'),
+        'reversed range': ('search:ref', err.ParameterValueError,
+                           'CalcSection'),
+        'side section end': ('2-err', err.ParameterValueError,
+                             'List other sections'),
+        'side section number': ('1-5', err.ParameterValueError,
+                                'List other sections'),
+        'rfactor start': ('11-3', err.ParameterValueError,
+                          'List other sections'),
+        'hyphen calc': ('ref-calc', err.ParameterValueError,
+                        "Use 'ref_calc'"),
+        'hyphen amplitudes': ('delta-amplitudes', err.ParameterValueError,
+                              "Use 'delta_amplitudes'"),
+        'hyphen opt': ('fd-opt', err.ParameterValueError, "Use 'fd_opt'"),
+        'hyphen in range': ('ref-calc:search', err.ParameterValueError,
+                            "Use 'ref_calc:search'"),
+        }
+
+    _no_deltas = {  # RUN, expected, warns
+        'range': ('1-3', [0, 1, 3], False),
+        'range from deltas': ('2-12', [0, 3, 31, 12], False),
+        'range without search': ('1-2', [0, 1, 2], False),
+        'explicit': ('1 2 3', [0, 1, 3], True),
+        'only deltas': ('2', [0, 2], False),
+        'deltas after search': ('3 2', [0, 3, 2], False),
+        'alias': ('delta 3', [0, 3], True),
+        }
+    _search_unit = {  # RUN, expected, warns
+        'range': ('1-12', [0, 1, 2, 3], False),
+        'range superpos': ('search:superpos', [0, 3], False),
+        'explicit': ('3 31 12', [0, 3], True),
+        'superpos alone': ('31', [0, 31], False),
+        'superpos after refcalc': ('3 1 31', [0, 3, 1, 31], False),
+        }
+
+    @fixture(name='no_deltas')
+    def fixture_no_deltas(self, fake_backend, interpreter):
+        """Select a search backend that needs no delta amplitudes."""
+        fake_backend('search', requires_deltas=False)
+        interpreter.rpars.BACKEND['search'] = 'fake'
+
+    @fixture(name='search_unit')
+    def fixture_search_unit(self, fake_backend, interpreter):
+        """Select a search backend that does superpos and R factor."""
+        fake_backend('search', includes_superpos_and_rfactor=True)
+        interpreter.rpars.BACKEND['search'] = 'fake'
 
     @parametrize('val,expect', valid.values(), ids=valid)
     def test_interpret_valid(self, val, expect, interpreter):
         """Check correct interpretation of valid RUN."""
         self.check_assigned(interpreter, val, expect)
 
-    @parametrize('val,exc', invalid.values(), ids=invalid)
-    def test_interpret_invalid(self, val, exc, interpreter):
+    @parametrize(val=('31', '12', '3 1 31'))
+    def test_search_unit_only(self, val, fake_backend, interpreter):
+        """Check complaints for 31 alone if only the search does it."""
+        fake_backend('search', includes_superpos_and_rfactor=True,
+                     superpos=False)
+        interpreter.rpars.BACKEND['search'] = 'fake'
+        self.check_raises(interpreter, val, err.ParameterValueError,
+                          exc_match='cannot run on its own')
+
+    @pytest.mark.usefixtures('search_unit')
+    @parametrize('val,expect,warns', _search_unit.values(), ids=_search_unit)
+    # pylint: disable-next=too-many-arguments  # 2 are fixtures
+    def test_skip_search_unit(self, val, expect, warns, interpreter, caplog):
+        """Check that 31 and 12 after a search are skipped if done."""
+        caplog.set_level(logging.WARNING)
+        self.check_assigned(interpreter, val, expect)
+        assert ('is done as part of the search' in caplog.text) is warns
+        assert interpreter.rpars.halt == (1 if warns else 0)
+
+    @pytest.mark.usefixtures('no_deltas')
+    @parametrize('val,expect,warns', _no_deltas.values(), ids=_no_deltas)
+    # pylint: disable-next=too-many-arguments  # 2 are fixtures
+    def test_skip_unneeded(self, val, expect, warns, interpreter, caplog):
+        """Check that sections the backends do not need are skipped."""
+        caplog.set_level(logging.WARNING)
+        self.check_assigned(interpreter, val, expect)
+        assert ('is not needed by the search backend' in caplog.text) is warns
+        assert interpreter.rpars.halt == (1 if warns else 0)
+
+    def test_skip_unneeded_default(self, fake_backend, interpreter, caplog):
+        """Check that the default RUN skips sections silently."""
+        caplog.set_level(logging.DEBUG, logger='viperleed.calc')
+        fake_backend('search', requires_deltas=False)
+        rpars = interpreter.rpars
+        rpars.readParams['BACKEND'].append(
+            Assignment('fake', 'BACKEND', flags_str='search')
+            )
+        interpreter.interpret(slab=None)
+        assert rpars.RUN == [0, 1, 3]
+        assert not caplog.text
+        assert not rpars.halt
+
+    def test_skip_unneeded_with_backend(self, fake_backend, interpreter):
+        """Check that RUN is interpreted with the BACKEND given."""
+        fake_backend('search', requires_deltas=False)
+        rpars = interpreter.rpars
+        rpars.readParams['RUN'].append(self.assignment('1-3'))
+        rpars.readParams['BACKEND'].append(
+            Assignment('fake', 'BACKEND', flags_str='search')
+            )
+        interpreter.interpret(slab=None)
+        assert rpars.RUN == [0, 1, 3]
+
+    @parametrize('val,exc,match', invalid.values(), ids=invalid)
+    def test_interpret_invalid(self, val, exc, match, interpreter):
         """Ensure invalid RUN raises exceptions."""
-        self.check_raises(interpreter, val, exc)
+        self.check_raises(interpreter, val, exc, exc_match=match)
 
 
 class TestSearchBeams(_TestInterpretBase):

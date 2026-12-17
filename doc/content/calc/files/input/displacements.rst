@@ -39,7 +39,9 @@ an :ref:`element name collision<ElementNameCollision>`, the element will be
 interpreted as the POSCAR element, so the assignment will be made for *all*
 elements in :ref:`ELEMENT_MIX`. Supplying a list of atom numbers (**N** in
 :ref:`POSCAR`, or by layer number using ``L(x)`` for layer ``x``) to
-further limit which atoms are being addressed is optional. If no
+further limit which atoms are being addressed is optional. Both lists
+may contain :ref:`ranges<conventions_ranges>` (e.g., ``2-11`` or
+``L(2-4)``). If no
 numbers are given, the displacements on the right are applied to
 all atoms of the given element/site.
 
@@ -253,7 +255,7 @@ optimization to get optimal |x| and |y| for that |z|, then start again with
    </loop>
    </loop>
 
-.. note:: 
+.. note::
     If looped searches are interrupted by :ref:`max_tl_displacement` for
     a reference calculation and then continued, the previous |R factor| to
     compare to will be discarded, as very different values may be obtained. Each

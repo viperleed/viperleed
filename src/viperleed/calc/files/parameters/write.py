@@ -12,7 +12,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2020-08-18'
 __license__ = 'GPLv3+'
 
@@ -28,6 +28,7 @@ from viperleed.calc.lib.string_utils import strip_comments
 from viperleed.calc.lib.woods_notation import writeWoodsNotation
 
 from .known_parameters import _ACCEPTS_MULTIPLE_ASSIGNMENTS
+from .plugin_parameters import accepts_multiple_assignments
 from .reader import RawLineParametersReader
 from .utils import Assignment
 
@@ -116,6 +117,7 @@ class ModifiedParameterValue:
         'V0_IMAG': '.4f',
         }
     _string_params = {   # Those for which str is enough
+        'BEAM_INCIDENCE',
         'LMAX',
         'DOMAIN',
         'N_BULK_LAYERS',
@@ -224,11 +226,6 @@ class ModifiedParameterValue:
             line = f'{line.rstrip():<35} ! {self.comment}'
         return line + '\n'
 
-    def _format_beam_incidence_value(self):
-        """Return a formatted version of BEAM_INCIDENCE."""
-        theta, phi = self._raw_value
-        return f'THETA {theta:.4f}, PHI {phi:.4f}'
-
     def _format_bulk_repeat_value(self):
         """Return a formatted version of BULK_REPEAT."""
         bulk_repeat = self._raw_value
@@ -268,11 +265,6 @@ class ModifiedParameterValue:
         if getter is None:
             raise ValueError(f'No raw-value getter for {self.param}')
         return getter(rpars)
-
-    @staticmethod
-    def _get_raw_value_beam_incidence(rpars):
-        """Return theta and phi."""
-        return rpars.THETA, rpars.PHI
 
 
 class ParametersFileEditor(AbstractContextManager):
@@ -399,7 +391,9 @@ class ParametersFileEditor(AbstractContextManager):
         # create a non-existing item. This may later screw up
         # with checks like "param in readParams".
         assignments = tuple(self._rpars.readParams.get(param, ()))
-        if param not in _ACCEPTS_MULTIPLE_ASSIGNMENTS:
+        is_multiple = (param in _ACCEPTS_MULTIPLE_ASSIGNMENTS
+                       or accepts_multiple_assignments(param))
+        if not is_multiple:
             return assignments or (None,)
         if len(assignments) == 1 and not original:
             return assignments
