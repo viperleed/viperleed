@@ -1074,6 +1074,8 @@ class Rparams:
                         raise RuntimeError('Missing Delta file')
             # sanity check: are displacements defined but deltas missing?
             for at in sl:
+                if at.is_bulk:  # Never in the search. Needs no deltas.
+                    continue
                 # check whether at has non-trivial displacements:
                 found = False
                 for d in [at.disp_occ, at.disp_geo, at.disp_vib]:
