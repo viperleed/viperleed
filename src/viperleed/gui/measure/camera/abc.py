@@ -861,7 +861,7 @@ class CameraABC(DeviceABC):
             )
         handler.add_option('measurement_settings', 'n_frames',
                            handler_widget=_widget, tooltip=_tip,
-                           display_name="No. frames")
+                           display_name="Nr. frames")
 
         if not self.connected:
             return handler
