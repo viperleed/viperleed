@@ -63,6 +63,10 @@ a backend is selected, sections 31 and 12 that directly follow a search in
 cannot run superpos on its own, requesting sections 31 or 12 without a
 search before them (e.g., ``RUN = 31``) is an error.
 
+Plugins may also add parameters, e.g., to configure their backends. These
+parameters are used only if a backend of the same plugin is selected via
+BACKEND, and are ignored (with a warning) otherwise.
+
 **Default:** ``BACKEND phaseshifts = eeasisss``, and ``tenserleed`` for all
 other roles.
 

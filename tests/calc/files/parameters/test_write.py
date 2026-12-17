@@ -222,6 +222,22 @@ class TestParametersEditor:
             with pytest.raises(TypeError):  # original not given
                 editor.modify_param('SITE_DEF')
 
+    def test_modify_plugin_multi_valued_raises(self, fake_plugin_parameters,
+                                               tmp_path):
+        """Test complaints when modifying a multi-valued plugin one."""
+        fake_plugin_parameters()
+        rpars = Rparams()
+        rpars.readParams['FAKE_LIST'].extend((
+            Assignment('1', 'FAKE_LIST', flags_str='a'),
+            Assignment('2', 'FAKE_LIST', flags_str='b'),
+            ))
+        (tmp_path / 'PARAMETERS').write_text('FAKE_LIST a = 1\n'
+                                             'FAKE_LIST b = 2\n',
+                                             encoding='utf-8')
+        with ParametersFileEditor(rpars, path=tmp_path) as editor:
+            with pytest.raises(TypeError):  # original not given
+                editor.modify_param('FAKE_LIST')
+
     def test_modify_twice(self):
         """Test correct subsequent modification of the same parameter."""
         rpars = Rparams()

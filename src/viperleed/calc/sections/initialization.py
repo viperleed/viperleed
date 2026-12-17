@@ -968,6 +968,7 @@ def _read_inputs_for_domain(domain, main_rpars):
     # It is crucial that some others are identical:
     inherit_and_override = (
         'BACKEND',  # The domain's PARAMETERS may change some roles
+        'backend_settings',  # The domain's PARAMETERS may change values
         'TL_VERSION',
         )
     rpars.inherit_from(main_rpars, *inherit_and_override, override=True)

@@ -432,12 +432,14 @@ class TestReadInputsForDomain:
                      side_effect=FileNotFoundError)
         mocker.patch.object(Rparams, 'updateDerivedParams')
 
-        def _read(main_rpars, **backends):
+        def _read(main_rpars, *assignments, **backends):
             rpars = Rparams()
             for role, name in backends.items():
                 rpars.readParams['BACKEND'].append(
                     Assignment(name, 'BACKEND', flags_str=role)
                     )
+            for assignment in assignments:
+                rpars.readParams[assignment.parameter].append(assignment)
             mocker.patch(f'{_MODULE}.parameters.read', return_value=rpars)
             domain = DomainParameters('.', 'dummy')
             _read_inputs_for_domain(domain, main_rpars)
@@ -461,6 +463,21 @@ class TestReadInputsForDomain:
         domain_rpars = read_domain(main_rpars, phaseshifts='eeasisss')
         assert domain_rpars.BACKEND == Rparams().BACKEND
         assert main_rpars.BACKEND['phaseshifts'] == 'fake'
+
+    def test_plugin_parameters(self, read_domain, fake_plugin_parameters):
+        """Check that domains inherit and override plugin parameters."""
+        fake_plugin_parameters()
+        main_rpars = Rparams()
+        main_rpars.BACKEND['search'] = 'fakesearch'
+        main_rpars.backend_settings['fake'] = {'FAKE_BOOL': True,
+                                               'FAKE_LIST': [],
+                                               'FAKE_NUMBER': 3}
+        domain_rpars = read_domain(main_rpars,
+                                   Assignment('5', 'FAKE_NUMBER'))
+        assert domain_rpars.backend_settings['fake'] == {'FAKE_BOOL': True,
+                                                         'FAKE_LIST': [],
+                                                         'FAKE_NUMBER': 5}
+        assert main_rpars.backend_settings['fake']['FAKE_NUMBER'] == 3
 
 
 class TestReplaceDomainSearch:

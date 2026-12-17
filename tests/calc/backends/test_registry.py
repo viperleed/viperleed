@@ -35,19 +35,6 @@ def fixture_rpars():
     return Rparams()
 
 
-@fixture(name='calc_handler')
-def fixture_calc_handler():
-    """Give the viperleed.calc logger a real handler, and a level."""
-    calc_logger = logging.getLogger('viperleed.calc')
-    handler = _ListHandler()
-    old_level = calc_logger.level
-    calc_logger.addHandler(handler)
-    calc_logger.setLevel(logging.DEBUG)
-    yield handler
-    calc_logger.removeHandler(handler)
-    calc_logger.setLevel(old_level)
-
-
 class TestAttachPluginLoggers:
     """Tests for the attach_plugin_loggers function."""
 
@@ -459,6 +446,38 @@ class TestLogBackends:
         assert not caplog.records
 
 
+class TestPluginLogsShown:
+    """Tests for the plugin_logs_shown context manager."""
+
+    def test_keeps_attached(self, fake_backend, rpars, calc_handler):
+        """Check that handlers attached for the whole run are kept."""
+        backend_cls = fake_backend('search')
+        rpars.BACKEND['search'] = 'fake'
+        registry.attach_plugin_loggers(rpars)
+        with registry.plugin_logs_shown(backend_cls):
+            pass
+        plugin_logger = logging.getLogger(backend_cls.__module__)
+        assert plugin_logger.handlers == [calc_handler]
+
+    def test_shown(self, fake_backend, calc_handler):
+        """Check that messages are shown only within the context."""
+        backend_cls = fake_backend('search')
+        plugin_logger = logging.getLogger(backend_cls.__module__)
+        with registry.plugin_logs_shown(backend_cls):
+            plugin_logger.debug('shown')
+            assert plugin_logger.level == logging.DEBUG
+        plugin_logger.warning('not shown')
+        assert calc_handler.messages == ['shown']
+        assert not plugin_logger.handlers
+        assert plugin_logger.level == logging.NOTSET
+
+    def test_viperleed(self, calc_handler):
+        """Check that nothing is done for classes of viperleed."""
+        viperleed_logger = logging.getLogger('viperleed')
+        with registry.plugin_logs_shown(SearchBackend):
+            assert calc_handler not in viperleed_logger.handlers
+
+
 class TestRemoveSkippedSections:
     """Tests for the remove_skipped_sections function."""
 
@@ -624,16 +643,3 @@ class TestRunBackend:
             ('run', slab, rpars, {'parent_dir': 'x'}),
             'exit',
             ]
-
-
-class _ListHandler(logging.Handler):
-    """A logging handler that stores the messages it handles."""
-
-    def __init__(self):
-        """Initialize an empty handler."""
-        super().__init__()
-        self.messages = []
-
-    def emit(self, record):
-        """Store the message of `record`."""
-        self.messages.append(record.getMessage())

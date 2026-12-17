@@ -16,6 +16,7 @@ __created__ = '2026-12-08'
 __license__ = 'GPLv3+'
 
 from collections import defaultdict
+from contextlib import contextmanager
 import logging
 
 from viperleed.calc.backends import roles as backend_roles
@@ -337,6 +338,44 @@ def log_backends(rpars, roles, logger=_LOGGER):
     if lines:
         text = '\n'.join(lines)
         logger.info(f'Backends that may be used in this run:\n{text}')
+
+
+@contextmanager
+def plugin_logs_shown(plugin_cls, level_from=_CALC_LOGGER):
+    """Temporarily show the log messages of the package of `plugin_cls`.
+
+    Like attach_plugin_loggers, but only while in this context, and
+    for the logger of the top-level package of the module defining
+    `plugin_cls` (e.g., a subclass of PluginParameters). Nothing is
+    done for classes of viperleed itself.
+
+    Parameters
+    ----------
+    plugin_cls : type
+        A class defined by a plugin.
+    level_from : logging.Logger, optional
+        The logger whose effective level the logger of the plugin
+        takes, e.g., one silenced in the context of the caller.
+        Default is the viperleed.calc logger.
+
+    Yields
+    ------
+    None.
+    """
+    package = plugin_cls.__module__.split('.')[0]
+    if package == _CALC_LOGGER.name.split('.')[0]:
+        yield
+        return
+    plugin_logger = logging.getLogger(package)
+    level = plugin_logger.level
+    added = _share_calc_handlers(plugin_logger)
+    plugin_logger.setLevel(level_from.getEffectiveLevel())
+    try:
+        yield
+    finally:
+        for handler in added:
+            plugin_logger.removeHandler(handler)
+        plugin_logger.setLevel(level)
 
 
 def remove_skipped_sections(rpars, run):
