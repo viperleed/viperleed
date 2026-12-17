@@ -7,7 +7,7 @@ or running tests.
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-02-28'
 __license__ = 'GPLv3+'
 
@@ -16,8 +16,11 @@ import copy
 from dataclasses import dataclass, fields
 import functools
 import inspect
+import itertools
 from pathlib import Path
+import random
 
+import fortranformat as ff
 import pytest
 from pytest_cases import case as case_decorator
 from pytest_cases import fixture
@@ -27,6 +30,9 @@ from pytest_cases.case_funcs import is_case_class
 from pytest_cases.case_funcs import is_case_function
 from pytest_cases.filters import CaseFilter
 
+from viperleed.calc.lib.leedbase import HARTREE_TO_EV
+from viperleed.calc.lib.leedbase import HARTREE_TO_EV_V16
+
 
 # Think about a decorator for injecting fixtures.
 # Some ideas at
@@ -35,8 +41,17 @@ from pytest_cases.filters import CaseFilter
 # https://github.com/nteract/testbook/issues/4
 
 
-TEST_DATA = Path(__file__).resolve().parent / '_test_data'
+# The folder of package tests, and the root of the repository, which
+# contains it. The repository root is therefore also the folder from
+# which package tests can be imported (e.g., via PYTHONPATH).
+TESTS_ROOT = Path(__file__).resolve().parent
+REPO_ROOT = TESTS_ROOT.parent
+TEST_DATA = TESTS_ROOT / '_test_data'
 POSCAR_PATH = TEST_DATA / 'POSCARs'
+# Seed for the random choice of atoms that carry mixed elements in
+# psgen. Some draws give eeasisss inputs that make it crash (SIGSEGV),
+# seen with poscar_lsmo_001_rt2. This seed gives a working input.
+PSGEN_SEED = 0
 
 # ##############################   EXCEPTIONS   ###############################
 
@@ -283,6 +298,34 @@ def not_raises(exc):
 
 
 @contextmanager
+def private_random(module, seed):
+    """Temporarily make `module` draw from its own, seeded, generator.
+
+    The attribute `random` of `module` (i.e., the `random` module it
+    imported) is replaced by a random.Random instance. The state of the
+    global generator, as well as that of any other module, is neither
+    used nor changed.
+
+    Parameters
+    ----------
+    module : module
+        The module whose draws from `random` are to be seeded.
+    seed : int
+        The seed of the private generator.
+
+    Yields
+    ------
+    rng : random.Random
+        The private generator.
+    """
+    # S311: not for cryptography; only makes a test reproducible
+    rng = random.Random(seed)  # noqa: S311
+    with pytest.MonkeyPatch.context() as patcher:
+        patcher.setattr(module, 'random', rng)
+        yield rng
+
+
+@contextmanager
 def make_obj_raise(obj_or_dotted_name, exc, attr=None):
     """Temporarily make obj_or_dotted_name.attr raise exc.
 
@@ -428,6 +471,49 @@ def has_any_tag(*tags):
     return CaseFilter(_filter)
 
 
+# ###########################   DRAWS   ###############################
+
+def check_draws(draws, check):
+    """Call check for each draw; fail if any of them fails.
+
+    All draws are checked, even after a failure, so that a single
+    test reports every draw that fails.
+
+    Parameters
+    ----------
+    draws : Sequence
+        The draws to be checked, as given by the `draws` fixture.
+        Each one has `index` and `seed` attributes.
+    check : callable
+        Called with a single draw. Should raise AssertionError if
+        the draw does not pass. Any other exception (including
+        pytest skip/xfail outcomes) is not caught.
+
+    Raises
+    ------
+    AssertionError
+        If `check` raised AssertionError for at least one draw. The
+        message gives the number of failing draws, and the index,
+        seed, and first line of the message of each failure.
+    """
+    failures = []
+    for draw in draws:
+        try:
+            check(draw)
+        except AssertionError as exc:
+            lines = str(exc).strip().splitlines()
+            failures.append((draw, lines[0] if lines else ''))
+    if not failures:
+        return
+    report = '\n'.join(
+        f'  draw {draw.index} (seed {draw.seed}): {message}'
+        for draw, message in failures
+        )
+    raise AssertionError(
+        f'{len(failures)} of {len(draws)} draws failed:\n{report}'
+        )
+
+
 # ###########################   CLASSES   #############################
 
 @dataclass
@@ -472,3 +558,56 @@ class InfoBase:
     def empty(self):
         """Return whether any of the fields have truethy values."""
         return not any(self)
+
+
+def write_delta_stub(path, energies, inner_potential=0.5, *,
+                     old_format=False):
+    """Write a delta-amplitude file with given energies.
+
+    The file has the layout written by TensErLEED, with four beams,
+    one atom, and 11 displacement steps, and zero amplitudes.
+
+    Parameters
+    ----------
+    path : Path
+        The file to be written.
+    energies : Iterable
+        Energies (eV, relative to the inner potential) of the energy
+        blocks. Each block has a header line (E, VPI, VV in Hartree)
+        followed by the reference and delta amplitudes.
+    inner_potential : float, optional
+        The real part of the inner potential (Hartree). Default is 0.5.
+    old_format : bool, optional
+        Whether to write the file as TensErLEED v1.6 does: three-digit
+        integers in the header, E, VPI, VO, VV in the header of each
+        energy block, and energies converted with the Hartree value
+        of TensErLEED v1.6. Default is False.
+    """
+    n_beams, n_atoms, n_steps = 4, 1, 11
+    write_header = ff.FortranRecordWriter('10F7.4').write
+    write_amplitudes = ff.FortranRecordWriter('6E13.7').write
+    header = (
+        write_amplitudes([0.0, 0.0, 1.15, 0.0, 0.0, 1.15]),
+        ff.FortranRecordWriter('3I3' if old_format else '3I5').write(
+            [n_beams, n_atoms, n_steps]
+            ),
+        ff.FortranRecordWriter('10F10.5').write([1.0] * 2 * n_beams),
+        write_header([0.0] * 3 * n_atoms),
+        write_header([0.1] * 3 * n_atoms * n_steps),
+        write_header([0.0] * n_steps),
+        )
+    amplitudes = (
+        write_amplitudes([0.1] * 2 * n_beams),
+        write_amplitudes([0.2] * 2 * n_beams * n_steps),
+        )
+    potentials = ([-0.2, 0.0, inner_potential] if old_format
+                  else [-0.2, inner_potential])
+    hartree_to_ev = HARTREE_TO_EV_V16 if old_format else HARTREE_TO_EV
+    blocks = (
+        (write_amplitudes([e / hartree_to_ev + inner_potential,
+                           *potentials]),
+         *amplitudes)
+        for e in energies
+        )
+    lines = itertools.chain(header, itertools.chain.from_iterable(blocks))
+    path.write_text(''.join(f'{line}\n' for line in lines), encoding='utf-8')

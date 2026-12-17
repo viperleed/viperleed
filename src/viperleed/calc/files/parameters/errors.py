@@ -11,7 +11,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2024 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-06-07'
 __license__ = 'GPLv3+'
 
@@ -147,6 +147,18 @@ class ParameterRangeError(ParameterError):
             message = (f'Value {given_value} is outside allowed range '
                        f'({allowed_range[0]} <= {parameter} <= '
                        f'{allowed_range[1]})')
+        super().__init__(parameter, message)
+
+
+class ParameterRemovedError(ParameterError):
+    """A parameter that is not available any more was given."""
+
+    def __init__(self, parameter, removed_in, message=''):
+        """Initialize instance."""
+        self.removed_in = removed_in
+        message = message or (f'PARAMETER {parameter} was removed in '
+                              f'ViPErLEED version {removed_in}. Delete '
+                              'it from the PARAMETERS file')
         super().__init__(parameter, message)
 
 

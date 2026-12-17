@@ -82,16 +82,6 @@ if the best and the worst structure both have a given parameter at the center
 of the displacement range, then the point at the center of the displacement
 range is nevertheless drawn as black.
 
-..
-   Commented out for now, as N-dimensional parabola fits were deprecated in 0.11
-   If :ref:`N-dimensional parabola fits<parabola_fit>` to the |R-factor| data
-   were performed, then the parabola minimum and error bars are also indicated.
-   The minimum is indicated by a red or green diamond (red if neither of the
-   error bars is small enough to fit within the displacement range). Error bars
-   are only drawn if at least one edge falls within the displacement range.
-   The left error bar corresponds to the uncorrelated parameter error, the
-   right to the correlated parameter error.
-
 
 Example
 ~~~~~~~
