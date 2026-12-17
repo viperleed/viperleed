@@ -11,6 +11,7 @@ __license__ = 'GPLv3+'
 from configparser import ConfigParser
 from configparser import NoOptionError
 from configparser import NoSectionError
+from configparser import ParsingError
 from pathlib import Path
 
 from pytest_cases import fixture
@@ -18,6 +19,7 @@ from pytest_cases import parametrize
 import pytest
 
 from viperleed.gui.measure.classes.settings import AliasConfigParser
+from viperleed.gui.measure.classes.settings import MissingSettingsFileError
 from viperleed.gui.measure.classes.settings import SystemSettings
 from viperleed.gui.measure.classes.settings import ViPErLEEDSettings
 from viperleed.gui.measure.classes.settings import ensure_aliases_exist
@@ -360,6 +362,46 @@ class TestViPErLEEDSettings:
         )
         assert not invalid
 
+    def test_duplicate_comments_not_stored(self):
+        """Check that duplicate comment lines are not stored twice."""
+        parser = ViPErLEEDSettings()
+        comment_line = '# Duplicate comment'
+        # pylint: disable-next=protected-access
+        parser._ViPErLEEDSettings__store_if_comment(comment_line,
+                                                    'TestSection')
+        # pylint: disable-next=protected-access
+        parser._ViPErLEEDSettings__store_if_comment(comment_line,
+                                                    'TestSection')
+
+        # pylint: disable-next=protected-access
+        comments = parser._ViPErLEEDSettings__comments['TestSection']
+        assert comments.count(comment_line) == 1
+
+    def test_comments_stored_by_section(self):
+        """Check that comments are stored under the correct section."""
+        parser = ViPErLEEDSettings()
+        before_sec = '# Comment before section'
+        in_sec = '# Comment in section'
+        # pylint: disable-next=protected-access
+        parser._ViPErLEEDSettings__store_if_comment(before_sec, None)
+        # pylint: disable-next=protected-access
+        parser._ViPErLEEDSettings__store_if_comment(in_sec, 'MySection')
+
+        # pylint: disable-next=protected-access
+        comments = parser._ViPErLEEDSettings__comments
+        assert before_sec in comments[None]
+        assert in_sec in comments['MySection']
+
+    def test_comment_regex_matches_both_prefixes(self):
+        """Check that both # and ; prefixes are matched."""
+        parser = ViPErLEEDSettings()
+        # pylint: disable-next=protected-access
+        pattern = parser._ViPErLEEDSettings__comment_re
+
+        assert pattern.match('# comment')
+        assert pattern.match('; comment')
+        assert not pattern.match('not a comment')
+
     def test_invalid_admissible_value(self):
         """Check reporting when an option is not in admissible_values."""
         parser = ViPErLEEDSettings()
@@ -386,3 +428,58 @@ class TestViPErLEEDSettings:
         parser = ViPErLEEDSettings()
         invalid = parser.misses_settings(('MissingSec',))
         assert invalid == ['MissingSec']
+
+    def test_read_missing_files_raises(self, tmp_path):
+        """Check that the error message lists the files not read."""
+        missing = tmp_path / 'missing_1.ini', tmp_path / 'missing_2.ini'
+        parser = ViPErLEEDSettings()
+        with pytest.raises(MissingSettingsFileError) as exc_info:
+            parser.read(missing)
+        expect = ('Could not read the following settings file(s): '
+                  f'{missing[0]}, {missing[1]}')
+        assert str(exc_info.value) == expect
+
+    def test_read_option_without_name_raises(self, tmp_path):
+        """Check that all lines without an option name are reported."""
+        settings_file = tmp_path / 'bad.ini'
+        settings_file.write_text('[Sec]\n= no option\n[Other]\n: neither\n')
+        parser = ViPErLEEDSettings()
+        with pytest.raises(ParsingError) as exc_info:
+            parser.read(settings_file)
+        message = str(exc_info.value)
+        # pylint: disable=magic-value-comparison
+        assert "[line  2]: '= no option\\n'" in message
+        assert "[line  4]: ': neither\\n'" in message
+        # pylint: enable=magic-value-comparison
+
+    def test_read_continued_option_without_value_raises(self, tmp_path):
+        """Check that a key without value cannot have continuation lines."""
+        settings_file = tmp_path / 'bad.ini'
+        settings_file.write_text('[Sec]\nkey\n  more\n  even more\n')
+        parser = ViPErLEEDSettings()
+        with pytest.raises(ParsingError) as exc_info:
+            parser.read(settings_file)
+        message = str(exc_info.value)
+        # pylint: disable=magic-value-comparison
+        assert "[line  3]: '  more\\n'" in message
+        assert "[line  4]: '  even more\\n'" in message
+        # pylint: enable=magic-value-comparison
+
+    @parametrize('line,expected', [
+        ('# This is a comment', True),
+        ('; This is also a comment', True),
+        ('  # Comment with leading spaces', True),
+        ('  ; Comment with leading spaces', True),
+        ('not a comment', False),
+        ('option = value # inline', False),  # inline comments not supported
+        ('', False),
+        ('#', True),
+        (';', True),
+    ])
+    def test_store_if_comment(self, line, expected):
+        """Check correct identification of comment lines."""
+        parser = ViPErLEEDSettings()
+        # pylint: disable-next=protected-access
+        result = parser._ViPErLEEDSettings__store_if_comment(line,
+                                                             'TestSection')
+        assert result == expected

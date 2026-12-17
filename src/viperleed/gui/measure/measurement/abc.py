@@ -16,6 +16,7 @@ __license__ = 'GPLv3+'
 from abc import abstractmethod
 from collections.abc import Sequence
 from configparser import NoOptionError
+from copy import deepcopy
 from inspect import isabstract
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -1042,16 +1043,19 @@ class MeasurementABC(QObjectWithSettingsABC):                                   
             # Disconnect all devices and their signals
             self._disconnect_devices()
             if self.current_energy == 0:
+                # set_leed_energy would skip setting the same energy,
+                # so _cleanup_and_end would never be called.
                 self._cleanup_and_end()
-                return
-
-            # Keep only the primary controller connected, so we can
-            # set the LEED energy to zero (and detect it has been set)
-            primary = self.primary_controller
-            primary.connect_()
-            primary.busy_changed.connect(self._cleanup_and_end, type=_UNIQUE)
-            self.current_energy = 0
-            self.set_leed_energy(self.current_energy, 50, trigger_meas=False)
+            else:
+                # Keep only the primary controller connected, so we can
+                # set the LEED energy to zero (and detect it has been set)
+                primary = self.primary_controller
+                primary.connect_()
+                primary.busy_changed.connect(self._cleanup_and_end,
+                                             type=_UNIQUE)
+                self.current_energy = 0
+                self.set_leed_energy(self.current_energy, 50,
+                                     trigger_meas=False)
 
     def _get_device_settings(self, configname):
         """Return a ViPErLEEDSettings for a device given its path.
@@ -1556,7 +1560,12 @@ class MeasurementABC(QObjectWithSettingsABC):                                   
 
         self.data_points.calculate_times()
         self.data_points.nr_steps_done += 1
-        self.new_data_available.emit(self.data_points[-1].copy())
+        # Emit a deep copy: the receiver lives in another thread, and
+        # the lists in self.data_points[-1] may still be extended here
+        # (e.g., by secondary controllers in continuous mode after the
+        # last step), which would make values and times mismatch.
+        # Controllers and cameras are not copied (see their __deepcopy__).
+        self.new_data_available.emit(deepcopy(self.data_points[-1]))
 
         if self._energy_ramp.ramp_finished():
             self._on_ramp_finished()
