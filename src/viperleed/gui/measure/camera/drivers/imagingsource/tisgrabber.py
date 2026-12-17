@@ -14,6 +14,7 @@ Created on Mon Nov 21 09:44:40 2016
 
 __authors__ = (
     'Michele Riva (@michele-riva)',
+    'Florian Dörr (@FlorianDoerr)',
     )
 __copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
 __created__ = '2021-07-18'
@@ -247,6 +248,16 @@ GrabberHandlePtr = POINTER(GrabberHandle)
 GrabberHandlePtr.__repr__ = lambda self: f"GrabberHandlePtr({self.contents})"
 
 
+# Prototype of disconnected callbacks (best to use as a decorator):
+DisconnectedCallbackType = CFUNCTYPE(
+    c_void_p,          # return type
+    GrabberHandlePtr,  # HGRABBER
+    py_object,         # python camera object
+    )
+
+DisconnectedCallbackType.__ctypeswrapper__ = 'DisconnectedCallbackType'
+
+
 # Prototype of frame-ready callbacks (best to use as a decorator):
 FrameReadyCallbackType = CFUNCTYPE(
     c_void_p,          # return type
@@ -294,7 +305,8 @@ class WindowsCamera:
         self.__init_library()
         self.__handle = self.create_grabber()
         self.__vcd_properties = {}
-        self.__has_frame_ready_callback = False
+        self._has_disconnected_callback = False
+        self._has_frame_ready_callback = False
         # Store video format info, as this is static for an open
         # device, and takes a while to retrieve the first time.
         self.__video_fmt_info = {'min_w': None, 'min_h': None,
@@ -843,7 +855,8 @@ class WindowsCamera:
         # trying to set a new callback. It is unclear whether the
         # problem with setting the callback twice is only there
         # when running from the terminal.
-        self.__has_frame_ready_callback = False
+        self._has_disconnected_callback = False
+        self._has_frame_ready_callback = False
 
         self.__video_fmt_info = {'min_w': None, 'min_h': None,
                                  'max_w': None, 'max_h': None,
@@ -984,6 +997,87 @@ class WindowsCamera:
         """
         self._dll_pause_live(self.__handle)
 
+    _dll_set_callback = _dll.IC_SetCallbacks
+    _dll_set_callback.errcheck = check_dll_return()
+    # The py_objects at the end are the same that will later be passed
+    # on to the callbacks as the last argument.
+    _dll_set_callback.argtypes = (
+        GrabberHandlePtr,
+        FrameReadyCallbackType, py_object, # FRAME_READY_CALLBACK
+        DisconnectedCallbackType, py_object, # DEVICE_LOST_CALLBACK
+        )
+
+    def set_callbacks(self, on_frame_ready, on_disconnected,
+                      py_obj_frame_ready, camera):
+        """Define callback functions.
+
+        Parameters
+        ----------
+        on_frame_ready : callable
+            Should be decorated with @FrameReadyCallbackType to ensure
+            proper typing. This is the function that will be called
+            whenever a new frame has been acquired (in 'continuous'
+            mode) or whenever an image is 'snapped'. The callable
+            should return None, and have signature:
+            on_frame_ready(__handle, img_buffer, frame_no, py_obj_frame_ready)
+            where:
+                __handle : int
+                    Pointer to grabber handle. Should not be used.
+                img_buffer : ctypes.POINTER(c_ubyte)
+                    Pointer to first byte of bottom line of image data
+                frame_no : int
+                    Frame number. Unclear what it corresponds to.
+                py_obj_frame_ready : object
+                    Same object as below
+        on_disconnected : callable
+            Should be decorated with @DisconnectedCallbackType to ensure
+            proper typing. This is the function that will be called
+            whenever the camera is disconnected. The callable
+            should return None, and have signature:
+            on_disconnected_(__handle, camera)
+            where:
+                __handle : int
+                    Pointer to grabber handle. Should not be used.
+                camera : ImagingSourceCamera
+                    The camera python object.
+        py_obj_frame_ready : object
+            The python object that is passed as the last argument to
+            on_frame_ready. If the callback is to modify this, it is
+            necessary to pass a dictionary-like object (or a class
+            instance with attributes).
+        camera : ImagingSourceCamera
+            The python camera object that is passed as the last argument
+            to on_disconnected.
+
+        Raises
+        -------
+        TypeError
+            If one of the callbacks is not callable.
+        ValueError
+            If one of the callbacks was not properly decorated.
+        ImagingSourceError
+            If this method is called more than once
+            before rebooting a camera.
+        """
+        callbacks_and_markers = (
+            (on_frame_ready, FrameReadyCallbackType.__ctypeswrapper__),
+            (on_disconnected, DisconnectedCallbackType.__ctypeswrapper__),
+            )
+        for callback, wrapper_marker in callbacks_and_markers:
+            self.__check_callback(callback, wrapper_marker)
+        if (not self._has_disconnected_callback
+                and not self._has_frame_ready_callback):
+            self._dll_set_callback(self.__handle, on_frame_ready,
+                                   py_obj_frame_ready, on_disconnected, camera)
+            self._has_disconnected_callback = True
+            self._has_frame_ready_callback = True
+        else:
+            raise ImagingSourceError(
+                'Cannot set callbacks twice due to some bug in the '
+                'underlying DLL. Power-down the camera, and retry.',
+                err_code=DLLReturns.REQUIRES_REBOOT
+                )
+
     _dll_set_frame_ready_callback = _dll.IC_SetFrameReadyCallback
     _dll_set_frame_ready_callback.errcheck = check_dll_return()
     # The py_object at the end is the same that will later be passed
@@ -1030,19 +1124,12 @@ class WindowsCamera:
             If this method is called more than once
             before rebooting a camera.
         """
-        # Make sure the frame-ready callback has been wrapped correctly
-        if not hasattr(on_frame_ready, '__call__'):
-            raise TypeError(f"Frame-ready callback {on_frame_ready.__name__} "
-                            "is not a callable")
-        if (not hasattr(on_frame_ready, '__ctypeswrapper__')
-                or on_frame_ready.__ctypeswrapper__ != 'FrameReadyCallbackType'):
-            raise ValueError("Frame-ready callback was not decorated with "
-                             "@FrameReadyCallbackType. This is needed to "
-                             "ensure appropriate type checking/conversions")
-        if not self.__has_frame_ready_callback:
+        self.__check_callback(on_frame_ready,
+                              FrameReadyCallbackType.__ctypeswrapper__)
+        if not self._has_frame_ready_callback:
             self._dll_set_frame_ready_callback(self.__handle, on_frame_ready,
                                                py_obj_for_callback)
-            self.__has_frame_ready_callback = True
+            self._has_frame_ready_callback = True
         else:
             raise ImagingSourceError(
                 "Cannot set twice a callback due to some bug in the "
@@ -1443,6 +1530,35 @@ class WindowsCamera:
         self._dll_trigger_property_once(
             self.__handle, _to_bytes(property_name), _to_bytes(element_name)
             )
+
+    @staticmethod
+    def __check_callback(func, wrapper_marker):
+        """Raise if func is not a callback decorated with the right type.
+
+        Parameters
+        ----------
+        func : callable
+            The callback to be checked.
+        wrapper_marker : str
+            The __ctypeswrapper__ of the CFUNCTYPE that func should
+            have been decorated with (e.g., 'FrameReadyCallbackType').
+
+        Raises
+        ------
+        TypeError
+            If func is not callable.
+        ValueError
+            If func was not decorated with the CFUNCTYPE
+            identified by wrapper_marker.
+        """
+        # NB: Use repr rather than __name__ in the messages, as
+        # functions decorated with a CFUNCTYPE have no __name__.
+        if not callable(func):
+            raise TypeError(f'Callback {func!r} is not callable.')
+        if getattr(func, '__ctypeswrapper__', None) != wrapper_marker:
+            raise ValueError(f'Callback {func!r} was not decorated with '
+                             f'@{wrapper_marker}. This is needed to ensure '
+                             'appropriate type checking/conversions.')
 
     _dll_list_video_formats = _dll.IC_ListVideoFormats
     _dll_list_video_formats.argtypes = GrabberHandlePtr, c_char_p, c_int
