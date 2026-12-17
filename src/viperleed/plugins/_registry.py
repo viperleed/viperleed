@@ -402,7 +402,9 @@ class _Registry:
             return core, skipped
         providers = {_normalize(e.distribution.name): str(e.distribution)
                      for e in external}
-        provided_by = ', '.join(providers.values())
+        # Sorted: the order in which plugins are found depends on the
+        # order in which the file system lists directories
+        provided_by = ', '.join(providers[name] for name in sorted(providers))
         keys = sorted({e.key for e in external})
         if len(keys) > 1:
             clashing = ', '.join(repr(k) for k in keys)
