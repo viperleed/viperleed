@@ -68,8 +68,8 @@ class BadPixelsFinderDialog(qtw.QDialog):
                 },
             'bad_px_info': {
                 'date_time': qtw.QLabel(f"Date/Time: {NOT_SET}"),
-                'n_bad': qtw.QLabel(f"No. bad pixels: {NOT_SET}"),
-                'n_uncorrectable': qtw.QLabel(f"No. uncorrectable: {NOT_SET}"),
+                'n_bad': qtw.QLabel(f"Nr. bad pixels: {NOT_SET}"),
+                'n_uncorrectable': qtw.QLabel(f"Nr. uncorrectable: {NOT_SET}"),
                 'date_time_old': qtw.QLabel(""),
                 'n_bad_old': qtw.QLabel(""),
                 'n_uncorrectable_old': qtw.QLabel(""),
@@ -541,9 +541,9 @@ class BadPixelsFinderDialog(qtw.QDialog):
             uncorrectable_txt_old = fmt_previous.format(old['n_uncorrectable'])
 
         self.__bad_px_info['date_time'].setText(f"Date/Time: {date_time_txt}")
-        self.__bad_px_info['n_bad'].setText(f"No. bad pixels: {bad_txt}")
+        self.__bad_px_info['n_bad'].setText(f"Nr. bad pixels: {bad_txt}")
         self.__bad_px_info['n_uncorrectable'].setText(
-            f"No. uncorrectable: {uncorrectable_txt}"
+            f"Nr. uncorrectable: {uncorrectable_txt}"
             )
         self.__bad_px_info['date_time_old'].setText(date_time_txt_old)
         self.__bad_px_info['n_bad_old'].setText(bad_txt_old)
@@ -699,9 +699,9 @@ class BadPixelsFinderDialog(qtw.QDialog):
             uncorrectable_txt = fmt.format(n_uncorrectable,
                                            uncorrectable_fraction)
         self.__bad_px_info['date_time'].setText(f"Date/Time: {date_time_txt}")
-        self.__bad_px_info['n_bad'].setText(f"No. bad pixels: {bad_txt}")
+        self.__bad_px_info['n_bad'].setText(f"Nr. bad pixels: {bad_txt}")
         self.__bad_px_info['n_uncorrectable'].setText(
-                f"No. uncorrectable: {uncorrectable_txt}"
+                f"Nr. uncorrectable: {uncorrectable_txt}"
                 )
         for key in ('date_time_old', 'n_bad_old', 'n_uncorrectable_old'):
             self.__bad_px_info[key].setText("")
@@ -730,9 +730,9 @@ class BadPixelsFinderDialog(qtw.QDialog):
             self.__buttons['find'].setEnabled(False)
             self.__ctrls['bad_px_path'].setText(NO_BAD_PX_PATH)
             self.__bad_px_info['date_time'].setText(f"Date/Time: {NOT_SET}")
-            self.__bad_px_info['n_bad'].setText(f"No. bad pixels: {NOT_SET}")
+            self.__bad_px_info['n_bad'].setText(f"Nr. bad pixels: {NOT_SET}")
             self.__bad_px_info['n_uncorrectable'].setText(
-                f"No. uncorrectable: {NOT_SET}"
+                f"Nr. uncorrectable: {NOT_SET}"
                 )
             return
 

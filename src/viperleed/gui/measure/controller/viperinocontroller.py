@@ -530,7 +530,7 @@ class ViPErinoController(MeasureControllerABC):
                            tags=SettingsTag.READ_ONLY | SettingsTag.REGULAR)
         handler.add_option('controller', 'device_name',
                            handler_widget=SerialNumberEditor(self),
-                           display_name='Serial No.',
+                           display_name='Serial Nr.',
                            tags=SettingsTag.REGULAR)
         handler.add_from_handler(base_handler)
         handler.add_complex_section(
