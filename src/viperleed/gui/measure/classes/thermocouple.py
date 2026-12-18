@@ -20,6 +20,8 @@ __created__ = '2022-07-26'
 __license__ = 'GPLv3+'
 
 from math import exp
+from math import isnan
+from math import nan
 from pathlib import Path
 import sys
 
@@ -262,7 +264,12 @@ class Thermocouple:
         return self.__type
 
     def mvolt_at(self, temperature):
-        """Return the thermocouple voltage (mV) at a given temperature (°C)."""
+        """Return the thermocouple voltage (mV) at a given temperature (°C).
+
+        A NaN temperature gives a NaN voltage.
+        """
+        if isnan(temperature):
+            return nan
         min_t, max_t = self.temperature_range
         if temperature < min_t or temperature > max_t:
             raise ValueError(f"Temperature {temperature} outside "
@@ -291,7 +298,8 @@ class Thermocouple:
         Returns
         -------
         temperature : float
-            Temperature in degrees centigrade
+            Temperature in degrees centigrade. NaN if either
+            voltage or cj_temperature is NaN.
 
         Raises
         ------
@@ -304,6 +312,8 @@ class Thermocouple:
         if cj_temperature is not None:
             voltage += self.mvolt_at(cj_temperature)
 
+        if isnan(voltage):
+            return nan
         if voltage < min_v or voltage > max_v:
             raise ValueError(
                 f"(Corrected) thermocouple voltage {voltage} outside "
