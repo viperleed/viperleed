@@ -8,8 +8,8 @@ plugins: see the "Plugins" page of the documentation for details.
 Extensions are registered as entry points in a single group, GROUP.
 The name of each entry point is a dotted key of the form
 '<component>.<extension point...>.<name>', e.g.,
-'calc.backend.search.jax'. Its value is the target object, e.g.,
-'viperleed_jax.backend:JaxSearch'. Entry points of the viperleed
+'calc.backend.search.viperleed-jax'. Its value is the target object,
+e.g., 'viperleed_jax.backend:JaxSearch'. Entry points of the viperleed
 distribution itself come from core plugins, i.e., the parts of
 ViPErLEED that are implemented as plugins. All other ones come from
 external plugins, i.e., separately installed distributions. Keys
@@ -100,7 +100,7 @@ def get_extension(key):
     ----------
     key : str
         The full dotted key of the extension, e.g.,
-        'calc.backend.search.jax'.
+        'calc.backend.search.viperleed-jax'.
 
     Returns
     -------
@@ -127,8 +127,8 @@ def iter_extensions(prefix=''):
     prefix : str, optional
         Select only the extensions whose key is `prefix`, or starts
         with `prefix` followed by a dot. For example, 'calc.backend'
-        matches 'calc.backend.search.jax', but not
-        'calc.backend_extra.jax'. A trailing dot in `prefix` is
+        matches 'calc.backend.search.viperleed-jax', but not
+        'calc.backend_extra.viperleed-jax'. A trailing dot in `prefix` is
         ignored. If empty, all extensions are yielded. Default is
         an empty string.
 

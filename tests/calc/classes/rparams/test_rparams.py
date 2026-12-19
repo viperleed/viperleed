@@ -2,6 +2,7 @@
 
 __authors__ = (
     'Florian Kraushofer (@fkraushofer)',
+    'Michele Riva (@michele-riva)',
     )
 __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2026-11-23'
@@ -229,3 +230,19 @@ def test_update_derived_lmax(case, tmp_path, caplog):
     assert expect == rpars.LMAX
     for phrase in _LMAX_LOGS.values():
         assert (phrase in caplog.text) == (phrase == log)
+
+
+class TestUpdate:
+    """Tests for the update method of Rparams."""
+
+    def test_backend_merged(self):
+        """Check that a BACKEND preset keeps the other roles."""
+        rpars = Rparams()
+        rpars.update({'BACKEND': {'search': 'other'}})
+        assert rpars.BACKEND == {**DEFAULTS['BACKEND'], 'search': 'other'}
+
+    def test_replaced(self):
+        """Check that presets replace the values of other parameters."""
+        rpars = Rparams()
+        rpars.update({'run': [0, 1]})
+        assert rpars.RUN == [0, 1]

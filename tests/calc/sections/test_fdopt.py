@@ -91,7 +91,7 @@ class TestGetFdR:
     def fixture_mock_implementation(self, mocker):
         """Replace implementation details with mocks."""
         return {
-            'refcalc': mocker.patch(f'{_MODULE}.section_refcalc'),
+            'refcalc': mocker.patch('viperleed.calc.sections.refcalc.refcalc'),
             'r_factor': mocker.patch(f'{_MODULE}.section_rfactor',
                                      return_value=mocker.MagicMock()),
             'copy': mocker.patch('shutil.copy2'),

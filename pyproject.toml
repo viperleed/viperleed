@@ -88,10 +88,15 @@ classifiers = [
 
     # TODO: add [project.gui_scripts]
 
-    # Core plugins. They are registered in the same way as external
-    # plugins. See viperleed.plugins and the "Plugins"
-    # page of the documentation. Re-install after changing them.
+    # Core plugins, registered like external ones. See module
+    # viperleed.plugins and the "Plugins" page of the documentation.
+    # Re-install after changing them.
     [project.entry-points.'viperleed.plugins']
+    'calc.backend.deltas.tenserleed' = 'viperleed.calc.backends.tenserleed:TensErLEEDDeltas'
+    'calc.backend.errorcalc.tenserleed' = 'viperleed.calc.backends.tenserleed:TensErLEEDErrorcalc'
+    'calc.backend.phaseshifts.eeasisss' = 'viperleed.calc.backends.eeasisss:EEASiSSSPhaseshifts'
+    'calc.backend.refcalc.tenserleed' = 'viperleed.calc.backends.tenserleed:TensErLEEDRefcalc'
+    'calc.backend.search.tenserleed' = 'viperleed.calc.backends.tenserleed:TensErLEEDSearch'
     'gui.window.pattern_simulator' = 'viperleed.gui.leedsim.mainwindow_old:LEEDPatternSimulator'
 
     [project.optional-dependencies]
