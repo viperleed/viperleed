@@ -26,12 +26,36 @@ from pytest_cases import parametrize
 import viperleed
 from viperleed.plugins import api as plugins_api
 
+_FAKE_ISSUES = 'https://example.org/issues'
 _FAKE_WINDOWS = '''
 from viperleed.gui.window import ViPErLEEDWindow
 
 
+class AboutInInitWindow(ViPErLEEDWindow):
+    about_text = 'Extra <b>information</b>'
+
+    def __init__(self):
+        super().__init__(name='About in init')
+        self.about_dialog.setWindowTitle('About my tool')
+
+
 class BadIconWindow(ViPErLEEDWindow):
     selector_icon = 'windows.py'
+
+
+class ExtensionFailsWindow(ViPErLEEDWindow):
+    created = []  # The windows that were created
+
+    def __init__(self):
+        super().__init__()
+        self.created.append(self)
+        _ = self.about_dialog  # Updated when the extension is set
+
+    @property
+    def about_text(self):
+        if self.extension is not None:
+            raise RuntimeError('fake about_text failure')
+        return ''
 
 
 class FailingWindow(ViPErLEEDWindow):
@@ -65,16 +89,19 @@ def _collect_core_windows():
 def fixture_install_fake_plugin(fake_plugins):
     """Return a function that installs a fake external plugin.
 
-    The fake plugin is a package, with windows (BadIconWindow, whose
-    icon is not an image, FailingWindow, which raises when created,
-    NoIconWindow, whose icon does not exist,
-    NotAWindow, which is not a ViPErLEEDWindow, and Window) in
-    module 'windows', and an icon. The returned function takes a
-    dict of entry points of the viperleed.plugins group (values are
-    window names, or 'module:attribute' for other targets), writes
-    the metadata of a distribution with those entry points, and
-    returns the name of the distribution. The real core windows
-    are found too (see the fake_plugins fixture).
+    The fake plugin is a package, with windows (AboutInInitWindow,
+    which customizes its 'About' dialog in __init__, BadIconWindow,
+    whose icon is not an image, ExtensionFailsWindow, which raises
+    when its extension is set, FailingWindow, which raises when
+    created, NoIconWindow, whose icon does not exist, NotAWindow,
+    which is not a ViPErLEEDWindow, and Window) in module 'windows',
+    and an icon. The returned function takes a dict of entry points
+    of the viperleed.plugins group (values are window names, or
+    'module:attribute' for other targets), writes the metadata of a
+    distribution with those entry points (with author Jane Doe, and
+    _FAKE_ISSUES as the URL for issues), and returns the name of
+    the distribution. The real core windows are found too (see the
+    fake_plugins fixture).
     """
     icon = Path(viperleed.__file__).parent / 'gui/icons/measure.png'
     package = fake_plugins.add_package('gui', {'windows.py': _FAKE_WINDOWS,
@@ -83,7 +110,8 @@ def fixture_install_fake_plugin(fake_plugins):
     def _install(entry_points, name='fake-plugin'):
         targets = {key: t if ':' in t else f'{package}.windows:{t}'
                    for key, t in entry_points.items()}
-        fake_plugins.add_distribution(name, targets, author='Jane Doe')
+        fake_plugins.add_distribution(name, targets, author='Jane Doe',
+                                      project_url=f'Issues, {_FAKE_ISSUES}')
         return name
     return _install
 
@@ -154,6 +182,33 @@ class TestViPErLEEDSelectPlugin:
         """Replace QMessageBox.critical with a mock."""
         return mocker.patch.object(qtw.QMessageBox, 'critical')
 
+    # pylint: disable-next=too-many-arguments,too-many-positional-arguments
+    def test_about_in_init(self, install_fake_plugin, make_selector,
+                           mock_critical, qtbot, qtc, qtw):
+        """Check a window that customizes 'About' in its __init__."""
+        plugin = install_fake_plugin({'gui.window.about': 'AboutInInitWindow'})
+        selector = make_selector()
+        qtbot.mouseClick(selector._btns['about'],
+                         qtc.Qt.MouseButton.LeftButton)
+        mock_critical.assert_not_called()
+        window = selector._open_modules['about']
+        assert window is not None
+        qtbot.waitExposed(window)
+        about = window.about_dialog
+        qtbot.addWidget(about)
+        assert window.extension is selector._windows['about'].extension
+        assert about.windowTitle() == 'About my tool'
+        assert about.external
+        assert about.distribution.name == plugin
+        assert about.plugin_text == 'Extra <b>information</b>'
+        text = about.findChild(qtw.QLabel, 'plugin_text').text()
+        assert f'<b>{plugin} 1.0</b>' in text
+        assert 'Jane Doe' in text
+        assert f'href="{_FAKE_ISSUES}"' in text
+        assert 'Extra <b>information</b>' in text
+        closed = selector.close()
+        assert closed
+
     def test_core_not_ordered(self, make_selector, import_with_qt,
                               monkeypatch):
         """Check that a core window must be in _CORE_ORDER."""
@@ -174,6 +229,18 @@ class TestViPErLEEDSelectPlugin:
         assert button.isEnabled()
         assert not button.icon().isNull()
         assert not button.text()
+
+    def test_extension_fails(self, install_fake_plugin, make_selector,
+                             mock_critical, qtbot, sip):
+        """Check a window that fails when its extension is set."""
+        install_fake_plugin({'gui.window.fails': 'ExtensionFailsWindow'})
+        selector = make_selector()
+        selector._btns['fails'].click()
+        assert selector._open_modules['fails'] is None
+        mock_critical.assert_called_once()
+        assert 'fake about_text failure' in mock_critical.call_args[0][2]
+        (window,) = selector._windows['fails'].cls.created
+        qtbot.waitUntil(lambda: sip.isdeleted(window))
 
     def test_external_order(self, install_fake_plugin, make_selector):
         """Check that external windows come last, sorted by key."""

@@ -93,6 +93,45 @@ class AboutViPErLEED(qtw.QWidget):
         self._compose()
         self._connect()
 
+    def set_plugin(self, *, external=False, distribution=None,
+                   plugin_text=''):
+        """Change the information about the plugin of the window.
+
+        The text of this dialog is rebuilt, and the dialog resized
+        to fit it. Everything else (e.g., the window title) is kept.
+        If the dialog is visible, it stays within its screen.
+
+        Parameters
+        ----------
+        external : bool, optional
+            Whether the window that this dialog is about is provided
+            by an external plugin rather than by ViPErLEED core.
+            If True, a separate section about the plugin is shown.
+            Default is False.
+        distribution : DistributionInfo, optional
+            Information about the distribution that provides the
+            window. Used only if `external`. Default is None,
+            i.e., unknown.
+        plugin_text : str, optional
+            Further rich text about the window shown in the section
+            about the plugin. Used only if `external`. Default
+            is an empty string.
+
+        Returns
+        -------
+        None.
+        """
+        self.external = external
+        self.distribution = distribution
+        self.plugin_text = plugin_text
+        # The scroll area deletes the widget it had before, but it
+        # does not tell the layout that its sizeHint changed
+        self._scroll.setWidget(self._make_text())
+        self._scroll.updateGeometry()
+        self._fit_to_screens()
+        if self.isVisible():
+            self._move_within_screen(self.frameGeometry(), self.screen())
+
     def show_over(self, widget):
         """Show this dialog centered on `widget`.
 
@@ -108,15 +147,9 @@ class AboutViPErLEED(qtw.QWidget):
         None.
         """
         self._fit_to_screens()  # Screens may have changed
-        screen = widget.screen()
         rect = self.frameGeometry()
         rect.moveCenter(widget.frameGeometry().center())
-        available = screen.availableGeometry()
-        rect.moveLeft(max(available.left(),
-                          min(rect.left(), available.right() - rect.width())))
-        rect.moveTop(max(available.top(),
-                         min(rect.top(), available.bottom() - rect.height())))
-        self.move(rect.topLeft())
+        self._move_within_screen(rect, widget.screen())
         self.show()
 
     def _compose(self):
@@ -312,6 +345,29 @@ class AboutViPErLEED(qtw.QWidget):
         text.setFixedWidth(_TEXT_WIDTH)
         text.setFixedHeight(text.heightForWidth(_TEXT_WIDTH))
         return text
+
+    def _move_within_screen(self, rect, screen):
+        """Move this dialog to `rect`, shifted to stay within `screen`.
+
+        Parameters
+        ----------
+        rect : QRect
+            The desired frame geometry of this dialog. Its size
+            should be the one of the frame of this dialog.
+        screen : QScreen
+            The screen within whose available geometry the dialog
+            is kept.
+
+        Returns
+        -------
+        None.
+        """
+        available = screen.availableGeometry()
+        rect.moveLeft(max(available.left(),
+                          min(rect.left(), available.right() - rect.width())))
+        rect.moveTop(max(available.top(),
+                         min(rect.top(), available.bottom() - rect.height())))
+        self.move(rect.topLeft())
 
     @staticmethod
     def _title(title):

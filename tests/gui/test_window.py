@@ -38,6 +38,14 @@ class TestViPErLEEDWindow:
         'external extension': (False, False, False),
         }
 
+    # Values are whether the extensions set before and after creating
+    # the 'About' dialog are core ones
+    _extension_changes = {
+        'core to external': (True, False),
+        'external to core': (False, True),
+        'external to other external': (False, False),
+        }
+
     @fixture(name='make_window')
     def fixture_make_window(self, module, qtbot):
         """Return a function that makes windows, closed at teardown."""
@@ -57,9 +65,9 @@ class TestViPErLEEDWindow:
         return _ThirdParty
 
     @staticmethod
-    def _extension(is_core):
-        """Return a fake Extension."""
-        dist = DistributionInfo('viperleed' if is_core else 'fake', '1.0')
+    def _extension(is_core, name='fake'):
+        """Return a fake Extension (from `name`, if external)."""
+        dist = DistributionInfo('viperleed' if is_core else name, '1.0')
         return SimpleNamespace(is_core=is_core, distribution=dist)
 
     def test_about_dialog_core(self, make_window, qtbot):
@@ -104,14 +112,28 @@ class TestViPErLEEDWindow:
         assert closed
         assert not about.isVisible()
 
-    def test_extension_frozen(self, make_window, qtbot):
-        """Check that the extension cannot change after 'About'."""
+    def test_extension_no_about(self, make_window):
+        """Check that setting the extension does not create 'About'."""
         window = make_window()
-        window.extension = self._extension(is_core=True)
-        window.extension = self._extension(is_core=False)  # No About
-        qtbot.addWidget(window.about_dialog)
-        with pytest.raises(RuntimeError):
-            window.extension = None
+        window.extension = self._extension(is_core=False)
+        assert window._about is None  # pylint: disable=protected-access
+
+    @parametrize('before,after', _extension_changes.values(),
+                 ids=_extension_changes)
+    def test_extension_updates_about(self, before, after, make_window,
+                                     external_cls, qtbot):
+        """Check that setting the extension updates 'About'."""
+        window = make_window(external_cls)
+        window.extension = self._extension(before, name='first')
+        about = window.about_dialog
+        qtbot.addWidget(about)
+        extension = self._extension(after, name='second')
+        window.extension = extension
+        assert window.extension is extension
+        assert window.about_dialog is about
+        assert about.external is not after
+        assert about.distribution is extension.distribution
+        assert about.plugin_text == ('' if after else 'Extra text')
 
     @parametrize('external,core,expect', _is_core.values(), ids=_is_core)
     def test_is_core(self, external, core, expect,

@@ -204,8 +204,16 @@ provides the window (name, version, and authors, from the metadata of your
 package), that it is not part of ViPErLEED, and where to report problems: the
 URL labelled ``Issues`` (or ``Bug Tracker``, ...), or ``Homepage``. Your
 ``about_text`` goes there too. The text of the dialog scrolls if it does not
-fit into the screen. After creating your window, the selector sets
-its ``extension`` attribute to the ``Extension`` it was loaded from.
+fit into the screen.
+
+After creating your window (i.e., after its ``__init__`` returns), the
+selector sets its ``extension`` attribute to the ``Extension`` it was loaded
+from. This also decides whether the window is part of ViPErLEED core
+(``is_core``). Your ``__init__`` may access the dialog (attribute
+``about_dialog``, created when first accessed), e.g., to change its title:
+its text is updated when the extension is set. To change the text about your
+window, set ``about_text`` rather than editing the text of the dialog, which
+is rebuilt then.
 
 A window that cannot be loaded (e.g., because of a missing dependency) gets
 a disabled button, with the reason in its tooltip. Errors raised while

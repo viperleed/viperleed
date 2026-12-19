@@ -60,8 +60,9 @@ class ViPErLEEDWindow(qtw.QMainWindow):
     extension : Extension or None
         The viperleed.plugins.api.Extension from which this
         window was loaded. Set by the window selector after the window
-        has been created. None if the window was created otherwise.
-        It cannot be changed once the 'About' dialog exists.
+        has been created (i.e., after __init__). None if the window
+        was created otherwise. When set, the 'About' dialog, if it
+        exists already, is updated.
     name : str
         The name of this window. Read-only.
     selector_icon : str
@@ -100,7 +101,7 @@ class ViPErLEEDWindow(qtw.QMainWindow):
         """
         super().__init__(parent)
         self.about_action = qtw.QAction("About")
-        self._about = None  # Created when first shown
+        self._about = None  # Created when first accessed
         self._extension = None
         self._name = name
 
@@ -126,8 +127,11 @@ class ViPErLEEDWindow(qtw.QMainWindow):
         """Return the 'About' dialog of this window.
 
         The dialog is created the first time this property is
-        accessed. This way, it knows the extension from which this
-        window comes, also when this is set after creating the window.
+        accessed (e.g., by the __init__ of a subclass, which may
+        customize it). It shows information about the extension from
+        which this window comes. Its text is updated whenever the
+        extension is set (e.g., by the window selector, after the
+        window was created).
 
         Returns
         -------
@@ -137,13 +141,7 @@ class ViPErLEEDWindow(qtw.QMainWindow):
             ViPErLEED core.
         """
         if self._about is None:
-            external = not self.is_core
-            extension = self.extension
-            self._about = AboutViPErLEED(
-                external=external,
-                distribution=extension.distribution if extension else None,
-                plugin_text=self.about_text if external else '',
-                )
+            self._about = AboutViPErLEED(**self._about_plugin_info())
         return self._about
 
     @property
@@ -155,22 +153,19 @@ class ViPErLEEDWindow(qtw.QMainWindow):
     def extension(self, extension):
         """Set the Extension from which this window was loaded.
 
+        If the 'About' dialog exists already, its text is updated
+        to show information about `extension`. The dialog is not
+        created otherwise.
+
         Parameters
         ----------
         extension : Extension or None
             The viperleed.plugins.api.Extension that provides this
             window, if any.
-
-        Raises
-        ------
-        RuntimeError
-            If the 'About' dialog was already created, as it shows
-            information about the extension.
         """
-        if self._has_about_dialog:
-            raise RuntimeError('Cannot change the extension of a window '
-                               'whose About dialog already exists.')
         self._extension = extension
+        if self._has_about_dialog:
+            self._about.set_plugin(**self._about_plugin_info())
 
     @property
     def is_core(self):
@@ -329,6 +324,26 @@ class ViPErLEEDWindow(qtw.QMainWindow):
     def __connect(self):
         """Connect relevant signals to slots."""
         self.about_action.triggered.connect(self._show_about)
+
+    def _about_plugin_info(self):
+        """Return keyword arguments about the plugin for 'About'.
+
+        Returns
+        -------
+        info : dict
+            Keyword arguments for AboutViPErLEED (and for its
+            set_plugin method) describing the plugin that provides
+            this window: whether it is external, its distribution
+            (None if unknown), and the about_text of this window
+            (only for external plugins).
+        """
+        external = not self.is_core
+        extension = self.extension
+        return {
+            'external': external,
+            'distribution': extension.distribution if extension else None,
+            'plugin_text': self.about_text if external else '',
+            }
 
     def _show_about(self, *_):
         """Show the 'About' dialog of this window, on top of it."""

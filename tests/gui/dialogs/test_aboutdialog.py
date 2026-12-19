@@ -55,6 +55,13 @@ class TestAboutViPErLEED:
             return about
         return _make
 
+    @staticmethod
+    def _check_same(about, expected, label_text):
+        """Check that `about` has the same texts and size as `expected`."""
+        for name in ('core_text', 'plugin_text'):
+            assert label_text(about, name) == label_text(expected, name)
+        assert about.size() == expected.size()
+
     def test_core(self, make_about, label_text):
         """Check that core windows show only the core information."""
         about = make_about()
@@ -130,6 +137,49 @@ class TestAboutViPErLEED:
         text = label_text(about, 'plugin_text')
         assert 'external plugin' in text
         assert '<b>not</b> part of ViPErLEED core.' in text
+
+    def test_set_plugin(self, make_about, label_text, qtw, sip):
+        """Check changing the plugin of the window of the dialog."""
+        about = make_about()
+        about.setWindowTitle('About my tool')
+        old_text = about.findChild(qtw.QLabel, 'core_text')
+        plugin = {'external': True,
+                  'distribution': DistributionInfo('fake-plugin', '1.2'),
+                  'plugin_text': 'Some <b>extra</b> text'}
+        about.set_plugin(**plugin)
+        assert about.windowTitle() == 'About my tool'
+        assert sip.isdeleted(old_text)
+        assert len(about.findChildren(qtw.QLabel, 'core_text')) == 1
+        assert about.external
+        assert about.distribution is plugin['distribution']
+        assert about.plugin_text == plugin['plugin_text']
+        self._check_same(about, make_about(**plugin), label_text)
+
+        about.set_plugin()  # Back to core
+        assert about.windowTitle() == 'About my tool'
+        assert not about.external
+        self._check_same(about, make_about(), label_text)
+
+    def test_set_plugin_visible(self, make_about, module, mocker, show):
+        """Check that a visible dialog stays within its screen."""
+        # pylint: disable=protected-access
+        # Short enough that the text about the plugin makes it taller
+        cls = module.AboutViPErLEED
+        mocker.patch.object(
+            cls, '_make_core_text',
+            side_effect=lambda: cls._make_label('Core', 'core_text'),
+            )
+        about = make_about()
+        show(about)
+        available = about.screen().availableGeometry()
+        rect = about.frameGeometry()
+        rect.moveBottom(available.bottom())  # The lowest possible
+        about.move(rect.topLeft())
+        height = about.height()
+        about.set_plugin(external=True)
+        assert about.isVisible()
+        assert about.height() > height
+        assert available.contains(about.frameGeometry())
 
     def test_show_over(self, make_about, qtw, qtbot):
         """Check that the dialog is shown on top of another widget."""

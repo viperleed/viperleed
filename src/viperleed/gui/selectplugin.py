@@ -203,6 +203,42 @@ class ViPErLEEDSelectPlugin(ViPErLEEDWindow):
 
         self.move(5, 5)
 
+    def _create_module(self, window):
+        """Return a new module for `window`, or None if this fails.
+
+        Both creating the module and setting its extension may run
+        code of plugins (e.g., the about_text of the module, if its
+        'About' dialog exists already), which may raise anything.
+        In this case, show an error message. If setting the extension
+        fails, also delete the module.
+
+        Parameters
+        ----------
+        window : _WindowEntry
+            The window to create. Its cls must not be None.
+
+        Returns
+        -------
+        module : ViPErLEEDWindow or None
+            The new module, with its extension set, or None if it
+            could not be created.
+        """
+        # Windows from plugins may raise anything
+        try:
+            module = window.cls()
+        # pylint: disable-next=broad-exception-caught
+        except Exception as exc:  # noqa: BLE001
+            self._report_open_failure(window, exc)
+            return None
+        try:
+            module.extension = window.extension
+        # pylint: disable-next=broad-exception-caught
+        except Exception as exc:  # noqa: BLE001
+            module.deleteLater()
+            self._report_open_failure(window, exc)
+            return None
+        return module
+
     @staticmethod
     def _load_window(name, extension):
         """Return a _WindowEntry for the window of `extension`."""
@@ -265,18 +301,11 @@ class ViPErLEEDSelectPlugin(ViPErLEEDWindow):
             move_to_front(module)
             return
 
-        window = self._windows[name]
-        try:
-            module = window.cls()
-        # Windows from plugins may raise anything
-        # pylint: disable-next=broad-exception-caught
-        except Exception as exc:  # noqa: BLE001
-            self._report_open_failure(window, exc)
+        module = self._create_module(self._windows[name])
+        if module is None:
             return
-        module.extension = window.extension
         if name in PRE_RELEASE_MODULES:
             show_pre_release_popup(module.name or name)
-
         self._open_modules[name] = module
         module.module_closed.connect(self._on_module_closed)
         module.show()
