@@ -114,6 +114,12 @@ project:
 
     content/api
 
+.. toctree::
+    :maxdepth: 2
+    :caption: ViPErLEED Plugins
+
+    content/plugins/index
+
 
 ..
     HANDLING OF APPENDICES
@@ -142,7 +148,6 @@ project:
         content/appendix/references
         content/appendix/glossary
         License<content/appendix/license>
-        content/appendix/plugins
         content/appendix/notes_for_developers
 
    A PDF version of this documentation is available for download in the
