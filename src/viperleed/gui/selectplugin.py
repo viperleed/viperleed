@@ -16,6 +16,7 @@ __created__ = '2021-06-28'
 __license__ = 'GPLv3+'
 
 from dataclasses import dataclass
+import functools
 import html
 import logging
 
@@ -112,10 +113,7 @@ class ViPErLEEDSelectPlugin(ViPErLEEDWindow):
 
     def closeEvent(self, event):
         """Reimplement closeEvent to also close open modules."""
-        open_modules = [module
-                        for module in self._open_modules.values()
-                        if module]
-        if any(open_modules):
+        if any(module is not None for module in self._open_modules.values()):
             reply = qtw.QMessageBox.question(
                 self, 'Message',
                 'Are you sure to quit?\nThis will close all modules!',
@@ -125,8 +123,12 @@ class ViPErLEEDSelectPlugin(ViPErLEEDWindow):
             if reply == qtw.QMessageBox.No:
                 event.ignore()
                 return
-            for module in open_modules:
-                module.close()
+            # Read the open modules again: some may have been closed,
+            # and forgotten, while the question was shown. Only values
+            # change while iterating, as closing a module forgets it.
+            for module in self._open_modules.values():
+                if module is not None:
+                    module.close()
         super().closeEvent(event)
 
     def keyPressEvent(self, event):  # pylint: disable=invalid-name
@@ -275,8 +277,31 @@ class ViPErLEEDSelectPlugin(ViPErLEEDWindow):
         return window
 
     @dev_.print_call
-    def _on_module_closed(self, module):
-        """React to a module being closed."""
+    def _on_module_closed(self, module, *_):
+        """Forget `module`, which was closed or deleted.
+
+        This is connected to both the module_closed and the destroyed
+        signals of `module`. A module emits module_closed only if its
+        closeEvent calls the one of ViPErLEEDWindow: do not rely on
+        modules of external plugins to do so. All modules are deleted
+        when closed, and emit destroyed then. Only the entry that is
+        `module` is forgotten, not, e.g., another module of the same
+        name opened after `module` was closed, but before it was
+        deleted.
+
+        Parameters
+        ----------
+        module : ViPErLEEDWindow
+            The module that was closed or deleted.
+        *_ : object
+            Ignored. The object that destroyed carries. It is not
+            necessarily `module`, as the destroyed signal may carry
+            another Python object for the same Qt object.
+
+        Returns
+        -------
+        None.
+        """
         for name, open_module in self._open_modules.items():
             if open_module is module:
                 self._open_modules[name] = None
@@ -297,7 +322,7 @@ class ViPErLEEDSelectPlugin(ViPErLEEDWindow):
         module = self._open_modules[name]
 
         # Module is already open
-        if module:
+        if module is not None:
             move_to_front(module)
             return
 
@@ -308,6 +333,9 @@ class ViPErLEEDSelectPlugin(ViPErLEEDWindow):
             show_pre_release_popup(module.name or name)
         self._open_modules[name] = module
         module.module_closed.connect(self._on_module_closed)
+        module.destroyed.connect(
+            functools.partial(self._on_module_closed, module)
+            )
         module.show()
 
     def _report_open_failure(self, window, exc):

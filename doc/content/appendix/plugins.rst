@@ -215,6 +215,12 @@ its text is updated when the extension is set. To change the text about your
 window, set ``about_text`` rather than editing the text of the dialog, which
 is rebuilt then.
 
+If your window reimplements ``closeEvent`` (e.g., to ask whether to save
+changes), it must call ``super().closeEvent(event)`` to accept the event,
+rather than only ``event.accept()``. Otherwise, the :guilabel:`About` dialog
+of the window is not closed together with it, and the selector notices that
+the window was closed only when the window is deleted, rather than at once.
+
 A window that cannot be loaded (e.g., because of a missing dependency) gets
 a disabled button, with the reason in its tooltip. Errors raised while
 creating the window are shown in a message box.

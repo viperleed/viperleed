@@ -39,6 +39,11 @@ class AboutInInitWindow(ViPErLEEDWindow):
         self.about_dialog.setWindowTitle('About my tool')
 
 
+class AcceptOnlyWindow(ViPErLEEDWindow):
+    def closeEvent(self, event):
+        event.accept()
+
+
 class BadIconWindow(ViPErLEEDWindow):
     selector_icon = 'windows.py'
 
@@ -90,17 +95,18 @@ def fixture_install_fake_plugin(fake_plugins):
     """Return a function that installs a fake external plugin.
 
     The fake plugin is a package, with windows (AboutInInitWindow,
-    which customizes its 'About' dialog in __init__, BadIconWindow,
-    whose icon is not an image, ExtensionFailsWindow, which raises
-    when its extension is set, FailingWindow, which raises when
-    created, NoIconWindow, whose icon does not exist, NotAWindow,
-    which is not a ViPErLEEDWindow, and Window) in module 'windows',
-    and an icon. The returned function takes a dict of entry points
-    of the viperleed.plugins group (values are window names, or
+    which customizes its 'About' dialog in __init__, AcceptOnlyWindow,
+    whose closeEvent does not call super(), BadIconWindow, whose
+    icon is not an image, ExtensionFailsWindow, which raises when its
+    extension is set, FailingWindow, which raises when created,
+    NoIconWindow, whose icon does not exist, NotAWindow, which is not
+    a ViPErLEEDWindow, and Window) in module 'windows', and an icon.
+    The returned function takes a dict of entry points of the
+    viperleed.plugins group (values are window names, or
     'module:attribute' for other targets), writes the metadata of a
     distribution with those entry points (with author Jane Doe, and
-    _FAKE_ISSUES as the URL for issues), and returns the name of
-    the distribution. The real core windows are found too (see the
+    _FAKE_ISSUES as the URL for issues), and returns the name of the
+    distribution. The real core windows are found too (see the
     fake_plugins fixture).
     """
     icon = Path(viperleed.__file__).parent / 'gui/icons/measure.png'
@@ -209,6 +215,46 @@ class TestViPErLEEDSelectPlugin:
         closed = selector.close()
         assert closed
 
+    def test_close_after_deleted(self, install_fake_plugin, make_selector,
+                                 no_blocking_dialogs, qtbot, sip):
+        """Check closing the selector after a window closed silently."""
+        install_fake_plugin({'gui.window.accept': 'AcceptOnlyWindow'})
+        selector = make_selector()
+        selector._btns['accept'].click()
+        window = selector._open_modules['accept']
+        qtbot.waitExposed(window)
+        closed = window.close()
+        assert closed
+        qtbot.waitUntil(lambda: sip.isdeleted(window))
+        closed = selector.close()
+        assert closed
+        no_blocking_dialogs.assert_not_called()  # Nothing open
+        assert selector._open_modules['accept'] is None
+
+    # pylint: disable-next=too-many-arguments,too-many-positional-arguments
+    def test_close_while_asking(self, install_fake_plugin, make_selector,
+                                no_blocking_dialogs, qtbot, qtw, sip):
+        """Check a window deleted while asking to close the selector."""
+        install_fake_plugin({'gui.window.accept': 'AcceptOnlyWindow'})
+        selector = make_selector()
+        selector._btns['accept'].click()
+        window = selector._open_modules['accept']
+        qtbot.waitExposed(window)
+
+        def _close_window(*_):
+            closed = window.close()
+            assert closed
+            # Deferred deletion does not happen while the closeEvent
+            # of the selector runs: delete the window now, like the
+            # event loop of a real modal question would
+            sip.delete(window)
+            return qtw.QMessageBox.StandardButton.Yes
+        no_blocking_dialogs.side_effect = _close_window
+        closed = selector.close()  # Would close the deleted window
+        assert closed
+        no_blocking_dialogs.assert_called_once()
+        assert selector._open_modules['accept'] is None
+
     def test_core_not_ordered(self, make_selector, import_with_qt,
                               monkeypatch):
         """Check that a core window must be in _CORE_ORDER."""
@@ -266,6 +312,26 @@ class TestViPErLEEDSelectPlugin:
         assert 'fake failure' in msg
         assert f'authors of {plugin}' in msg
         assert 'fake failure' in caplog.text
+
+    def test_late_deletion(self, install_fake_plugin, make_selector,
+                           qtbot, sip):
+        """Check that deleting a closed window keeps a newer one."""
+        install_fake_plugin({'gui.window.external': 'Window'})
+        selector = make_selector()
+        button = selector._btns['external']
+        button.click()
+        first = selector._open_modules['external']
+        qtbot.waitExposed(first)
+        closed = first.close()
+        assert closed
+        assert not sip.isdeleted(first)  # Deleted later
+        button.click()
+        second = selector._open_modules['external']
+        assert second is not first
+        qtbot.waitUntil(lambda: sip.isdeleted(first))
+        assert selector._open_modules['external'] is second
+        closed = selector.close()
+        assert closed
 
     @parametrize('window,icon', _bad_icons.values(), ids=_bad_icons)
     def test_missing_icon(self, window, icon, install_fake_plugin,
@@ -336,6 +402,25 @@ class TestViPErLEEDSelectPlugin:
         window = selector._windows['measure']
         assert window.extension is not None
         assert selector._btns['measure'].isEnabled()
+
+    def test_reopen_after_deleted(self, install_fake_plugin, make_selector,
+                                  qtbot, sip):
+        """Check reopening a window that closed without notice."""
+        install_fake_plugin({'gui.window.accept': 'AcceptOnlyWindow'})
+        selector = make_selector()
+        selector._btns['accept'].click()
+        first = selector._open_modules['accept']
+        qtbot.waitExposed(first)
+        closed = first.close()
+        assert closed
+        qtbot.waitUntil(lambda: sip.isdeleted(first))
+        selector._btns['accept'].click()
+        second = selector._open_modules['accept']
+        assert second is not first
+        assert not sip.isdeleted(second)
+        qtbot.waitExposed(second)
+        closed = selector.close()
+        assert closed
 
 
 def test_windows_not_imported(import_with_qt):
