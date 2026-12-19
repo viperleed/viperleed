@@ -71,19 +71,18 @@ class TestAboutViPErLEED:
         assert label_text(about, 'plugin_text') is None
 
     def test_fit_to_screens_no_scroll(self, make_about, module, mocker,
-                                      qtbot):
+                                      show):
         """Check that there is no scroll bar if the text fits."""
         # pylint: disable=protected-access
         mocker.patch.object(module, '_MAX_SCREEN_FRACTION', 100)
         about = make_about()
-        with qtbot.waitExposed(about):
-            about.show()
+        show(about)
         text = about._scroll.widget()
         assert about.height() > text.height()
         assert not about._scroll.verticalScrollBar().isVisible()
 
     def test_fit_to_screens_scroll(self, make_about, module, mocker,
-                                   qtbot, qtc):
+                                   qtc, show):
         """Check that the text scrolls to fit the shortest screen."""
         # pylint: disable=protected-access
         mocker.patch.object(module, '_MAX_SCREEN_FRACTION', 100)
@@ -96,8 +95,7 @@ class TestAboutViPErLEED:
                             return_value=screens)
         mocker.patch.object(module, '_MAX_SCREEN_FRACTION', 0.5)
         about._fit_to_screens()
-        with qtbot.waitExposed(about):
-            about.show()
+        show(about)
         assert about.height() == 200  # Half of the shortest screen
         assert about.width() > natural.width()  # The scroll bar
         assert about._scroll.verticalScrollBar().isVisible()
