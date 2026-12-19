@@ -6,6 +6,8 @@
 Developing ViPErLEED plugins
 ============================
 
+.. _plugin_registration:
+
 Registering extensions
 ^^^^^^^^^^^^^^^^^^^^^^
 
@@ -67,6 +69,54 @@ the ``[project]`` table of your :file:`pyproject.toml`. Provide a URL for
 reporting problems (e.g., ``Issues``).
 
 
+.. _plugin_docs:
+
+Documenting your plugin
+^^^^^^^^^^^^^^^^^^^^^^^
+
+Keep the documentation of your plugin in its own repository, versioned
+together with its code (e.g., as a `Sphinx <https://www.sphinx-doc.org>`__
+project). Users of your plugin need to know, for example, how to install it,
+which backends and parameters it provides, and what it does not support.
+Document your parameters like those of ViPErLEED, e.g., with a page for each
+of them (see :ref:`paramname`). If your backend does not support some
+features (e.g., some of those of the :ref:`DISPLACEMENTS` file), list them in
+your documentation, and refuse them in its ``check`` method (see
+:ref:`plugin_calc_backends`).
+
+Give the URL of your documentation in the ``urls`` of the ``[project]``
+table of your :file:`pyproject.toml`, with the label ``Documentation``. For
+example:
+
+.. code-block:: toml
+
+    [project.urls]
+    Documentation = 'https://example.org/my-plugin/docs'
+    Issues = 'https://example.org/my-plugin/issues'
+
+ViPErLEED reads it, like the other URLs, from the metadata of your package.
+
+The documentation of the plugins developed by the ViPErLEED developers
+(e.g., viperleed-jax) is published together with these pages, as a
+Read the Docs subproject of the ViPErLEED documentation, at
+``https://www.viperleed.org/projects/<plugin-name>/``. It has the same look
+as these pages, and appears in their search. You can host the documentation
+of your plugin wherever you like (e.g., on Read the Docs). To refer to these
+pages from a Sphinx project, use
+`intersphinx <https://www.sphinx-doc.org/en/master/usage/extensions/intersphinx.html>`__,
+e.g., with this in its :file:`conf.py`:
+
+.. code-block:: python
+
+    extensions = ['sphinx.ext.intersphinx']
+    intersphinx_mapping = {
+        'viperleed': ('https://www.viperleed.org/stable/', None),
+        }
+
+Then, for example, ``:ref:`viperleed:backend``` links to the page of the
+:ref:`BACKEND` parameter.
+
+
 .. _plugin_clashes:
 
 Clashes between extensions
@@ -87,6 +137,8 @@ for example, ``calc.backend.search.Viperleed-Jax`` and
 Choose names for your extensions that are unlikely to be used by others
 (e.g., the name of your plugin). Prefer lowercase keys.
 
+
+.. _plugin_api:
 
 The plugin API
 ^^^^^^^^^^^^^^
@@ -127,6 +179,48 @@ if this fails. See the docstrings in the module for details.
 
 Other parts of ViPErLEED are not part of the plugin API, unless documented
 otherwise: use them at your own risk, as they may change without notice.
+
+
+.. _plugin_extension_points:
+
+Extension points of your own plugin
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Your plugin can be extended by other plugins (*add-ons*), in the same way as
+ViPErLEED. For example, a plugin with a choice of optimizers can let add-ons
+provide more of them. Define the extension points of your plugin under a
+prefix of its own, e.g., ``my_plugin.optimizer``, and load their extensions
+with the :ref:`plugin API<plugin_api>`:
+
+.. code-block:: python
+
+    from viperleed.plugins import api as plugins_api
+
+    from my_plugin.optimizers import Optimizer
+
+    optimizers = plugins_api.load_extensions('my_plugin.optimizer',
+                                             base=Optimizer)
+
+Add-ons register their extensions in the same entry-point group,
+``viperleed.plugins``, as described in :ref:`plugin_registration`:
+
+.. code-block:: toml
+
+    [project.entry-points.'viperleed.plugins']
+    'my_plugin.optimizer.fast-optimizer' = 'my_addon.optimizer:FastOptimizer'
+
+Everything on this page applies to add-ons as well, e.g., the rules for
+:ref:`clashes<plugin_clashes>` and ``--no-plugins``, and
+``viperleed plugins --prefix my_plugin`` lists the add-ons of your plugin.
+Prefixes such as ``calc`` and ``gui`` belong to ViPErLEED: do not define
+extension points under them. Document your extension points (their prefix,
+and what their extensions are expected to be), and make add-ons require a
+suitable version of your plugin among their dependencies.
+
+Use the parts of your plugin that are always available (e.g., its own
+optimizers) directly in its code, and the registry of extensions only for
+add-ons. Do not register them as extensions of your plugin: an add-on with
+the same key would clash with them, and ViPErLEED would skip both.
 
 
 .. _plugin_calc_backends:
