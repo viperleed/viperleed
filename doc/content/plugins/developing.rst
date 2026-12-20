@@ -117,6 +117,22 @@ Then, for example, ``:ref:`viperleed:backend``` links to the page of the
 :ref:`BACKEND` parameter.
 
 
+.. _plugin_listing:
+
+Listing your plugin
+^^^^^^^^^^^^^^^^^^^
+
+The known external plugins are listed in the documentation of the part of
+ViPErLEED that they extend (e.g., in :ref:`calc_plugins` for |calc|). To have
+your plugin listed there, open an
+`issue <https://github.com/viperleed/viperleed/issues>`__ on the ViPErLEED
+repository. Give the name of your plugin, what it provides (e.g., its
+backends and parameters, or its windows), and the URLs of its documentation
+and of its source code. Plugins by others are maintained by their authors,
+not by the ViPErLEED developers: users report problems with them to their
+authors.
+
+
 .. _plugin_clashes:
 
 Clashes between extensions

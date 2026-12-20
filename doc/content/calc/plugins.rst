@@ -33,9 +33,10 @@ plugins when these are disabled via ``--no-plugins``.
 Known external plugins
 ======================
 
-The following plugins for |calc| are developed by the ViPErLEED developers.
-Each of them has its own documentation: see there for how to install and use
-it. Anyone can develop further plugins (see :ref:`develop_plugins`).
+The following external plugins for |calc| are known. Each of them has its
+own documentation: see there for how to install and use it. Anyone can
+develop further plugins (see :ref:`develop_plugins`), and have them listed
+here (see :ref:`plugin_listing`).
 
 .. _calc_plugin_viperleed_jax:
 
@@ -56,6 +57,8 @@ from the tensors of the :ref:`reference calculation<ref-calc>`, using
 
 - its own parameters, whose names start with ``VLJ_``. They are used only if
   its search backend is selected (see :ref:`use_calc_plugins`).
+
+Developed by: the ViPErLEED developers
 
 Documentation: https://www.viperleed.org/projects/viperleed-jax/
 
