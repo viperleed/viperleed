@@ -6,6 +6,8 @@
 Plugins
 =======
 
+.. versionadded:: 0.16.0
+
 Plugins add to |calc|, e.g., other backends (i.e., programs that perform
 some of the steps of a calculation, such as the structure search) and their
 own parameters. See :ref:`use_plugins` for how to install them, and

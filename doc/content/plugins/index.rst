@@ -6,6 +6,8 @@
 ViPErLEED Plugins
 =================
 
+.. versionadded:: 0.16.0
+
 ViPErLEED can be extended by plugins. Each plugin contributes one or more
 *extensions*: for example, an alternative implementation of a step of a |calc|
 run (a *backend*), parameters for |calc|, or a new window of the graphical

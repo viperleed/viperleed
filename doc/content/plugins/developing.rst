@@ -6,6 +6,8 @@
 Developing ViPErLEED plugins
 ============================
 
+.. versionadded:: 0.16.0
+
 .. _plugin_registration:
 
 Registering extensions

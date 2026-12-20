@@ -6,6 +6,8 @@
 Using plugins
 =============
 
+.. versionadded:: 0.16.0
+
 Install an external plugin in the same Python environment as ViPErLEED,
 usually with
 
