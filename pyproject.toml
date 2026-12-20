@@ -74,8 +74,8 @@ classifiers = [
     ]
 
     [project.urls]
-    Homepage = 'https://viperleed.org'
-    Documentation = 'https://viperleed.org'
+    Homepage = 'https://www.viperleed.org'
+    Documentation = 'https://www.viperleed.org'
     Download = 'https://github.com/viperleed/viperleed/releases'
     Source = 'https://github.com/viperleed/viperleed'
     Issues = 'https://github.com/viperleed/viperleed/issues'
