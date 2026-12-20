@@ -2,9 +2,9 @@
 
 .. _calc_plugins:
 
-=======
-Plugins
-=======
+==================
+Plugins for |calc|
+==================
 
 .. versionadded:: 0.16.0
 

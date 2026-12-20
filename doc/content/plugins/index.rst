@@ -31,7 +31,7 @@ plugins for :term:`ImageJ` for extracting |IV| curves from experimental data.
 -  :ref:`develop_plugins`
       For authors of plugins: how to register, document, and implement
       extensions.
--  :ref:`calc_plugins` of |calc|
+-  :ref:`calc_plugins`
       Selecting the backends of plugins, their parameters, and the known
       external plugins for |calc|.
 

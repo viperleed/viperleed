@@ -46,6 +46,6 @@ in your own Python code. See :ref:`api_index` for more details.
     calc/work_segments
     calc/files
     Parameters<calc/param_topics>
-    calc/plugins
+    Plugins<calc/plugins>
     calc/utilities/bookkeeper_cli
     calc/utilities

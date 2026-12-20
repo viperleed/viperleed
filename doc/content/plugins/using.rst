@@ -20,7 +20,7 @@ runs. Plugins are only *loaded* (i.e., their code is imported) when one of
 their extensions is actually used.
 
 The documentation of each part of ViPErLEED describes how to use what
-plugins add to it: see :ref:`calc_plugins` for |calc|.
+plugins add to it: see :ref:`calc_plugins`.
 
 ViPErLEED skips (with a warning in the log) extensions that cannot be loaded,
 for example because of a missing dependency of the plugin, as well as
