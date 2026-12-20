@@ -166,6 +166,18 @@ class TestIterExtensions:
 class TestIterSkippedExtensions:
     """Tests for the iter_skipped_extensions function."""
 
+    @fixture(name='discovery_order')
+    @parametrize(reverse=(False, True), ids=('as_found', 'reversed'))
+    def fixture_discovery_order(self, reverse, monkeypatch):
+        """Find plugins in file-system order, or in reverse order."""
+        if not reverse:
+            return
+        found = _registry.entry_points
+
+        def _reversed_entry_points(**kwargs):
+            return reversed(found(**kwargs))
+        monkeypatch.setattr(_registry, 'entry_points', _reversed_entry_points)
+
     @fixture(name='skipping_env')
     def fixture_skipping_env(self, core_env):
         """Return an environment with some skipped extensions."""
@@ -200,7 +212,7 @@ class TestIterSkippedExtensions:
         assert skipped_keys == ['calc.backend.search.Fake',
                                 'calc.backend.search.fake']
 
-    @pytest.mark.usefixtures('skipping_env')
+    @pytest.mark.usefixtures('skipping_env', 'discovery_order')
     def test_reasons(self):
         """Check the reasons why extensions were skipped."""
         case_ = "keys differ only in case: 'calc.backend.search.Fake', "

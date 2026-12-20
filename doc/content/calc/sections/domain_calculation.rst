@@ -262,7 +262,8 @@ each domain.
    -  :ref:`BULKDOUBLING_EPS<bulkdoubleeps>`
    -  :ref:`BULKDOUBLING_MAX<bulkdoubleiter>`
    -  :ref:`PHASESHIFT_EPS<phaseshiftmin>`
-   -  ``PHASESHIFTS_CALC_OLD`` and ``PHASESHIFTS_OUT_OLD``
+   -  :ref:`BACKEND<backend>` for ``phaseshifts`` (the backends of the
+      other roles are always those of the main file)
 
 :ref:`ATTENUATION_EPS<attenuation_eps>` is not inherited. The value in
 the main file selects the beams of the whole calculation, the one in a

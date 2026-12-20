@@ -9,6 +9,7 @@ __created__ = '2025-02-07'
 __license__ = 'GPLv3+'
 
 from copy import deepcopy
+import logging
 from pathlib import Path
 from typing import NamedTuple
 
@@ -17,8 +18,11 @@ import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
 
+from viperleed.calc.backends import registry as backends
+from viperleed.calc.backends.errors import BackendCheckError
 from viperleed.calc.classes.beam import Beam
 from viperleed.calc.classes.rparams.defaults import NO_VALUE
+from viperleed.calc.classes.rparams.domain_params import DomainParameters
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.classes.rparams.special.beam_incidence import (
     BeamIncidence,
@@ -28,14 +32,17 @@ from viperleed.calc.classes.rparams.special.l_max import LMax
 from viperleed.calc.classes.slab import AlreadyMinimalError
 from viperleed.calc.files import parameters
 from viperleed.calc.files.parameters.errors import ParameterConflictError
+from viperleed.calc.files.parameters.utils import Assignment
 from viperleed.calc.files.parameters.write import modify
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.string_utils import strip_comments
 from viperleed.calc.lib.version import Version
 from viperleed.calc.sections import initialization as _init_module
+from viperleed.calc.sections.initialization import _check_domain_backends
 from viperleed.calc.sections.initialization import _check_domain_consistent
 from viperleed.calc.sections.initialization import _inherit_from_main
 from viperleed.calc.sections.initialization import _make_domain_workdir
+from viperleed.calc.sections.initialization import _read_inputs_for_domain
 from viperleed.calc.sections.initialization import _set_lmax_from_domains
 from viperleed.calc.sections.initialization import init_domains
 from viperleed.calc.sections.initialization import initialization
@@ -57,6 +64,61 @@ def _write_tensors_beams(tensors_dir, beams_hk):
     lines.append(f'{50:7.2f} 0.0001{intensities}')
     (tensors_dir / 'refcalc-fd.out').write_text('\n'.join(lines) + '\n',
                                                 encoding='utf-8')
+
+
+class TestCheckDomainBackends:
+    """Tests for the _check_domain_backends domain helper function."""
+
+    @fixture(name='domain')
+    def fixture_domain(self):
+        """Return a domain with default backends."""
+        domain = DomainParameters('.', 'dummy')
+        domain.rpars = Rparams()
+        return domain
+
+    def test_check_fails(self, domain, fake_backend):
+        """Check complaints for a domain backend that cannot be used."""
+        fake_backend('phaseshifts', check_error='not for this domain')
+        domain.rpars.BACKEND['phaseshifts'] = 'fake'
+        with pytest.raises(BackendCheckError, match='not for this domain'):
+            _check_domain_backends(domain, Rparams())
+
+    def test_per_domain_role(self, domain, fake_backend, caplog):
+        """Check that a domain can select its phase-shift backend."""
+        fake_backend('phaseshifts')
+        domain.rpars.BACKEND['phaseshifts'] = 'fake'
+        with caplog.at_level(logging.INFO):
+            _check_domain_backends(domain, Rparams())
+        assert domain.rpars.BACKEND['phaseshifts'] == 'fake'
+        assert 'Using phaseshifts backend fake' in caplog.text
+        assert not domain.rpars.halt
+
+    def test_per_domain_role_logs(self, domain, fake_backend, mocker):
+        """Check that a phase-shift backend of a domain shows its logs."""
+        backend_cls = fake_backend('phaseshifts')
+        domain.rpars.BACKEND['phaseshifts'] = 'fake'
+        attach = mocker.spy(backends, 'attach_plugin_loggers')
+        _check_domain_backends(domain, Rparams())
+        attach.assert_called_once_with(domain.rpars, ('phaseshifts',))
+        assert backend_cls.__module__ in backends._PLUGIN_LOGGERS
+
+    def test_same_as_main(self, domain, caplog):
+        """Check that nothing happens with the backends of the main."""
+        caplog.set_level(logging.DEBUG, logger=_MODULE)
+        _check_domain_backends(domain, Rparams())
+        assert domain.rpars.BACKEND == Rparams().BACKEND
+        assert not caplog.records
+
+    def test_other_role_ignored(self, domain, fake_backend, caplog):
+        """Check that other roles use the backends of the main."""
+        caplog.set_level(logging.DEBUG, logger=_MODULE)
+        fake_backend('search')
+        domain.rpars.BACKEND['search'] = 'fake'
+        _check_domain_backends(domain, Rparams())
+        assert domain.rpars.BACKEND['search'] == 'tenserleed'
+        assert 'BACKEND search = fake' in caplog.text
+        assert 'is ignored' in caplog.text
+        assert domain.rpars.halt == 1
 
 
 class TestCheckDomainConsistent:
@@ -490,12 +552,14 @@ class TestInitializationSubdomain:
             'make_compile_logs_dir',
             'poscar',
             'phaseshifts',
-            'runPhaseshiftGen',
             'iobeams',
             'experiment_symmetry',
             )
         mocks = {name: mocker.patch(f'{_MODULE}.{name}') for name in to_mock}
-        mocks['runPhaseshiftGen'].return_value = ('', [])
+        mocks['phaseshifts backend'] = mocker.patch(
+            f'{_MODULE}.backends.run_backend',
+            return_value=('', []),  # First line and phase shifts
+            )
         return mocks
 
     @fixture(name='slab_and_rpars')
@@ -512,7 +576,6 @@ class TestInitializationSubdomain:
             BULK_LIKE_BELOW=0,
             SYMMETRY_CELL_TRANSFORM=np.identity(2),
             TL_VERSION=Version('1.6.0'),
-            PHASESHIFTS_CALC_OLD=False,
             )
         return slab, rpars
 
@@ -604,6 +667,75 @@ class TestMakeDomainWork:
         work = make_work(name=name)
         assert work.is_dir()
         assert work.name == f'Domain_{name}'
+
+
+class TestReadInputsForDomain:
+    """Tests for the _read_inputs_for_domain function."""
+
+    @fixture(name='read_domain_assignments')
+    def fixture_read_domain_assignments(self, mocker):
+        """Return a function reading a domain from given assignments."""
+        for func in ('preserve_original_inputs',
+                     'poscar.read',
+                     'vibrocc.readVIBROCC',
+                     'warn_if_slab_has_atoms_in_multiple_c_cells'):
+            mocker.patch(f'{_MODULE}.{func}')
+        mocker.patch(f'{_MODULE}.iobeams.readIVBEAMS',
+                     side_effect=FileNotFoundError)
+        mocker.patch.object(Rparams, 'updateDerivedParams')
+
+        def _read(main_rpars, *assignments, **backends):
+            rpars = Rparams()
+            for role, name in backends.items():
+                rpars.readParams['BACKEND'].append(
+                    Assignment(name, 'BACKEND', flags_str=role)
+                    )
+            for assignment in assignments:
+                rpars.readParams[assignment.parameter].append(assignment)
+            mocker.patch(f'{_MODULE}.parameters.read', return_value=rpars)
+            domain = DomainParameters('.', 'dummy')
+            _read_inputs_for_domain(domain, main_rpars)
+            return domain.rpars
+        return _read
+
+    def test_backends_inherited(self, fake_backend,
+                                read_domain_assignments):
+        """Check that domains use the backends of the main run."""
+        fake_backend('phaseshifts')
+        main_rpars = Rparams()
+        main_rpars.BACKEND['phaseshifts'] = 'fake'
+        domain_rpars = read_domain_assignments(main_rpars)
+        assert domain_rpars.BACKEND == main_rpars.BACKEND
+        assert domain_rpars.BACKEND is not main_rpars.BACKEND
+
+    def test_backends_override(self, fake_backend,
+                               read_domain_assignments):
+        """Check that a domain may select its phase-shift backend."""
+        fake_backend('phaseshifts')
+        main_rpars = Rparams()
+        main_rpars.BACKEND['phaseshifts'] = 'fake'
+        domain_rpars = read_domain_assignments(main_rpars,
+                                               phaseshifts='eeasisss')
+        assert domain_rpars.BACKEND == Rparams().BACKEND
+        assert main_rpars.BACKEND['phaseshifts'] == 'fake'
+
+    def test_plugin_parameters(self, read_domain_assignments,
+                               fake_plugin_parameters):
+        """Check that domains inherit and override plugin parameters."""
+        fake_plugin_parameters()
+        main_rpars = Rparams()
+        main_rpars.BACKEND['search'] = 'fakesearch'
+        main_rpars.backend_settings['fake'] = {'FAKE_BOOL': True,
+                                               'FAKE_LIST': [],
+                                               'FAKE_NUMBER': 3}
+        domain_rpars = read_domain_assignments(
+            main_rpars,
+            Assignment('5', 'FAKE_NUMBER'),
+            )
+        assert domain_rpars.backend_settings['fake'] == {'FAKE_BOOL': True,
+                                                         'FAKE_LIST': [],
+                                                         'FAKE_NUMBER': 5}
+        assert main_rpars.backend_settings['fake']['FAKE_NUMBER'] == 3
 
 
 class TestInitDomainsBeamOrder:
@@ -905,8 +1037,6 @@ _DOMAIN_WINS = {
     'BULKDOUBLING_MAX': ('10', '20', 20),
     'LAYER_STACK_VERTICAL': ('True', 'False', False),
     'PHASESHIFT_EPS': ('0.01', '0.05', 0.05),
-    'PHASESHIFTS_CALC_OLD': ('True', 'False', False),
-    'PHASESHIFTS_OUT_OLD': ('True', 'False', False),
     }
 
 # Different spellings of the same value

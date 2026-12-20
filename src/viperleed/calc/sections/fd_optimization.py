@@ -16,6 +16,8 @@ import shutil
 import numpy as np
 from numpy.polynomial import Polynomial
 
+from viperleed.calc.backends import registry as backends
+from viperleed.calc.backends import roles as backend_roles
 from viperleed.calc.classes.rparams.special.beam_incidence import (
     BeamIncidence,
     )
@@ -28,7 +30,6 @@ from viperleed.calc.files import poscar
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.leedbase import getLEEDdict
 from viperleed.calc.sections.initialization import make_compile_logs_dir
-from viperleed.calc.sections.refcalc import refcalc as section_refcalc
 from viperleed.calc.sections.rfactor import rfactor as section_rfactor
 from viperleed.gui.classes.lattice2d import Lattice2D
 from viperleed.gui.classes.planegroup import PlaneGroup
@@ -98,7 +99,8 @@ def get_fd_r(slab, rpars, workdir):
                 raise
         logger.info('Starting full-dynamic calculation')
         try:
-            section_refcalc(slab, rpars, parent_dir=main_work)
+            backends.run_backend(backend_roles.REFCALC, slab, rpars,
+                                 parent_dir=main_work)
         except Exception:
             logger.error('Error running reference calculation')
             raise

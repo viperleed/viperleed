@@ -17,6 +17,9 @@ import logging
 import os
 import shutil
 
+from viperleed.calc.backends import registry as backends
+from viperleed.calc.backends import roles as backend_roles
+from viperleed.calc.backends.errors import BackendError
 from viperleed.calc.classes.rparams.defaults import NO_VALUE
 from viperleed.calc.classes.rparams.special.max_tl_displacement import (
     MaxTLAction,
@@ -31,20 +34,33 @@ from viperleed.calc.files.phaseshifts import readPHASESHIFTS
 from viperleed.calc.files.vibrocc import readVIBROCC, writeVIBROCC
 from viperleed.calc.lib.time_utils import DateTimeFormat
 from viperleed.calc.lib.time_utils import ExecutionTimer
-from viperleed.calc.sections import deltas
-from viperleed.calc.sections import errorcalc
 from viperleed.calc.sections import fd_optimization
 from viperleed.calc.sections import initialization                              # TODO: perhaps use CalcSection
-from viperleed.calc.sections import refcalc
 from viperleed.calc.sections import rfactor
-from viperleed.calc.sections import search
-from viperleed.calc.sections import superpos
 from viperleed.calc.sections.calc_section import CalcSection as Section
 from viperleed.calc.sections.cleanup import cleanup, move_oldruns
 
 
 logger = logging.getLogger(__name__)
 R_MAX = float('inf')
+
+# Backend roles that each section may need, also via the sections
+# that it may cause to run automatically later on: after a search,
+# 31 follows, then the sections of the next block of DISPLACEMENTS
+# (their roles are added separately), and also 1 if
+# MAX_TL_DISPLACEMENT is exceeded. 4 runs 1 (for some domains) and
+# 3, plus an intermediate 2 if the search backend needs it. Superpos
+# (31) is part of the search unit, run by the search backend.
+_ROLES_OF_SECTION = {
+    0: (backend_roles.PHASESHIFTS,),
+    1: (backend_roles.REFCALC,),
+    2: (backend_roles.DELTAS,),
+    3: (backend_roles.REFCALC, backend_roles.SEARCH),
+    4: (backend_roles.REFCALC, backend_roles.SEARCH),
+    5: (backend_roles.ERRORCALC,),
+    6: (backend_roles.REFCALC,),
+    31: (backend_roles.SEARCH,),
+    }
 
 
 def run_section(index, sl, rp):
@@ -211,17 +227,18 @@ def run_section(index, sl, rp):
         if index == 0:
             initialization.initialization(sl, rp)
         elif index == 1:
-            refcalc.refcalc(sl, rp)
+            backends.run_backend(backend_roles.REFCALC, sl, rp)
         elif index in [11, 12]:
             rfactor.rfactor(sl, rp, index)
         elif index == 2:
-            deltas.deltas(sl, rp)
+            backends.run_backend(backend_roles.DELTAS, sl, rp)
         elif index == 3:
-            search.search(sl, rp)
+            backends.run_backend(backend_roles.SEARCH, sl, rp)
         elif index == 31:
-            superpos.superpos(sl, rp)
+            backends.run_backend(backend_roles.SEARCH, sl, rp,
+                                 method='superpos')
         elif index == 5:
-            errorcalc.errorcalc(sl, rp)
+            backends.run_backend(backend_roles.ERRORCALC, sl, rp)
         elif index == 6:
             fd_optimization.fd_optimization(sl, rp)
     except Exception:
@@ -257,6 +274,7 @@ def section_loop(rp, sl):
     exit_code : int
         0: exit without errors.
         1: clean exit through KeyboardInterrupt
+        2: exit because the backends selected cannot be used
         3: exit due to Exception during main loop
     state_recorder : CalcStateRecorder
         A record of the states of sl and rp at the end of each
@@ -264,6 +282,14 @@ def section_loop(rp, sl):
     """
     # Create a record for states at end of each section
     state_recorder = CalcStateRecorder()
+
+    # Make sure all backends can be used before doing any work
+    try:
+        search_does_unit, next_block = _check_backends(rp)
+    except BackendError as exc:
+        logger.error(f'Cannot run the calculation: {exc}')
+        cleanup(rp)
+        return 2, state_recorder
 
     sectionorder = [0, 1, 6, 11, 2, 3, 31, 12, 4, 5]
     search_loop_R = {}   # dict of R for each loop
@@ -273,7 +299,7 @@ def section_loop(rp, sl):
         try:
             sec = rp.RUN.pop(0)
             if sec == Section.DOMAINS.value:
-                sec = _resolve_domain_segment(rp)
+                sec = _resolve_domain_segment(rp, next_block)
             elif sec == Section.REFCALC.value and not refcalc_inserted:
                 # A refcalc in the user's RUN is for all domains. The
                 # one inserted is for those flagged, as a 4 would be.
@@ -315,13 +341,14 @@ def section_loop(rp, sl):
                 if (next_section != 11  # r-factor after refcalc
                         and (not rp.domainParams or 3 in rp.runHistory)):
                     rp.RUN.insert(0, 11)
-            elif (sec == 3 and rp.fileLoaded["EXPBEAMS"]):
+            elif (sec == 3 and rp.fileLoaded["EXPBEAMS"]
+                  and not search_does_unit):
                 if next_section != 31:  # superpos after search
                     rp.RUN.insert(0, 31)
             elif sec == 31 and rp.fileLoaded["EXPBEAMS"]:
                 if next_section != 12:   # r-factor after superpos
                     rp.RUN.insert(0, 12)
-            elif sec == 12 and not rp.STOP:
+            elif _ends_search_unit(sec, search_does_unit) and not rp.STOP:
                 # check for max. displacement condition:
                 exceeds_tl_limit = _check_exceeds_tl_limit(rp, sl)
                 # check for loops:
@@ -373,11 +400,11 @@ def section_loop(rp, sl):
                             'before the next search block.'
                             )
                         search_loop_R.clear()  # Ignore previous Rs
-                        rp.RUN = [1, 2, 3] + rp.RUN
+                        rp.RUN = [1, *next_block] + rp.RUN
                         refcalc_inserted = True
                     else:
-                        if rp.RUN[:2] != [2, 3]:
-                            rp.RUN = [2, 3] + rp.RUN
+                        if rp.RUN[:len(next_block)] != next_block:
+                            rp.RUN = next_block + rp.RUN
                         # call restoreOriState *only* if we don't insert a
                         #  refcalc; otherwise the refcalc would run at the
                         #  original position!
@@ -423,36 +450,88 @@ def section_loop(rp, sl):
     return 0, state_recorder
 
 
-def _resolve_domain_segment(rpars):
+def _check_backends(rpars):
+    """Check the backends that may be used, before running any section.
+
+    The roles that may be needed are predicted conservatively from
+    rpars.RUN, including the sections that may be added automatically
+    while running. Backends are also logged.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The parameters of the calculation. Sections that the selected
+        backends skip are removed from rpars.RUN. This matters only if
+        RUN was not read from PARAMETERS (e.g., if it was given as a
+        preset), as interpreting RUN already removes them.
+
+    Returns
+    -------
+    search_does_unit : bool
+        Whether the search backend also calculates superpos and the
+        R factor (i.e., the work of sections 31 and 12) itself.
+    next_block : list of int
+        The sections that run for each new block of DISPLACEMENTS:
+        2 and 3, or only 3 if the search does not need section 2.
+
+    Raises
+    ------
+    BackendError
+        If any of the backends that may be needed cannot be used.
+    """
+    rpars.RUN = backends.remove_skipped_sections(rpars, rpars.RUN)
+    next_block = backends.remove_skipped_sections(rpars, [2, 3])
+    roles = set()
+    for section in rpars.RUN:
+        roles.update(_ROLES_OF_SECTION.get(section, ()))
+        if section in (3, 4):
+            roles.update(*(_ROLES_OF_SECTION[s] for s in next_block))
+    roles = [role for role in backend_roles.ROLES if role in roles]  # Sorted
+    multi_domain = bool(rpars.DOMAINS or rpars.domainParams
+                        or 4 in rpars.RUN)
+    backends.check_backends(rpars, roles, multi_domain=multi_domain)
+    backends.log_backends(rpars, roles, logger)
+    if backend_roles.SEARCH not in roles:
+        return False, next_block
+    search = rpars.BACKEND.get_backend(backend_roles.SEARCH)
+    return search.includes_superpos_and_rfactor, next_block
+
+
+def _resolve_domain_segment(rpars, next_block):
     """Return the section to run for a domain segment (RUN = 4).
 
     A domain segment runs reference calculations for the domains
-    that need one at this moment, if any, then delta amplitudes and
-    a search. The sections following the first one are inserted at
-    the beginning of `rpars.RUN`.
+    that need one at this moment, if any, then the sections of a
+    new block of DISPLACEMENTS (delta amplitudes, unless the search
+    backend does not need them, and a search). The sections following
+    the first one are inserted at the beginning of `rpars.RUN`.
 
     Parameters
     ----------
     rpars : Rparams
         The run parameters. Its RUN is modified in place.
+    next_block : list of int
+        The sections that run for a new block of DISPLACEMENTS.
 
     Returns
     -------
     section : int
         The section to run now: 1 if any domain requires a reference
-        calculation, 2 otherwise.
+        calculation, otherwise the first of `next_block`.
     """
+    then = ('delta amplitudes and search' if 2 in next_block
+            else 'search')
     flagged = [d.name for d in rpars.domainParams if d.refcalc_required]
     if flagged:
         logger.info('Domain segment: running reference calculations '
-                    f'for domains {", ".join(flagged)}, then delta '
-                    'amplitudes and search.')
-        rpars.RUN[:0] = [2, 3]
+                    f'for domains {", ".join(flagged)}, then {then}.')
+        rpars.RUN[:0] = next_block
         return 1
     logger.info('Domain segment: no domain requires a reference '
-                'calculation. Running delta amplitudes and search.')
-    rpars.RUN.insert(0, 3)
-    return 2
+                f'calculation. Running {then}.')
+    first, *others = next_block
+    rpars.RUN[:0] = others
+    return first
 
 
 def _mark_all_domains_for_refcalc(rpars):
@@ -493,6 +572,11 @@ def _check_exceeds_tl_limit(rpars, slab):
         logger.info('Displacements exceed MAX_TL_DISPLACEMENT in '
                     f'domains {names}.')
     return bool(exceeding)
+
+
+def _ends_search_unit(section, search_does_unit):
+    """Return whether `section` is the last one of a search unit."""
+    return section == 12 or (section == 3 and search_does_unit)
 
 
 def _should_stop_search(rpars, exceeds_tl_limit):

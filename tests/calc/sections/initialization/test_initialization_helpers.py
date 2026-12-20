@@ -95,8 +95,6 @@ class TestInitializationBeams:
         'parameters',
         'phaseshifts',
         'poscar',
-        'runPhaseshiftGen',
-        'runPhaseshiftGen_old',
         )
 
     @fixture(name='run_init')
@@ -107,8 +105,10 @@ class TestInitializationBeams:
         rpars.TL_VERSION = Version('2.0.0')
         mocks = {name: mocker.patch(f'{_MODULE}.{name}')
                  for name in self._mocked}
-        for ps_gen in ('runPhaseshiftGen', 'runPhaseshiftGen_old'):
-            mocks[ps_gen].return_value = '', []
+        mocks['phaseshifts backend'] = mocker.patch(
+            f'{_MODULE}.backends.run_backend',
+            return_value=('', []),  # First line and phase shifts
+            )
         mocker.patch.object(rpars, 'try_loading_expbeams_file')
         mocker.patch.object(rpars, 'updateDerivedParams')
         def _run(subdomain):
