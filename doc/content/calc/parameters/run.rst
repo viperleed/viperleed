@@ -146,7 +146,7 @@ present: the second pass has no displacements, and its search usually fails.
 The same holds for ``RUN = 1-3 1-3``, also without domains (see
 `Issue #107 <https://github.com/viperleed/viperleed/issues/107>`__).
 To repeat the search, start a new calculation instead.
-In ``RUN = 2 3 2 3``, the second ``2 3`` continues with the next block.
+In ``RUN = 2-3 2-3``, the second ``2-3`` continues with the next block.
 
 It is recommended to specify the segments of a domain calculation explicitly
 (e.g., ``RUN = 2-3 1`` if compatible Tensor files exist for all domains, or

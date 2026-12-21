@@ -58,7 +58,7 @@ class ParametersChecker:
         has_domain_segment = Section.DOMAINS.value in self._rpars.RUN
         if has_domain_segment and not self._rpars.DOMAINS:
             message = ('RUN contains a domain search (4), but no DOMAIN '
-                       'is given. Use RUN = 2 3 for a search of a single '
+                       'is given. Use RUN = 2-3 for a search of a single '
                        'structure, or define the domains with DOMAIN')
             raise ParameterConflictError('RUN', 'DOMAIN', message=message)
 
