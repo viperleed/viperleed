@@ -307,8 +307,9 @@ rescale_cell
 ============
 
 Rescales the unit cell dimensions of the POSCAR file by the specified factor.
-Irrespective of how many values are give, this utility will directly alter the
-unit cell basis vectors in the POSCAR file, not the scaling factor (line 2).
+The utility alters the unit cell basis vectors while retaining the POSCAR's
+scaling factor (line 2). If writing and reading the scaled unit cell would
+introduce a loss of precision or invalid geometry, the utility reports an error.
 
 **Usage**
 
