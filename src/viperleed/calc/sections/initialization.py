@@ -943,11 +943,16 @@ def _read_inputs_for_domain(domain, main_rpars):
         'ZIP_COMPRESSION_LEVEL',
         )
     rpars.inherit_from(main_rpars, *inherited)
-    # It is crucial that some others are identical:
-    inherit_and_override = (
-        'TL_VERSION',
-        )
-    rpars.inherit_from(main_rpars, *inherit_and_override, override=True)
+    # Others start from the values of the main PARAMETERS, even if
+    # the domain's PARAMETERS gives them. These are only initial
+    # values: interpreting the domain's PARAMETERS (below) replaces
+    # those given there. Use this for parameters that a domain may
+    # change only in part (e.g., some entries of a dict), keeping
+    # the main values for the rest. Parameters that must be the
+    # same for all domains are instead in must_be_identical, after
+    # the domain's PARAMETERS is interpreted.
+    initial_values_from_main = ()
+    rpars.inherit_from(main_rpars, *initial_values_from_main, override=True)
 
     # Store input files for each domain, BEFORE any edit
     preserve_original_inputs(rpars)
@@ -957,6 +962,15 @@ def _read_inputs_for_domain(domain, main_rpars):
 
     silent = rpars.LOG_LEVEL > logging.DEBUG
     parameters.interpret(rpars, slab=slab, silent=silent)
+    # Some parameters must be the same for all domains: e.g., the
+    # search needs the delta amplitudes of all domains in the same
+    # format (TL_VERSION). Values given in the domain's PARAMETERS
+    # are ignored, with a warning.
+    must_be_identical = (
+        'TL_VERSION',
+        )
+    rpars.inherit_from(main_rpars, *must_be_identical,
+                       override=True, warn=True)
     slab.full_update(rpars)
     rpars.fileLoaded['POSCAR'] = True
     rpars.updateDerivedParams()

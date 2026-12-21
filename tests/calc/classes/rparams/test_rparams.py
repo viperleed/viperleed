@@ -22,6 +22,7 @@ from viperleed.calc.classes.rparams.special.l_max import LMax
 from viperleed.calc.files import displacements
 from viperleed.calc.files import vibrocc
 from viperleed.calc.files.iodeltas import checkDelta
+from viperleed.calc.files.parameters.utils import Assignment
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
 
@@ -210,6 +211,61 @@ class TestGetFortranCompGfortran:  # pylint: disable=too-few-public-methods
         blas_flags = expect.replace(' -fbacktrace', '')
         assert f'BLAS flags {blas_flags}' in caplog.text
 
+
+class TestInheritFrom:
+    """Tests for Rparams.inherit_from."""
+
+    _cases = {  # id: (user_given, override, warn, expect_version, logs)
+        'not given': (False, False, False, '2.0.0', False),
+        'not given, override and warn': (False, True, True, '2.0.0', False),
+        'given': (True, False, False, '1.7.3', False),
+        'given, override': (True, True, False, '2.0.0', False),
+        'given, override and warn': (True, True, True, '2.0.0', True),
+        'given, warn only': (True, False, True, '1.7.3', False),
+        }
+
+    @fixture(name='own_and_other')
+    def fixture_own_and_other(self):
+        """Return two Rparams with different TL_VERSION."""
+        own, other = Rparams(), Rparams()
+        own.TL_VERSION = Version('1.7.3')
+        other.TL_VERSION = Version('2.0.0')
+        return own, other
+
+    @parametrize(case_=_cases.values(), ids=_cases)
+    def test_copy(self, case_, own_and_other, caplog):
+        """Check which values are copied, and when a warning is logged."""
+        user_given, override, warn, expect, logs = case_
+        own, other = own_and_other
+        if user_given:
+            own.readParams['TL_VERSION'].append(
+                Assignment('1.7.3', 'TL_VERSION')
+                )
+        caplog.set_level(logging.WARNING)
+        own.inherit_from(other, 'TL_VERSION', override=override, warn=warn)
+        assert own.TL_VERSION == expect
+        assert bool(caplog.text) == logs
+
+    def test_deep_copy(self, own_and_other):
+        """Check that inherited values are copies."""
+        own, other = own_and_other
+        own.inherit_from(other, 'readParams')
+        assert own.readParams == other.readParams
+        assert own.readParams is not other.readParams
+
+    def test_not_rparams(self):
+        """Check complaints when inheriting from a non-Rparams."""
+        with pytest.raises(TypeError, match='requires an Rparams'):
+            Rparams().inherit_from(object(), 'TL_VERSION')
+
+    def test_same_value_no_warning(self, own_and_other, caplog):
+        """Check that overriding the same value logs no warning."""
+        own, other = own_and_other
+        own.TL_VERSION = Version('2.0.0')
+        own.readParams['TL_VERSION'].append(Assignment('2.0.0', 'TL_VERSION'))
+        caplog.set_level(logging.WARNING)
+        own.inherit_from(other, 'TL_VERSION', override=True, warn=True)
+        assert not caplog.text
 
 @parametrize(case=_INFERRED_LMAX.values(), ids=_INFERRED_LMAX)
 def test_update_derived_lmax(case, tmp_path, caplog):
