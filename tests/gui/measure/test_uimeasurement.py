@@ -188,7 +188,7 @@ def test_new_measurement_waits_for_energy_setter(mocker):
     energy_setter.setChecked.assert_called_once_with(False)
     fake._prepare_new_measurement.assert_not_called()
     mock_connect.assert_called_once()
-    signal, slot = mock_connect.call_args.args
+    (signal, slot), _ = mock_connect.call_args
     assert signal is energy_setter.controller_released
     assert slot is fake._prepare_new_measurement
 
