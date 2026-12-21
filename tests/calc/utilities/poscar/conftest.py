@@ -26,17 +26,21 @@ from viperleed.calc.files import poscar
 def make_simple_slab():
     """Return a factory for slabs with explicitly specified geometry."""
 
-    def _make(element, positions, c_vector=(0, 0, 10)):
+    def _make(
+        element, positions, c_vector=(0, 0, 10), *,
+        a_vector=(2, 0, 0), b_vector=(0, 2, 0)
+    ):
         # Use the POSCAR reader so atom numbering and Cartesian origins
         # are initialized as they are for the command-line utilities.
-        c_line = ' '.join(map(str, c_vector))
+        cell_lines = '\n'.join(
+            ' '.join(map(str, vector))
+            for vector in (a_vector, b_vector, c_vector)
+        )
         coordinates = '\n'.join(' '.join(map(str, pos)) for pos in positions)
         contents = (
             'Manufactured slab\n'
             '1.0\n'
-            '2 0 0\n'
-            '0 2 0\n'
-            f'{c_line}\n'
+            f'{cell_lines}\n'
             f'{element}\n'
             f'{len(positions)}\n'
             'Direct\n'
