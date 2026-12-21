@@ -2,6 +2,8 @@
 
 Fixtures
 --------
+make_simple_slab
+    Build a single-element slab from prescribed fractional coordinates.
 poscar_stream
     Mimic users piping a POSCAR file to sys.stdin.
 """
@@ -16,6 +18,33 @@ __license__ = 'GPLv3+'
 import io
 
 from pytest_cases import fixture
+
+from viperleed.calc.files import poscar
+
+
+@fixture
+def make_simple_slab():
+    """Return a factory for slabs with explicitly specified geometry."""
+
+    def _make(element, positions, c_vector=(0, 0, 10)):
+        # Use the POSCAR reader so atom numbering and Cartesian origins
+        # are initialized as they are for the command-line utilities.
+        c_line = ' '.join(map(str, c_vector))
+        coordinates = '\n'.join(' '.join(map(str, pos)) for pos in positions)
+        contents = (
+            'Manufactured slab\n'
+            '1.0\n'
+            '2 0 0\n'
+            '0 2 0\n'
+            f'{c_line}\n'
+            f'{element}\n'
+            f'{len(positions)}\n'
+            'Direct\n'
+            f'{coordinates}\n'
+        )
+        return poscar.read(io.StringIO(contents))
+
+    return _make
 
 
 @fixture
