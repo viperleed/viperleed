@@ -281,10 +281,10 @@ class ViPErLEEDSelectPlugin(ViPErLEEDWindow):
         signals of `module`. A module emits module_closed only if its
         closeEvent calls the one of ViPErLEEDWindow: do not rely on
         modules of external plugins to do so. All modules are deleted
-        when closed, and emit destroyed then. Only the entry that is
-        `module` is forgotten, not, e.g., another module of the same
-        name opened after `module` was closed, but before it was
-        deleted.
+        when closed, and emit destroyed then. The entry for `module`
+        is cleared only if it still holds `module`: the same module
+        may have been opened again after `module` was closed and before
+        it was deleted, and this new instance must not be forgotten.
 
         Parameters
         ----------
