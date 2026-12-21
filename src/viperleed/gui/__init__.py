@@ -31,18 +31,20 @@ mpl_graphics
     Functionality for interaction with the matplotlib module.
     Particularly for what concerns the selection of the correct
     plotting engine.
-pluginsbase
-    Base functionality for any of the functional modules available
-    in the graphical user interface. Requires PyQt5.
 selecplugin
     The main window of the GUI, allowing interactive selection of
     which part of the GUI to use. Requires PyQt5.
+window
+    The base class of all the top-level windows of the graphical
+    user interface, also those of plugins. Requires PyQt5.
 
 Packages
 --------
 classes
     Qt-independent objects used in multiple places in the GUI
     as well as in calc.
+dialogs
+    Dialogs common to several windows (e.g., 'About'). Require PyQt5.
 leedsim
     The LEED Pattern Simulator plugin.
 measure
