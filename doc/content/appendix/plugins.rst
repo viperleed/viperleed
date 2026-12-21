@@ -137,7 +137,8 @@ The extension points currently known are:
   run, e.g., the structure search (see :ref:`plugin_calc_backends`);
 - ``calc.parameters.<name>``: additional |calc| parameters (see
   :ref:`plugin_calc_parameters`);
-- ``gui.window.<name>``: windows of the graphical user interface.
+- ``gui.window.<name>``: windows of the graphical user interface (see
+  :ref:`plugin_gui_windows`).
 
 Extensions for extension points that this version of ViPErLEED does not know
 are accepted. They may be used by a newer version of ViPErLEED. Make your
@@ -163,7 +164,8 @@ Information about your plugin
 
 ViPErLEED reads information about a plugin (e.g., its name, version,
 summary, authors, and URLs) from the standard metadata of the package that
-provides it. It uses them, for example, in log messages. Fill in the
+provides it. It uses them, for example, in log messages, and in the
+:guilabel:`About` dialog of :ref:`windows<plugin_gui_windows>`. Fill in the
 ``name``, ``version``, ``description``, ``authors``, and ``urls`` fields of
 the ``[project]`` table of your :file:`pyproject.toml`. Provide a URL for
 reporting problems (e.g., ``Issues``).
@@ -456,6 +458,64 @@ from the values of the main :ref:`PARAMETERS` file, and those given in the
 file of the domain replace them. Backends that run once for all domains
 (i.e., all but phase shifts) receive the parameters of the main calculation:
 they find those of each domain in the ``rpars`` of its ``domainParams``.
+
+
+.. _plugin_gui_windows:
+
+Windows of the graphical user interface
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Extensions with key ``gui.window.<name>`` appear as buttons in the window
+that opens when starting the ViPErLEED graphical user interface. Windows
+of core plugins come first, then those of external plugins, sorted by key.
+With ``--no-plugins``, the windows of external plugins are not shown.
+The target of the entry point must be a subclass of
+``viperleed.gui.window.ViPErLEEDWindow`` (a ``QMainWindow``) that
+can be created without arguments. For example:
+
+.. code-block:: toml
+
+    [project.entry-points.'viperleed.plugins']
+    'gui.window.my_tool' = 'my_plugin.window:MyToolWindow'
+
+Your class may define the following class attributes:
+
+- ``selector_icon``: the path to the image shown on the button, relative to
+  the top-level package of the module that defines the class. For example,
+  ``selector_icon = 'icons/my_tool.png'`` for :file:`my_plugin/icons/my_tool.png`.
+  Include the image in the package data of your plugin. Buttons have no text
+  labels: make the image (about 200×122 pixels) self-explanatory. Without an
+  image, the button shows the name of the extension. The image is loaded from
+  a file on disk: it is not found if your plugin is imported directly from a
+  zip file (a normal installation, e.g., with ``pip``, is never zipped).
+- ``about_text``: optional rich text (a subset of HTML) about your window.
+
+Every window has an :guilabel:`About` menu. For windows of external plugins,
+it shows, separately from the information about ViPErLEED itself, which plugin
+provides the window (name, version, and authors, from the metadata of your
+package), that it is not part of ViPErLEED, and where to report problems: the
+URL labelled ``Issues`` (or ``Bug Tracker``, ...), or ``Homepage``. Your
+``about_text`` goes there too. The text of the dialog scrolls if it does not
+fit into the screen.
+
+After creating your window (i.e., after its ``__init__`` returns), the
+selector sets its ``extension`` attribute to the ``Extension`` it was loaded
+from. This also decides whether the window is part of ViPErLEED core
+(``is_core``). Your ``__init__`` may access the dialog (attribute
+``about_dialog``, created when first accessed), e.g., to change its title:
+its text is updated when the extension is set. To change the text about your
+window, set ``about_text`` rather than editing the text of the dialog, which
+is rebuilt then.
+
+If your window reimplements ``closeEvent`` (e.g., to ask whether to save
+changes), it must call ``super().closeEvent(event)`` to accept the event,
+rather than only ``event.accept()``. Otherwise, the :guilabel:`About` dialog
+of the window is not closed together with it, and the selector notices that
+the window was closed only when the window is deleted, rather than at once.
+
+A window that cannot be loaded (e.g., because of a missing dependency) gets
+a disabled button, with the reason in its tooltip. Errors raised while
+creating the window are shown in a message box.
 
 
 .. note::

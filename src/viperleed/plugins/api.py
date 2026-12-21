@@ -24,10 +24,10 @@ load_extensions).
 
 Besides the functions and the NO_PLUGINS_ARG constant defined here, the
 public API comprises the constants CALC_BACKEND, CALC_PARAMETERS,
-GUI_WINDOW (the known extension points), EXTENSION_POINTS and GROUP,
-and the classes DistributionInfo, Extension, PluginLoadError, and
-SkippedExtension. They are defined in the private module _registry:
-always import them from this module.
+GUI_WINDOW (the known extension points), EXTENSION_POINTS, GROUP, and
+PLUGIN_CODE_EXCEPTIONS, and the classes DistributionInfo, Extension,
+PluginLoadError, and SkippedExtension. They are defined in the private
+module _registry: always import them from this module.
 """
 
 __authors__ = (
@@ -44,6 +44,7 @@ __all__ = (
     'GROUP',
     'GUI_WINDOW',
     'NO_PLUGINS_ARG',
+    'PLUGIN_CODE_EXCEPTIONS',
     'DistributionInfo',
     'Extension',
     'PluginLoadError',
@@ -65,6 +66,7 @@ from viperleed.plugins._registry import CALC_PARAMETERS
 from viperleed.plugins._registry import EXTENSION_POINTS
 from viperleed.plugins._registry import GROUP
 from viperleed.plugins._registry import GUI_WINDOW
+from viperleed.plugins._registry import PLUGIN_CODE_EXCEPTIONS
 from viperleed.plugins._registry import DistributionInfo
 from viperleed.plugins._registry import Extension
 from viperleed.plugins._registry import PluginLoadError

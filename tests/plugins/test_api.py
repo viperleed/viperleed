@@ -68,6 +68,13 @@ def _fake_keys(prefix=''):
             if e.distribution.name in fake]
 
 
+@parametrize(exc_type=(KeyboardInterrupt, RuntimeError, SystemExit))
+def test_plugin_code_exceptions(exc_type):
+    """Check which exceptions of plugin code are caught."""
+    caught = issubclass(exc_type, plugins_api.PLUGIN_CODE_EXCEPTIONS)
+    assert caught is (exc_type is not KeyboardInterrupt)
+
+
 class TestClearCache:
     """Tests for the clear_cache function."""
 
