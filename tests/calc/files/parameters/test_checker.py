@@ -42,8 +42,11 @@ class TestDomainSegment:
     def test_no_domains(self, checker, rpars_with_attrs):
         """Check that a domain segment needs DOMAIN."""
         rpars = rpars_with_attrs(RUN=[0, 4])
-        with pytest.raises(ParameterConflictError):
+        with pytest.raises(ParameterConflictError) as exc:
             checker.check_parameter_conflicts(rpars)
+        # Suggest a range, as an explicit 2 warns if the search
+        # backend needs no delta amplitudes
+        assert 'Use RUN = 2-3 for a search' in str(exc.value)
 
     _valid = {
         'domains': ([0, 4], {'a': ('a', ''), 'b': ('b', '')}),
