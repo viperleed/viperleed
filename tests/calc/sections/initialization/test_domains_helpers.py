@@ -361,6 +361,13 @@ class TestMakeDomainWork:
 class TestReadInputsForDomain:
     """Tests for the _read_inputs_for_domain function."""
 
+    _different_version = {  # id: (domain PARAMETERS, quoted lines)
+        'one line': ('TL_VERSION = 1.7.3\n',
+                     "give 'TL_VERSION = 1.7.3'. This is"),
+        'two lines': ('TL_VERSION = 1.7.3\nTL_VERSION = 1.7.6\n',
+                      "give 'TL_VERSION = 1.7.3', 'TL_VERSION = 1.7.6'. "
+                      'These are'),
+        }
     _same_version = {
         'given, same': 'TL_VERSION = 2.0.0\n',
         'not given': '',
@@ -378,6 +385,7 @@ class TestReadInputsForDomain:
                      side_effect=FileNotFoundError)
         mocker.patch.object(Rparams, 'updateDerivedParams')
         domain = mocker.MagicMock()
+        domain.__str__.return_value = 'domain 1'
 
         def _read_params(directory, contents):
             directory.mkdir()
@@ -394,12 +402,16 @@ class TestReadInputsForDomain:
             return domain.rpars
         return _read
 
-    def test_tl_version_different(self, read_main_and_domain, caplog):
+    @parametrize('domain_params,quoted', _different_version.values(),
+                 ids=_different_version)
+    def test_tl_version_different(self, domain_params, quoted,
+                                  read_main_and_domain, caplog):
         """Check that a different TL_VERSION of a domain is ignored."""
         caplog.set_level(logging.WARNING)
-        domain_rpars = read_main_and_domain('TL_VERSION = 1.7.3\n')
+        domain_rpars = read_main_and_domain(domain_params)
         assert domain_rpars.TL_VERSION == '2.0.0'
-        expect_log = 'TL_VERSION = 1.7.3 given in PARAMETERS is ignored'
+        expect_log = (f'The PARAMETERS of domain 1 {quoted} ignored: using '
+                      '2.0.0 from the main PARAMETERS instead.')
         assert expect_log in caplog.text
 
     @parametrize(domain_params=_same_version.values(), ids=_same_version)

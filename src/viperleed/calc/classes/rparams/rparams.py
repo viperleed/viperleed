@@ -350,7 +350,7 @@ class Rparams:
             value = self._to_simple_or_special_param(param_name, param_value)
             setattr(self, param_name, value)
 
-    def inherit_from(self, other, *attributes, override=False, warn=False):
+    def inherit_from(self, other, *attributes, override=False):
         """Copy attributes from another Rparams.
 
         Parameters
@@ -362,11 +362,15 @@ class Rparams:
         override : bool, optional
             Whether the copy should be unconditional, irrespective
             of whether the user gave some values for any attribute.
-        warn : bool, optional
-            Whether to log a warning for each attribute that the user
-            gave with a value different from the one of `other`, and
-            that is overridden. Used only if `override` is True.
-            Default is False.
+
+        Returns
+        -------
+        overridden : dict
+            The attributes that the user gave with a value different
+            from the one of `other`, and that were replaced (i.e.,
+            only if `override` is True). Keys are attribute names,
+            values are tuples (given_value, inherited_value). Callers
+            can use this to tell users that their values are ignored.
 
         Raises
         ------
@@ -376,16 +380,16 @@ class Rparams:
         if not isinstance(other, Rparams):
             raise TypeError(f'{type(self).__name__}.inherit_from requires an '
                             f'Rparams object. Found {type(other).__name__!r}.')
+        overridden = {}
         for attr in attributes:
             user_given = attr in self.readParams
             if user_given and not override:
                 continue
             own_value, other_value = getattr(self, attr), getattr(other, attr)
-            if warn and user_given and own_value != other_value:
-                _LOGGER.warning(f'{attr} = {own_value} given in PARAMETERS '
-                                'is ignored. Using the inherited value '
-                                f'{other_value} instead.')
+            if user_given and own_value != other_value:
+                overridden[attr] = own_value, other_value
             setattr(self, attr, copy.deepcopy(other_value))
+        return overridden
 
     def total_energy_range(self):
         """Return the total overlapping energy range of experiment and

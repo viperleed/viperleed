@@ -969,8 +969,19 @@ def _read_inputs_for_domain(domain, main_rpars):
     must_be_identical = (
         'TL_VERSION',
         )
-    rpars.inherit_from(main_rpars, *must_be_identical,
-                       override=True, warn=True)
+    overridden = rpars.inherit_from(main_rpars, *must_be_identical,
+                                    override=True)
+    for param, (_, inherited) in overridden.items():
+        # Quote what the user wrote, with any flags: the value
+        # interpreted may not read like the line in PARAMETERS
+        lines = [' '.join(s for s in (a.parameter, a.flags_str) if s)
+                 + f' = {a.values_str}'
+                 for a in rpars.readParams[param]]
+        ignored = 'This is' if len(lines) == 1 else 'These are'
+        logger.warning(f'The PARAMETERS of {domain} give '
+                       + ', '.join(repr(line) for line in lines)
+                       + f'. {ignored} ignored: using {inherited} from '
+                       'the main PARAMETERS instead.')
     slab.full_update(rpars)
     rpars.fileLoaded['POSCAR'] = True
     rpars.updateDerivedParams()

@@ -215,13 +215,11 @@ class TestGetFortranCompGfortran:  # pylint: disable=too-few-public-methods
 class TestInheritFrom:
     """Tests for Rparams.inherit_from."""
 
-    _cases = {  # id: (user_given, override, warn, expect_version, logs)
-        'not given': (False, False, False, '2.0.0', False),
-        'not given, override and warn': (False, True, True, '2.0.0', False),
-        'given': (True, False, False, '1.7.3', False),
-        'given, override': (True, True, False, '2.0.0', False),
-        'given, override and warn': (True, True, True, '2.0.0', True),
-        'given, warn only': (True, False, True, '1.7.3', False),
+    _cases = {  # id: (user_given, override, expect_version, overridden)
+        'not given': (False, False, '2.0.0', False),
+        'not given, override': (False, True, '2.0.0', False),
+        'given': (True, False, '1.7.3', False),
+        'given, override': (True, True, '2.0.0', True),
         }
 
     @fixture(name='own_and_other')
@@ -233,18 +231,20 @@ class TestInheritFrom:
         return own, other
 
     @parametrize(case_=_cases.values(), ids=_cases)
-    def test_copy(self, case_, own_and_other, caplog):
-        """Check which values are copied, and when a warning is logged."""
-        user_given, override, warn, expect, logs = case_
+    def test_copy(self, case_, own_and_other):
+        """Check which values are copied, and which are reported."""
+        user_given, override, expect, is_overridden = case_
         own, other = own_and_other
         if user_given:
             own.readParams['TL_VERSION'].append(
                 Assignment('1.7.3', 'TL_VERSION')
                 )
-        caplog.set_level(logging.WARNING)
-        own.inherit_from(other, 'TL_VERSION', override=override, warn=warn)
+        overridden = own.inherit_from(other, 'TL_VERSION', override=override)
         assert own.TL_VERSION == expect
-        assert bool(caplog.text) == logs
+        expect_overridden = (
+            {'TL_VERSION': ('1.7.3', '2.0.0')} if is_overridden else {}
+            )
+        assert overridden == expect_overridden
 
     def test_deep_copy(self, own_and_other):
         """Check that inherited values are copies."""
@@ -258,14 +258,14 @@ class TestInheritFrom:
         with pytest.raises(TypeError, match='requires an Rparams'):
             Rparams().inherit_from(object(), 'TL_VERSION')
 
-    def test_same_value_no_warning(self, own_and_other, caplog):
-        """Check that overriding the same value logs no warning."""
+    def test_same_value_not_reported(self, own_and_other):
+        """Check that overriding with the same value reports nothing."""
         own, other = own_and_other
         own.TL_VERSION = Version('2.0.0')
         own.readParams['TL_VERSION'].append(Assignment('2.0.0', 'TL_VERSION'))
-        caplog.set_level(logging.WARNING)
-        own.inherit_from(other, 'TL_VERSION', override=True, warn=True)
-        assert not caplog.text
+        overridden = own.inherit_from(other, 'TL_VERSION', override=True)
+        assert not overridden
+
 
 @parametrize(case=_INFERRED_LMAX.values(), ids=_INFERRED_LMAX)
 def test_update_derived_lmax(case, tmp_path, caplog):
