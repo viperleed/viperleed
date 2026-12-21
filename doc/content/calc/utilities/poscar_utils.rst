@@ -319,10 +319,10 @@ unit cell basis vectors in the POSCAR file, not the scaling factor (line 2).
 
 **Additional Options**
 
-- ``scaling``: (required) One or three scaling factors for the unit cell. If
-  three values are given, the scaling factors are applied to the |a|, |b|, and
-  |c| vectors, respectively. If only one value is given, an isotropic scaling
-  is applied.
+- ``scaling``: (required) One or three positive, finite scaling factors for
+  the unit cell. If three values are given, the scaling factors are applied
+  to the |a|, |b|, and |c| vectors, respectively. If only one value is given,
+  an isotropic scaling is applied.
 
 .. _poscar_utils_sort_by_z:
 
