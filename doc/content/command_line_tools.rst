@@ -130,7 +130,8 @@ a display.
 ``viperleed plugins`` lists the extensions to ViPErLEED found in the
 installed packages, both those of core and those of external
 :ref:`plugins<plugins>`, as well as the extensions that are
-skipped, and why. See :ref:`list_plugins` for an example.
+skipped, and why. It also gives the URL of the documentation of each package
+listed, if the package has one. See :ref:`list_plugins` for an example.
 
     .. argparse::
         :module: viperleed.cli

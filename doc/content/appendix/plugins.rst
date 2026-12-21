@@ -64,8 +64,9 @@ extensions are neither used nor imported, and they are listed as skipped by
 Listing the installed plugins
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-To see which extensions ViPErLEED finds, which package provides them, and
-which ones are skipped (and why), run
+To see which extensions ViPErLEED finds, which package provides them, which
+ones are skipped (and why), and where the packages that provide them are
+documented, run
 
 .. code-block:: bash
 
@@ -90,7 +91,11 @@ For example
         gui.window.viewer = some_plugin.gui:Viewer
             from some-plugin 1.0 (external)
             skipped: keys differ only in case: 'gui.window.Viewer', 'gui.window.viewer'
+    Documentation:
+        some-plugin: https://example.org/some-plugin/docs
 
+The last part lists, once, each package that gives the URL of its
+documentation in its metadata (here, only ``some-plugin``), with the URL.
 Pass ``--prefix`` to list only some of the extensions (e.g.,
 ``--prefix calc.backend``), ``--load`` to also import each extension and
 report those that cannot be loaded, and ``--no-plugins`` to see what is
@@ -442,7 +447,9 @@ one of the backends of the package is selected.
 
 The parameters of a plugin are used only if, for at least one role, the
 backend selected via :ref:`BACKEND` comes from the same Python package as the
-``PluginParameters`` subclass. Otherwise, they are ignored with a warning.
+``PluginParameters`` subclass. Otherwise, they are ignored with a warning,
+which gives the URL of the documentation of your package (labelled
+``Documentation`` or ``Docs``), if any.
 Parameters of plugins that clash with a parameter of ViPErLEED (also with
 one that ViPErLEED no longer has, which stays reserved), or with a parameter
 of another plugin (by name or by alias), are skipped with a warning,
@@ -493,8 +500,10 @@ Your class may define the following class attributes:
 Every window has an :guilabel:`About` menu. For windows of external plugins,
 it shows, separately from the information about ViPErLEED itself, which plugin
 provides the window (name, version, and authors, from the metadata of your
-package), that it is not part of ViPErLEED, and where to report problems: the
-URL labelled ``Issues`` (or ``Bug Tracker``, ...), or ``Homepage``. Your
+package), that it is not part of ViPErLEED, where its documentation is (the
+URL labelled ``Documentation``, or ``Docs``, if any), and where to report
+problems: the URL labelled ``Issues`` (or ``Bug Tracker``, ...), or
+``Homepage``. Labels are compared ignoring case, spaces, and punctuation. Your
 ``about_text`` goes there too. The text of the dialog scrolls if it does not
 fit into the screen.
 
