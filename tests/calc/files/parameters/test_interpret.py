@@ -235,7 +235,23 @@ class TestInterpretPluginParameters:
         assert not rpars.backend_settings
         assert 'FAKE_BOOL is ignored' in caplog.text
         assert "plugin 'fake' (from fake-plugin-fake 1.0)" in caplog.text
+        assert 'documentation' not in caplog.text
         assert rpars.halt == 1
+
+    def test_not_selected_documentation(self, rpars, fake_plugin_parameters,
+                                        caplog):
+        """Check the pointer to the docs of an ignored plugin."""
+        # Same plugin as for rpars, now with a documentation URL
+        fake_plugin_parameters(
+            Project_URL=('Issues, https://example.org/issues',
+                         'Documentation, https://example.org/docs'),
+            )
+        caplog.set_level(logging.WARNING)
+        self._add(rpars, 'FAKE_BOOL', 'yes')
+        parameters.interpret(rpars)
+        assert 'FAKE_BOOL is ignored' in caplog.text
+        assert ('BACKEND <role> = <name>. See the documentation of '
+                'fake-plugin-fake at https://example.org/docs.') in caplog.text
 
     @pytest.mark.usefixtures('uses_plugin')
     def test_order(self, rpars):

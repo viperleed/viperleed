@@ -221,10 +221,12 @@ def factory_fake_plugin_parameters(fake_plugins):
     True. The same distribution also provides search backend
     <name>search (as made by fake_backend), which is not imported by
     the factory. `source`, if given, is the whole source code of the
-    module of the parameters, used as it is.
+    module of the parameters, used as it is. Other keyword arguments
+    are metadata of the distribution of an external plugin (see
+    FakePluginEnvironment.add_distribution).
     """
     def _make(name='fake', prefix='FAKE_', dist=None, *, source=None,
-              core=False):
+              core=False, **meta):
         if source is None:
             source = _FAKE_PLUGIN_PARAMETERS_SOURCE.substitute(
                 name=name,
@@ -248,7 +250,8 @@ def factory_fake_plugin_parameters(fake_plugins):
             fake_plugins.add_core(entry_points)
         else:
             fake_plugins.add_distribution(dist or f'fake-plugin-{name}',
-                                          entry_points)
+                                          entry_points,
+                                          **meta)
         return modules
     return _make
 
