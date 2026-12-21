@@ -182,7 +182,8 @@ class MergePoscarsCLI(_PoscarStreamCLI, cli_name='merge'):
         for i, slab in enumerate(slabs[:-1]):
             this_ucell = slab.ucell
             other_ucells = [other_slab.ucell for other_slab in slabs[i:]]
-            if not np.allclose(other_ucells, this_ucell, atol=args.eps_cell):
+            if not np.allclose(other_ucells, this_ucell,
+                               atol=args.eps_cell, rtol=0):
                 self.parser.error('Files do not have the same unit cell. '
                                   'Use --eps-cell to increase tolerance.')
         return slabs

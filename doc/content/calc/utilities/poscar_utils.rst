@@ -222,8 +222,8 @@ are closer than ``--eps-collision``, including periodic images along the
 
 **Additional Options**
 
-- ``--eps-cell``: tolerance for checking that the unit cell dimensions of the
-  input files are the same (default: 1e-1)
+- ``--eps-cell``: maximum element-wise difference in the unit cell vectors
+  (in Å) of the input files (default: 1e-3)
 - ``--eps-collision``: minimum distance between atoms from different input
   slabs, in Å (default: 0.1)
 
