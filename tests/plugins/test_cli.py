@@ -29,13 +29,26 @@ from viperleed.plugins.cli import PluginsCLI
 _CORE = 'from viperleed 9.9 (core)'
 _PLUGIN = 'from some-plugin 1.2 (external)'
 _OTHER = 'from other-plugin 3.4 (external)'
+_PLUGIN_DOCS = 'https://plugin.example.org/docs'
+_OTHER_DOCS = 'https://other.example.org'
+_DOCUMENTATION = (
+    'Documentation:',
+    f'    other-plugin: {_OTHER_DOCS}',
+    f'    some-plugin: {_PLUGIN_DOCS}',
+    )
 
 
-def _distribution(name, version):
-    """Return a fake distribution with `name` and `version`."""
+def _distribution(name, version, *urls):
+    """Return a fake distribution with `name`, `version`, and `urls`.
+
+    Each of `urls` is a 'label, URL' string, like in the Project-URL
+    entries of the metadata.
+    """
     metadata = Message()
     metadata['Name'] = name
     metadata['Version'] = version
+    for url in urls:
+        metadata['Project-URL'] = url
     return SimpleNamespace(metadata=metadata)
 
 
@@ -46,9 +59,11 @@ class _Target:  # pylint: disable=too-few-public-methods
 @fixture(name='fake_entry_points', autouse=True)
 def fixture_fake_entry_points(mocker):
     """Replace the entry points of the environment with fake ones."""
-    core = _distribution('viperleed', '9.9')
-    plugin = _distribution('some-plugin', '1.2')
-    other = _distribution('other-plugin', '3.4')
+    core = _distribution('viperleed', '9.9', 'Homepage, https://core.org')
+    plugin = _distribution('some-plugin', '1.2',
+                           'Issues, https://plugin.example.org/issues',
+                           f'Documentation, {_PLUGIN_DOCS}')
+    other = _distribution('other-plugin', '3.4', f'docs, {_OTHER_DOCS}')
     # Like the import of a module with a missing dependency
     fail_import = mocker.Mock(
         side_effect=ImportError('No module named plugin_dependency')
@@ -82,6 +97,11 @@ def _run(*args):
 class TestPluginsCLI:
     """Tests for the PluginsCLI class."""
 
+    _documentation = {  # prefix: expected documentation lines
+        'all': ('', _DOCUMENTATION),
+        'none': ('calc.backend.search.core', ()),
+        'one': ('gui', ('Documentation:', f'    some-plugin: {_PLUGIN_DOCS}')),
+        }
     _prefixes = {  # prefix: listed keys, skipped keys
         'calc': (['calc.backend.search.core',
                   'calc.backend.search.plugin'],
@@ -89,6 +109,16 @@ class TestPluginsCLI:
         'gui': (['gui.window.broken'], []),
         'none': ([], []),
         }
+
+    @parametrize('prefix,expect', _documentation.values(),
+                 ids=_documentation)
+    def test_documentation(self, prefix, expect, capsys):
+        """Check the documentation URLs of the providers listed."""
+        _run('--prefix', prefix)
+        output = capsys.readouterr().out
+        _, title, documentation = output.partition('Documentation:')
+        lines = f'{title}{documentation}'.splitlines()
+        assert lines == list(expect)
 
     def test_list(self, capsys):
         """Check the list of all extensions, and of the skipped ones."""
@@ -110,6 +140,7 @@ class TestPluginsCLI:
             '    invalid = pl.mod:E',
             f'        {_PLUGIN}',
             '        skipped: invalid key',
+            *_DOCUMENTATION,
             ]
 
     def test_load(self, capsys):
@@ -164,6 +195,7 @@ class TestPluginsCLI:
             '    calc.backend.search.plugin = pl.mod:B',
             f'        {_PLUGIN}',
             disabled,
+            *_DOCUMENTATION,
             ]
 
     def test_nothing_found(self, capsys):
