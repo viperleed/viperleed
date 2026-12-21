@@ -5,11 +5,16 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2026-12-21'
 __license__ = 'GPLv3+'
 
+from collections import Counter
+
 import numpy as np
 from numpy.testing import assert_allclose
 import pytest
-from pytest_cases import parametrize
+from pytest_cases import parametrize, parametrize_with_cases
 
+from tests.calc.poscar_slabs import CasePOSCARSlabs
+from tests.calc.tags import CaseTag as Tag
+from tests.helpers import POSCAR_PATH
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.classes.rparams.special.layer_cuts import LayerCuts
 from viperleed.calc.files import poscar
@@ -109,6 +114,103 @@ def test_write_poscar_min_transforms_layer_cuts(
 class TestDetectBulkCLI:
     """Exercise bulk detection, cropping, and reported parameters."""
 
+    @parametrize_with_cases(
+        'test_case', cases=CasePOSCARSlabs, has_tag=Tag.BULK_PROPERTIES
+    )
+    def test_existing_poscar(
+        self, test_case, tmp_path, monkeypatch, mocker, capsys
+    ):
+        """Check the reference bulk properties of repository POSCARs."""
+        _, rpars, info = test_case
+        bulk_info = info.bulk_properties
+        input_file = POSCAR_PATH / info.poscar.name
+        original = poscar.read(input_file)
+        monkeypatch.chdir(tmp_path)
+        # Decline an extra layer cut for narrow gaps, consistently with
+        # the reference cases' default 1.2 A cutoff.
+        mocker.patch(
+            'builtins.input',
+            side_effect=[
+                str(input_file),
+                str(bulk_info.bulk_like_below),
+                str(float(rpars.SYMMETRY_EPS)),
+                'n',
+                '',
+            ],
+        )
+
+        assert DetectBulkCLI()([]) == 0
+
+        bulk = poscar.read(tmp_path / 'POSCAR_bulk')
+        minimal = poscar.read(tmp_path / 'POSCAR_min')
+        parameters = _reported_parameters(capsys.readouterr().out)
+        repeat = read_vector(parameters['BULK_REPEAT'])
+        cuts = LayerCuts.from_string(parameters['LAYER_CUTS'])
+        n_bulk_layers = int(parameters['N_BULK_LAYERS'])
+
+        # Use the same tolerance as the slab bulk-repeat tests for
+        # comparison with the known repeat of each real structure.
+        assert_allclose(
+            bulk.c_vector,
+            bulk_info.bulk_repeat,
+            atol=float(0.2 * rpars.SYMMETRY_EPS),
+            rtol=0,
+        )
+        assert bulk.n_atoms == bulk_info.n_bulk_atoms
+        # PARAMETERS writes repeat-vector components to five decimals.
+        assert_allclose(
+            repeat, bulk.c_vector, atol=5e-6 + GEOMETRY_ATOL, rtol=0
+        )
+
+        assert n_bulk_layers == len(cuts) == len(bulk_info.bulk_cuts)
+        cropped_rpars = Rparams()
+        cropped_rpars.LAYER_CUTS = cuts
+        cropped_rpars.N_BULK_LAYERS = n_bulk_layers
+        minimal.create_layers(cropped_rpars)
+        assert len(minimal.bulk_layers) == n_bulk_layers
+        assert minimal.n_layers == n_bulk_layers + 1
+
+        # The surface POSCAR may contain several primitive bulk cells
+        # in-plane, e.g. two cells in the magnetite case.
+        expected_bulk = {
+            el: count * info.poscar.n_cells
+            for el, count in bulk.n_per_elem.items()
+        }
+        expected_surface = Counter(
+            atom.el
+            for atom in original
+            if atom.pos[2] > bulk_info.bulk_like_below
+        )
+        assert dict(Counter(atom.el for atom in minimal.bulk_atoms)) == (
+            expected_bulk
+        )
+        assert minimal.n_per_elem == Counter(expected_bulk) + expected_surface
+
+        # Cropping must preserve the in-plane lattice and translate all
+        # retained atoms rigidly in Cartesian space.
+        assert_allclose(
+            minimal.ab_cell, original.ab_cell, atol=GEOMETRY_ATOL, rtol=0
+        )
+        origin = 1 - minimal.c_vector[2] / original.c_vector[2]
+        retained = [atom for atom in original if atom.pos[2] > origin]
+        assert [atom.el for atom in minimal] == [atom.el for atom in retained]
+        assert_allclose(
+            [minimal.ucell @ atom.pos for atom in minimal],
+            [
+                original.ucell @ atom.pos - origin * original.c_vector
+                for atom in retained
+            ],
+            atol=GEOMETRY_ATOL,
+            rtol=0,
+        )
+        top_cut = max(token.value for token in cuts)
+        assert_allclose(
+            top_cut * minimal.c_vector[2],
+            bulk.c_vector[2],
+            atol=GEOMETRY_ATOL,
+            rtol=0,
+        )
+
     def test_minimal_bulk_repeat(
         self, make_simple_slab, tmp_path, monkeypatch, mocker, capsys
     ):
@@ -177,3 +279,60 @@ class TestDetectBulkCLI:
         assert 'No repeat vector was found' in capsys.readouterr().out
         assert not (tmp_path / 'POSCAR_bulk').exists()
         assert not (tmp_path / 'POSCAR_min').exists()
+
+    def test_keep_two_bulk_layers_with_large_surface_gap(
+        self, make_simple_slab, tmp_path, monkeypatch, mocker, capsys
+    ):
+        """Retain a complete repeat when the surface gap is wide."""
+        # A 3 A repeat containing two bulk layers, at z=2, 3, 5, 6,
+        # 8, 9 A. The surface atoms at 13 and 15 A leave a 4 A gap.
+        slab = make_simple_slab(
+            'Ag',
+            [
+                (0.2, 0.3, z)
+                for z in (0.1, 0.15, 0.25, 0.3, 0.4, 0.45, 0.65, 0.75)
+            ],
+            (0, 0, 20),
+        )
+        monkeypatch.chdir(tmp_path)
+        poscar.write(slab, filename='POSCAR')
+        mocker.patch(
+            'builtins.input', side_effect=['', '0.5', '0.01', 'y', '']
+        )
+
+        exit_code = DetectBulkCLI()([])
+
+        assert exit_code == 0
+        bulk = poscar.read(tmp_path / 'POSCAR_bulk')
+        assert bulk.n_per_elem == {'Ag': 2}
+        assert_allclose(
+            bulk.ucell, np.diag([2, 2, 3]), atol=GEOMETRY_ATOL, rtol=0
+        )
+        minimal = poscar.read(tmp_path / 'POSCAR_min')
+        assert minimal.n_per_elem == {'Ag': 4}
+        # In the retained repeat the interior cut separates the two
+        # bulk layers halfway between their original z=8 and 9 A.
+        coordinates = sorted(
+            (minimal.ucell @ atom.pos for atom in minimal),
+            key=lambda pos: pos[2],
+        )
+        assert_allclose(
+            np.diff(np.asarray(coordinates), axis=0),
+            [(0, 0, 1), (0, 0, 4), (0, 0, 2)],
+            atol=GEOMETRY_ATOL,
+            rtol=0,
+        )
+        parameters = _reported_parameters(capsys.readouterr().out)
+        assert int(parameters['N_BULK_LAYERS']) == 2
+        cuts = LayerCuts.from_string(parameters['LAYER_CUTS'])
+        cut_heights = sorted(
+            token.value * minimal.c_vector[2] for token in cuts
+        )
+        assert_allclose(
+            cut_heights[0],
+            (coordinates[0][2] + coordinates[1][2]) / 2,
+            atol=GEOMETRY_ATOL,
+            rtol=0,
+        )
+        assert_allclose(cut_heights[1], 3, atol=GEOMETRY_ATOL, rtol=0)
+        assert coordinates[1][2] < cut_heights[1] < coordinates[2][2]

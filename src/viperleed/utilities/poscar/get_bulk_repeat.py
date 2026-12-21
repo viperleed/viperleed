@@ -16,16 +16,18 @@ __created__ = '2019-12-16'
 __license__ = 'GPLv3+'
 
 import copy
+import math
 
 import numpy as np
 
 from viperleed.calc.classes.atom_containers import AtomList
 from viperleed.calc.classes.rparams.rparams import Rparams
+from viperleed.calc.classes.rparams.special.layer_cuts import LayerCuts
 from viperleed.calc.classes.slab import NoBulkRepeatError
 from viperleed.calc.files import poscar
+from viperleed.calc.files.parameters.write import ModifiedParameterValue
 from viperleed.calc.lib.woods_notation import writeWoodsNotation
 from viperleed.cli_base import ViPErLEEDCLI
-
 
 _BULK_DIST_ENOUGH = 1.2
 _BULK_DIST_SMALL = 0.7
@@ -43,8 +45,8 @@ def ask_user_bulk_cut():
         except ValueError:
             print('Failed to convert input to float.')
             continue
-        if not 0 <= cut < 1:
-            print('Error: c value has to be between 0 and 1.')
+        if not 0 < cut < 1:
+            print('Error: c value has to be strictly between 0 and 1.')
             cut = -1.0
     return cut
 
@@ -83,8 +85,9 @@ def ask_user_symmetry_eps():
         except ValueError:
             print('Could not convert value to float.')
             continue
-        if eps < 0:
-            print('Value must be non-negative.')
+        if not math.isfinite(eps) or eps <= 0:
+            print('Value must be positive and finite.')
+            eps = -1.0
     return eps
 
 
@@ -114,17 +117,53 @@ def read_user_poscar():
     return slab
 
 
+def _minimal_bulk_cuts(slab, rpars, cut, bulk_cuts):
+    """Return the origin and cuts for one retained bulk repeat."""
+    frac_atoms_z = [at.pos[2] for at in slab]
+    bulk_positions = [f for f in frac_atoms_z if f <= cut]
+    frac_topmost_bulk = max(bulk_positions)
+    frac_bottom_slab = min(f for f in frac_atoms_z if f > cut)
+    frac_bulk_c = abs(np.linalg.solve(slab.ucell, rpars.BULK_REPEAT)[2])
+
+    # detect_bulk returns cuts surrounding and within the lowest repeat.
+    # Translate them to the highest repeat below the user-supplied cut.
+    top_cut = bulk_cuts[0]
+    n_repeats = math.floor((frac_topmost_bulk - top_cut) / frac_bulk_c) + 1
+    repeat_shift = n_repeats * frac_bulk_c
+    repeat_start = top_cut + repeat_shift - frac_bulk_c
+
+    # The new origin and the cut one repeat above it must lie in the
+    # respective gaps around the highest complete repeat. Usually the
+    # midpoint of the surface gap works, but a wide gap could otherwise
+    # cause us to crop off atoms belonging to that repeat.
+    first_retained = min(f for f in bulk_positions if f > repeat_start)
+    last_removed = max(
+        (f for f in bulk_positions if f <= repeat_start), default=-math.inf
+    )
+    lower_bound = max(last_removed, frac_topmost_bulk - frac_bulk_c)
+    upper_bound = min(first_retained, frac_bottom_slab - frac_bulk_c)
+    if lower_bound >= upper_bound:
+        raise ValueError('Cannot retain a complete bulk repeat below the cut.')
+
+    new_zero = (frac_topmost_bulk + frac_bottom_slab) / 2 - frac_bulk_c
+    if not lower_bound < new_zero < upper_bound:
+        new_zero = (lower_bound + upper_bound) / 2
+
+    new_c_scale = 1 - new_zero
+    # The top cut is exactly one repeat above the origin. Internal cuts
+    # keep their phase with the retained bulk layers, independently of
+    # the surface-bulk spacing.
+    new_cuts = [frac_bulk_c / new_c_scale]
+    new_cuts.extend(
+        (c + repeat_shift - new_zero) / new_c_scale for c in bulk_cuts[1:]
+    )
+    return new_zero, LayerCuts.from_value(new_cuts)
+
+
 def write_poscar_min(slab, rpars, cut, bulk_cuts):
     """Write to file a POSCAR with one bulk cell only at the bottom."""
-    # Crop off all the atoms at the bottom, leaving only one bulk cell
     slab = copy.deepcopy(slab)
-    frac_atoms_z = [at.pos[2] for at in slab]
-    frac_topmost_bulk = max(f for f in frac_atoms_z if f <= cut)
-    frac_bottom_slab = min(f for f in frac_atoms_z if f > cut)
-    dist_to_slab = abs(frac_bottom_slab - frac_topmost_bulk)
-    frac_bulk_c = abs(np.linalg.inv(slab.ucell).dot(rpars.BULK_REPEAT)[2])
-
-    new_zero = frac_topmost_bulk + dist_to_slab / 2 - frac_bulk_c
+    new_zero, bulk_cuts = _minimal_bulk_cuts(slab, rpars, cut, bulk_cuts)
     slab.atlist = AtomList(at for at in slab if at.pos[2] > new_zero)
     slab.update_element_count()   # update the number of atoms per element
 
@@ -134,9 +173,6 @@ def write_poscar_min(slab, rpars, cut, bulk_cuts):
     slab.update_cartesian_from_fractional()
     slab.c_vector[:] *= 1 - new_zero
     slab.update_fractional_from_cartesian()
-
-    # Finally, convert the cut positions
-    bulk_cuts = [round(c - new_zero, 3) for c in bulk_cuts]
 
     # write POSCAR_min
     slab.sort_original()
@@ -149,9 +185,10 @@ def write_poscar_min(slab, rpars, cut, bulk_cuts):
 
     # print info
     print('\nParameters found:')
-    print(f'BULK_REPEAT = xyz{rpars.BULK_REPEAT}')
+    repeat = ModifiedParameterValue('BULK_REPEAT', rpars, original=None)
+    print(f'BULK_REPEAT = xyz{repeat.fmt_value}')
     print(f'N_BULK_LAYERS = {len(bulk_cuts)}')
-    print(f'LAYER_CUTS = {" ".join(bulk_cuts)}   ! etc.')
+    print(f'LAYER_CUTS = {bulk_cuts}   ! etc.')
     input('Program finished, exit with return')
 
 
