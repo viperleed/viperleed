@@ -76,6 +76,7 @@ class AttachBulkCLI(ViPErLEEDCLI, cli_name='attach_bulk'):
         except OSError:
             logging.error('Exception while writing combined POSCAR:',
                           exc_info=True)
+            return 2
         # pylint: disable-next=logging-format-interpolation
         logging.info(_LOG_TAIL.format(logname=logname,
                                       now=_now(),
