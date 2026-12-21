@@ -662,6 +662,24 @@ class TestDomainRefcalcFlags:
         assert rpars.runHistory == [0, 2, 3, 31, 12, 1, 11, 2, 3, 31, 12]
         assert refcalcs == [['A']]
 
+    @parametrize('run', ([0, 4], [0, 3]), ids=('4', '3'))
+    def test_inserted_refcalc_no_deltas(self, run, rpars, refcalcs,
+                                        fake_backend, caplog, mocker):
+        """Check the inserted refcalc if the search needs no deltas."""
+        fake_backend('search', requires_deltas=False, supports_domains=True)
+        mocker.patch(f'{_MODULE}._check_exceeds_tl_limit', return_value=True)
+        rpars.BACKEND['search'] = 'fake'
+        rpars.fileLoaded['EXPBEAMS'] = True
+        rpars.disp_blocks = [('lines', 'block 1'), ('lines', 'block 2')]
+        rpars.MAX_TL_DISPLACEMENT.action = MaxTLAction.REFCALC
+        rpars.RUN = run[:]
+        caplog.set_level('INFO')
+        exit_code, _ = section_loop(rpars, mocker.MagicMock())
+        assert exit_code == 0
+        assert rpars.runHistory == [0, 3, 31, 12, 1, 11, 3, 31, 12]
+        assert refcalcs == [['A', 'B']]
+        assert 'A new reference calculation will be performed' in caplog.text
+
 
 @pytest.mark.usefixtures('patch_common')
 class TestDomainMaxTLDisplacement:
