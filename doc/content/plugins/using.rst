@@ -22,6 +22,13 @@ their extensions is actually used.
 The documentation of each part of ViPErLEED describes how to use what
 plugins add to it: see :ref:`calc_plugins`.
 
+Windows that plugins add to the graphical user interface appear as buttons in
+the window that opens when starting it (see :ref:`viperleed gui<cli_gui>`),
+after those of ViPErLEED itself. If a window cannot be loaded, its button is
+disabled, and its tooltip says why. The :guilabel:`About` menu of a window of
+an external plugin says which plugin provides the window, and where to report
+problems.
+
 ViPErLEED skips (with a warning in the log) extensions that cannot be loaded,
 for example because of a missing dependency of the plugin, as well as
 extensions that clash with others (see :ref:`plugin_clashes`).
