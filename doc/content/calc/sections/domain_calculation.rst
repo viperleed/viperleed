@@ -262,8 +262,6 @@ each domain.
    -  :ref:`BULKDOUBLING_EPS<bulkdoubleeps>`
    -  :ref:`BULKDOUBLING_MAX<bulkdoubleiter>`
    -  :ref:`PHASESHIFT_EPS<phaseshiftmin>`
-   -  :ref:`BACKEND<backend>` for ``phaseshifts`` (the backends of the
-      other roles are always those of the main file)
 
 :ref:`ATTENUATION_EPS<attenuation_eps>` is not inherited. The value in
 the main file selects the beams of the whole calculation, the one in a
@@ -275,9 +273,18 @@ file only and applies to all domains; a value in the |PARAMETERS| file
 of a domain is ignored with a warning.
 
 .. versionchanged:: 0.16.0
-    These parameters can be given in the main PARAMETERS file, and are
-    inherited by the domains. Earlier, they were ignored there, and each
-    domain used its own value or the default.
+    The parameters listed above can be given in the main PARAMETERS
+    file, and are inherited by the domains. Earlier, they were ignored
+    there, and each domain used its own value or the default.
+
+Each domain uses the :ref:`BACKEND<backend>` selections of the main
+file (this is not noted in the |PARAMETERS| file of the domain). Phase
+shifts are calculated separately for each domain: the |PARAMETERS|
+file of a domain can select a different ``phaseshifts`` backend, which
+is used for that domain only. The backends of all other roles perform
+the calculations for all domains at once: a different one in the
+|PARAMETERS| file of a domain is ignored with a warning, and the one
+of the main file is used.
 
 
 The DISPLACEMENTS file for domains
