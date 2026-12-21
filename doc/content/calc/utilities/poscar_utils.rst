@@ -203,15 +203,16 @@ merge
 =====
 
 Merges two or more POSCAR files into one.
-All files must have the same unit cell dimensions (within a tolerance defined
-by the ``--eps`` option).
+All files must have the same unit cell vectors (within a tolerance defined
+by the ``--eps-cell`` option). The output uses the unit cell of the first file
+and preserves the input fractional coordinates.
 
 The resultant POSCAR file will contain all atoms from all input files. This
 can be used to stitch together superstructures and a bulk cell, for example.
 
-The utility raises an error if any two atoms are closer than
-``--eps-collision``. This can also be used to check if atoms from different
-slabs (with the same unit cell dimensions) are in the same positions.
+The utility raises an error if any two atoms from different input slabs
+are closer than ``--eps-collision``, including periodic images along the
+|a| and |b| vectors. The |c| direction is treated as nonperiodic.
 
 **Usage**
 
@@ -223,8 +224,8 @@ slabs (with the same unit cell dimensions) are in the same positions.
 
 - ``--eps-cell``: tolerance for checking that the unit cell dimensions of the
   input files are the same (default: 1e-1)
-- ``--eps-collision``: tolerance for checking that no two atoms are closer than
-  this distance (default: 0.1)
+- ``--eps-collision``: minimum distance between atoms from different input
+  slabs, in Å (default: 0.1)
 
 .. _poscar_utils_modify_vacuum:
 

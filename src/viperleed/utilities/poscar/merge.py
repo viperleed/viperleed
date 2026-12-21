@@ -9,13 +9,14 @@ __copyright__ = 'Copyright (c) 2019-2024 ViPErLEED developers'
 __created__ = '2023-08-03'
 __license__ = 'GPLv3+'
 
-from copy import deepcopy
+from itertools import product
+from math import ceil, isfinite
 
 import numpy as np
-from scipy.spatial.distance import cdist
+from scipy.spatial import cKDTree
 
+from viperleed.calc.classes.atom import Atom
 from viperleed.calc.files import poscar
-
 from viperleed.cli_base import minimum_length, positive_float
 from viperleed.utilities.poscar.base import _PoscarStreamCLI
 
@@ -29,7 +30,8 @@ def merge_slabs(slabs, check_collisions=True, eps=1e-5):
         The slab objects to be merged.
     check_collisions : bool, optional
         Whether collisions between atoms in the slabs to be merged
-        should be reported. Default is True.
+        should be reported, including in-plane periodic replicas.
+        Default is True.
     eps : float, optional
         Cartesian tolerance (in angstrom) on the distances between
         pairs of atoms to be considered colliding. Default is 1e-5.
@@ -44,32 +46,80 @@ def merge_slabs(slabs, check_collisions=True, eps=1e-5):
     RuntimeError
         If check_collisions is True, and there are atoms closer
         than `eps` when merging `slabs`.
+    ValueError
+        If collision checking is enabled and `eps` is not positive and
+        finite.
 
     Notes
     -----
-    The atoms of the slabs are currently NOT CORRECTLY UPDATED:
-        Their slab, layer, etc. remain those of `slabs`, and
-        not the corresponding properties of `merged_slab`.
+    The output uses the unit cell of the first slab and preserves the
+    fractional coordinates of all input atoms. Layer, site, symmetry,
+    and displacement information must be recalculated for the combined
+    structure.
     """
-    merged_slab = deepcopy(slabs[0])
-    # Allow duplicate atom.num till we fix
-    # them later with update_atom_numbers()
-    merged_slab.atlist.strict = False
-    for slab in slabs[1:]:
-        if check_collisions:
-            # check for collisions
-            dists = cdist([at.cartpos for at in merged_slab],
-                          [at.cartpos for at in slab])
-            if np.any(dists < eps):
-                raise RuntimeError('Distance between atoms in different '
-                                   f'slabs is smaller than eps={eps}.')
-        merged_slab.atlist.extend(slab)                                         # TODO: Potential issue: The slab (and layer, etc.) of each added atom is NOT updated. Probably better to use duplicates if this function is to be used anywhere else.
+    if check_collisions and (not isfinite(eps) or eps <= 0):
+        raise ValueError('Collision tolerance must be positive and finite.')
 
-    merged_slab.update_atom_numbers()
+    first_slab = slabs[0]
+    merged_slab = type(first_slab)()
+    merged_slab.ucell = first_slab.ucell.copy()
+    merged_slab.ucell_ori = merged_slab.ucell.copy()
+    merged_slab.poscar_scaling = first_slab.poscar_scaling
+    # Keep the declared element order of the input POSCARs,
+    # independently of any sorting of their atom lists.
+    merged_slab.n_per_elem = dict.fromkeys(
+        (el for slab in slabs for el in slab.elements), 0
+    )
+
+    for slab in slabs:
+        if check_collisions and merged_slab.n_atoms and slab.n_atoms:
+            _check_collisions(merged_slab, slab, eps)
+        for atom in slab:
+            new_atom = Atom(
+                atom.el, atom.pos.copy(), merged_slab.n_atoms + 1, merged_slab
+            )
+            merged_slab.atlist.append(new_atom)
+
     merged_slab.update_element_count()
+    merged_slab.update_atom_numbers()
     merged_slab.update_cartesian_from_fractional()
-    merged_slab.atlist.strict = True
     return merged_slab
+
+
+def _check_collisions(merged_slab, slab, eps):
+    """Check collisions including in-plane periodic images."""
+    ucell = merged_slab.ucell
+
+    def _cartesian(slab_to_check):
+        # atom.cartpos has a different surface-relative origin in each
+        # slab. Fold a and b only, in the common output-cell frame.
+        fractional = np.array([atom.pos for atom in slab_to_check])
+        fractional[:, :2] %= 1
+        return fractional @ ucell.T
+
+    tree = cKDTree(_cartesian(merged_slab))
+    slab_cart = _cartesian(slab)
+
+    # Bound the image indices using the dual lattice vectors. If
+    # a Cartesian separation is < eps, each corresponding fractional
+    # component is < eps times the norm of its reciprocal vector.
+    # The folded fractional differences in a and b are already in
+    # (-1, 1). Thus ceil(eps * norm) bounds the required integer shifts,
+    # including for a non-reduced, skewed unit cell.
+    reciprocal_ab = np.linalg.solve(ucell.T, np.eye(3)[:, :2])
+    limits = [
+        ceil(bound) for bound in eps * np.linalg.norm(reciprocal_ab, axis=0)
+    ]
+    image_indices = product(*(range(-n, n + 1) for n in limits))
+    for offset in image_indices:
+        displacement = ucell[:, :2] @ offset
+        distances, _ = tree.query(
+            slab_cart + displacement, distance_upper_bound=eps
+        )
+        if np.any(distances < eps):
+            message = ('Distance between atoms in different slabs is '
+                       f'smaller than eps={eps}.')
+            raise RuntimeError(message)
 
 
 _EPS_CELL_DEFAULT = 1e-3
@@ -104,7 +154,8 @@ class MergePoscarsCLI(_PoscarStreamCLI, cli_name='merge'):
         parser.add_argument(
             '--eps-collision',
             help=('minimum distance (in angstrom) between atoms in '
-                  'different slabs before a collision is detected. '
+                  'different slabs, including in-plane periodic images, '
+                  'before a collision is detected. '
                   f'Default is {_EPS_COLLISION_DEFAULT}'),
             type=positive_float,
             default=_EPS_COLLISION_DEFAULT
