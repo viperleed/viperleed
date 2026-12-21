@@ -36,7 +36,11 @@ attach_bulk
 ===========
 
 Interactive script that takes a slab POSCAR and adds a bulk POSCAR on the
-bottom, expanding the the unit cell in the |c| direction accordingly.
+bottom. The two cells must have matching |a| and |b| vectors, and their |c|
+vectors must point to the same side of the |a|-|b| plane. The output |c|
+vector is the sum of their |c| vectors. The original slab is translated by
+the bulk |c| vector, preserving Cartesian atomic geometry in both
+structures.
 
 **Usage**
 
