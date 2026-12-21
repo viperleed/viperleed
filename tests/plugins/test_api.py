@@ -342,6 +342,52 @@ class TestDistributionInfo:
         'viperleed-jax': False,
         'viperleed_jax': False,
         }
+    _docs = 'https://example.org/docs'
+    _documentation_urls = {  # urls, expected documentation_url
+        'docs': ({'Source': 'src', 'Docs': _docs}, _docs),
+        'documentation': ({'Documentation': _docs}, _docs),
+        'first': ({'docs': _docs, 'Documentation': 'other'}, _docs),
+        'homepage only': ({'Homepage': 'https://example.org'}, ''),
+        'lowercase': ({'documentation': _docs}, _docs),
+        'no urls': ({}, ''),
+        'punctuation': ({'Docs:': _docs}, _docs),
+        'uppercase': ({'DOCUMENTATION': _docs}, _docs),
+        }
+    _find_url = {  # labels, expected URL
+        'many': (('bugtracker', 'issues'), 'tracker'),
+        'none': (('bugs',), ''),
+        'normalized': (('sourcecode',), 'source'),
+        }
+
+    @parametrize('urls,expect',
+                 _documentation_urls.values(),
+                 ids=_documentation_urls)
+    def test_documentation_url(self, urls, expect):
+        """Check which URL is the one of the documentation."""
+        info = DistributionInfo(_PLUGIN, '1.0', urls=urls)
+        assert info.documentation_url == expect
+
+    def test_documentation_url_from_metadata(self, env):
+        """Check that the documentation URL is read from metadata."""
+        module = env.add_module('docs')
+        env.add_distribution(
+            _PLUGIN,
+            {'gui.window.docs': f'{module}:Base'},
+            Project_URL=('Issues, https://example.com/issues',
+                         'Documentation, https://example.com/docs'),
+            )
+        info = plugins_api.get_extension('gui.window.docs').distribution
+        assert info.documentation_url == 'https://example.com/docs'
+
+    @parametrize('labels,expect', _find_url.values(), ids=_find_url)
+    def test_find_url(self, labels, expect):
+        """Check finding a URL by its normalized label."""
+        urls = {'Homepage': 'home',
+                'Source Code': 'source',
+                'Bug-Tracker': 'tracker',
+                'Issues': 'issues'}
+        info = DistributionInfo(_PLUGIN, '1.0', urls=urls)
+        assert info.find_url(labels) == expect
 
     def test_from_distribution(self, env):
         """Check the information read from the metadata."""
