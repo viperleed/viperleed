@@ -519,7 +519,8 @@ def _resolve_domain_segment(rpars, next_block):
         The section to run now: 1 if any domain requires a reference
         calculation, otherwise the first of `next_block`.
     """
-    then = ('delta amplitudes and search' if 2 in next_block
+    then = ('delta amplitudes and search'
+            if Section.DELTAS.value in next_block
             else 'search')
     flagged = [d.name for d in rpars.domainParams if d.refcalc_required]
     if flagged:

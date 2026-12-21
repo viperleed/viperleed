@@ -556,7 +556,7 @@ class TestInitializationSubdomain:
             'experiment_symmetry',
             )
         mocks = {name: mocker.patch(f'{_MODULE}.{name}') for name in to_mock}
-        mocks['phaseshifts backend'] = mocker.patch(
+        mocker.patch(
             f'{_MODULE}.backends.run_backend',
             return_value=('', []),  # First line and phase shifts
             )

@@ -105,7 +105,7 @@ class TestInitializationBeams:
         rpars.TL_VERSION = Version('2.0.0')
         mocks = {name: mocker.patch(f'{_MODULE}.{name}')
                  for name in self._mocked}
-        mocks['phaseshifts backend'] = mocker.patch(
+        mocker.patch(
             f'{_MODULE}.backends.run_backend',
             return_value=('', []),  # First line and phase shifts
             )
