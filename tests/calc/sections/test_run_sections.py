@@ -581,26 +581,40 @@ class TestDomainRefcalcFlags:
         assert exit_code == 0
         assert refcalcs == expect
 
-    _segment = {  # name: (RUN, flagged, history, refcalcs, message)
-        'one flagged': ([0, 4], 'A', [0, 1, 2, 3], [['A']],
-                        'reference calculations for domains A, then'),
-        'none flagged': ([0, 4], '', [0, 2, 3], [],
-                         'no domain requires a reference calculation'),
-        'explicit around': ([0, 1, 4, 1], '',
+    _both = 'delta amplitudes and search'
+    _segment = {  # name: (RUN, flagged, deltas, history, refcalcs, message)
+        'one flagged': ([0, 4], 'A', True, [0, 1, 2, 3], [['A']],
+                        f'reference calculations for domains A, then {_both}.'),
+        'none flagged': ([0, 4], '', True, [0, 2, 3], [],
+                         f'no domain requires a reference calculation. '
+                         f'Running {_both}.'),
+        'explicit around': ([0, 1, 4, 1], '', True,
                             [0, 1, 2, 3, 1], [['A', 'B'], ['A', 'B']],
-                            'no domain requires a reference calculation'),
-        'twice': ([0, 4, 4], '', [0, 2, 3, 1, 2, 3], [['A', 'B']],
-                  'reference calculations for domains A, B, then'),
-        'twice, one flagged': ([0, 4, 4], 'B', [0, 1, 2, 3, 1, 2, 3],
+                            f'no domain requires a reference calculation. '
+                            f'Running {_both}.'),
+        'twice': ([0, 4, 4], '', True, [0, 2, 3, 1, 2, 3], [['A', 'B']],
+                  f'reference calculations for domains A, B, then {_both}.'),
+        'twice, one flagged': ([0, 4, 4], 'B', True, [0, 1, 2, 3, 1, 2, 3],
                                [['B'], ['A', 'B']],
-                               'reference calculations for domains B, then'),
+                               'reference calculations for domains B, '
+                               f'then {_both}.'),
+        'one flagged, no deltas': ([0, 4], 'A', False, [0, 1, 3], [['A']],
+                                   'reference calculations for domains A, '
+                                   'then search.'),
+        'none flagged, no deltas': ([0, 4], '', False, [0, 3], [],
+                                    'no domain requires a reference '
+                                    'calculation. Running search.'),
         }
 
-    @parametrize('run,flagged,history,expect,message', _segment.values(),
-                 ids=_segment)
-    def test_domain_segment(self, run, flagged, history, expect, message,
-                            rpars, refcalcs, caplog, mocker):
+    @parametrize('run,flagged,deltas,history,expect,message',
+                 _segment.values(), ids=_segment)
+    # pylint: disable-next=too-many-arguments,too-many-positional-arguments
+    def test_domain_segment(self, run, flagged, deltas, history, expect,
+                            message, rpars, refcalcs, fake_backend,
+                            caplog, mocker):
         """Check segment refcalcs run for flagged domains only."""
+        fake_backend('search', requires_deltas=deltas, supports_domains=True)
+        rpars.BACKEND['search'] = 'fake'
         rpars.RUN = run[:]
         for domain in rpars.domainParams:
             domain.refcalc_required = domain.name in flagged
@@ -610,27 +624,6 @@ class TestDomainRefcalcFlags:
         assert rpars.runHistory == history
         assert refcalcs == expect
         assert message in caplog.text
-
-    _segment_no_deltas = {  # name: (flagged, history, refcalcs)
-        'one flagged': ('A', [0, 1, 3], [['A']]),
-        'none flagged': ('', [0, 3], []),
-        }
-
-    @parametrize('flagged,history,expect', _segment_no_deltas.values(),
-                 ids=_segment_no_deltas)
-    # pylint: disable-next=too-many-arguments,too-many-positional-arguments
-    def test_domain_segment_no_deltas(self, flagged, history, expect,
-                                      rpars, refcalcs, fake_backend, mocker):
-        """Check that a domain segment skips deltas if not needed."""
-        fake_backend('search', requires_deltas=False, supports_domains=True)
-        rpars.BACKEND['search'] = 'fake'
-        rpars.RUN = [0, 4]
-        for domain in rpars.domainParams:
-            domain.refcalc_required = domain.name in flagged
-        exit_code, _ = section_loop(rpars, mocker.MagicMock())
-        assert exit_code == 0
-        assert rpars.runHistory == history
-        assert refcalcs == expect
 
     def test_domain_segment_follow_ups(self, rpars, refcalcs, mocker):
         """Check R factors inserted after a domain segment refcalc."""
