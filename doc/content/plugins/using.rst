@@ -33,6 +33,8 @@ ViPErLEED skips (with a warning in the log) extensions that cannot be loaded,
 for example because of a missing dependency of the plugin, as well as
 extensions that clash with others (see :ref:`plugin_clashes`).
 
+.. _no_plugins:
+
 To run ViPErLEED without any external plugin, for example to check whether
 a problem comes from a plugin, pass ``--no-plugins`` to any ViPErLEED
 command-line tool, before or after the name of the tool. For example

@@ -20,17 +20,20 @@ Backends and parameters of plugins
 
 Plugins for |calc| may provide *backends*, i.e., other implementations of
 some of the steps of a calculation (e.g., the structure search). Select them
-with the :ref:`BACKEND` parameter. Plugins may also add their own parameters
-to the :ref:`PARAMETERS` file, e.g., to configure their backends.
+with the :ref:`BACKEND` parameter.
 
-The parameters of a plugin are used whenever one of the backends of the same
-plugin is selected via :ref:`BACKEND`, for any role, whatever :ref:`RUN`
-contains: they are read and checked even if none of the sections that run
-uses that backend. Otherwise, they are ignored with a warning. This counts as
-a minor warning for :ref:`HALTING`: with ``HALTING = 1``, |calc| stops
-before running any section. A parameter that neither ViPErLEED nor any of the
-installed plugins knows is an error. So are the parameters of external
-plugins when these are disabled via ``--no-plugins``.
+Plugins may also add their own parameters to the :ref:`PARAMETERS` file,
+e.g., to configure their backends. These take effect only when you use one
+of the backends of the same plugin. For example, the parameters of
+:ref:`viperleed-jax<calc_plugin_viperleed_jax>` are used only together with
+
+::
+
+    BACKEND search = viperleed-jax
+
+If you leave them in the |PARAMETERS| file while using another search
+backend, |calc| ignores them, and tells you so with a warning. See
+:ref:`BACKEND` for the details.
 
 Known external plugins
 ======================
