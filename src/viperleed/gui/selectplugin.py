@@ -228,14 +228,12 @@ class ViPErLEEDSelectPlugin(ViPErLEEDWindow):
         # Windows from plugins may raise anything
         try:
             module = window.cls()
-        # pylint: disable-next=broad-exception-caught
-        except Exception as exc:  # noqa: BLE001
+        except plugins_api.PLUGIN_CODE_EXCEPTIONS as exc:
             self._report_open_failure(window, exc)
             return None
         try:
             module.extension = window.extension
-        # pylint: disable-next=broad-exception-caught
-        except Exception as exc:  # noqa: BLE001
+        except plugins_api.PLUGIN_CODE_EXCEPTIONS as exc:
             module.deleteLater()
             self._report_open_failure(window, exc)
             return None
@@ -259,8 +257,7 @@ class ViPErLEEDSelectPlugin(ViPErLEEDWindow):
         try:
             icon_path = cls.selector_icon_path()
         # The method may be reimplemented by plugins
-        # pylint: disable-next=broad-exception-caught
-        except Exception as exc:  # noqa: BLE001
+        except plugins_api.PLUGIN_CODE_EXCEPTIONS as exc:
             LOGGER.warning(f'Cannot find the icon of window {name!r} '
                            f'from {extension.distribution}. {exc}')
             return window

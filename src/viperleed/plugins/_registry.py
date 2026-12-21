@@ -55,6 +55,14 @@ GROUP = 'viperleed.plugins'
 
 LOGGER = logging.getLogger(__name__)
 
+# The exceptions that ViPErLEED catches when it runs code of plugins
+# (e.g., importing or instantiating their objects). Plugin code may
+# raise anything, even SystemExit (e.g., via sys.exit or argparse).
+# A plugin should never take the whole of ViPErLEED down with it.
+# KeyboardInterrupt still propagates: users must be able to
+# interrupt hanging plugin code.
+PLUGIN_CODE_EXCEPTIONS = (Exception, SystemExit)
+
 _CORE_DISTRIBUTION = 'viperleed'
 # Keys keep their case: they are the names of entry points, which
 # are case sensitive, and are reported as the plugin wrote them.
@@ -234,13 +242,8 @@ class Extension:
                          f'from {self.distribution}')
             try:
                 self._target = self._entry_point.load()
-            # Importing plugin code may raise anything, even
-            # SystemExit (e.g., via sys.exit or argparse). A plugin
-            # should never take the whole of ViPErLEED down with it.
-            # KeyboardInterrupt still propagates: users must be
-            # able to interrupt a hanging import.
-            # pylint: disable-next=broad-except
-            except (Exception, SystemExit) as exc:
+            # Importing plugin code may raise anything
+            except PLUGIN_CODE_EXCEPTIONS as exc:
                 self._raise_load_error(f'{type(exc).__name__}: {exc}', exc)
             self._loaded = True
         target = self._target

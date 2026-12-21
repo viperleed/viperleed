@@ -28,6 +28,8 @@ from viperleed.plugins import api as plugins_api
 
 _FAKE_ISSUES = 'https://example.org/issues'
 _FAKE_WINDOWS = '''
+import sys
+
 from viperleed.gui.window import ViPErLEEDWindow
 
 
@@ -63,9 +65,36 @@ class ExtensionFailsWindow(ViPErLEEDWindow):
         return ''
 
 
+class ExitingWindow(ViPErLEEDWindow):
+    def __init__(self):
+        sys.exit('fake exit')
+
+
+class ExtensionExitsWindow(ExtensionFailsWindow):
+    created = []
+
+    @property
+    def about_text(self):
+        if self.extension is not None:
+            sys.exit('fake about_text exit')
+        return ''
+
+
 class FailingWindow(ViPErLEEDWindow):
     def __init__(self):
         raise RuntimeError('fake failure')
+
+
+class IconPathExitsWindow(ViPErLEEDWindow):
+    @classmethod
+    def selector_icon_path(cls):
+        sys.exit('fake icon exit')
+
+
+class IconPathFailsWindow(ViPErLEEDWindow):
+    @classmethod
+    def selector_icon_path(cls):
+        raise RuntimeError('fake icon failure')
 
 
 class NoIconWindow(ViPErLEEDWindow):
@@ -97,10 +126,14 @@ def fixture_install_fake_plugin(fake_plugins):
     The fake plugin is a package, with windows (AboutInInitWindow,
     which customizes its 'About' dialog in __init__, AcceptOnlyWindow,
     whose closeEvent does not call super(), BadIconWindow, whose
-    icon is not an image, ExtensionFailsWindow, which raises when its
-    extension is set, FailingWindow, which raises when created,
-    NoIconWindow, whose icon does not exist, NotAWindow, which is not
-    a ViPErLEEDWindow, and Window) in module 'windows', and an icon.
+    icon is not an image, ExitingWindow, which calls sys.exit when
+    created, ExtensionExitsWindow and ExtensionFailsWindow, which
+    call sys.exit or raise when their extension is set, FailingWindow,
+    which raises when created, IconPathExitsWindow and
+    IconPathFailsWindow, whose selector_icon_path calls sys.exit or
+    raises, NoIconWindow, whose icon does not exist, NotAWindow, which
+    is not a ViPErLEEDWindow, and Window) in module 'windows', and an
+    icon.
     The returned function takes a dict of entry points of the
     viperleed.plugins group (values are window names, or
     'module:attribute' for other targets), writes the metadata of a
@@ -177,6 +210,18 @@ class TestViPErLEEDSelectPlugin:
     _bad_icons = {
         'missing': ('NoIconWindow', 'missing.png'),
         'not an image': ('BadIconWindow', 'windows.py'),
+        }
+    _extension_fails = {
+        'error': ('ExtensionFailsWindow', 'fake about_text failure'),
+        'exit': ('ExtensionExitsWindow', 'fake about_text exit'),
+        }
+    _icon_path_fails = {
+        'error': ('IconPathFailsWindow', 'fake icon failure'),
+        'exit': ('IconPathExitsWindow', 'fake icon exit'),
+        }
+    _instantiation_fails = {
+        'error': ('FailingWindow', 'fake failure'),
+        'exit': ('ExitingWindow', 'fake exit'),
         }
     _not_loadable = {
         'missing module': ('missing_module:Window', 'ModuleNotFoundError'),
@@ -276,17 +321,20 @@ class TestViPErLEEDSelectPlugin:
         assert not button.icon().isNull()
         assert not button.text()
 
-    def test_extension_fails(self, install_fake_plugin, make_selector,
-                             mock_critical, qtbot, sip):
+    @parametrize('window,match_', _extension_fails.values(),
+                 ids=_extension_fails)
+    # pylint: disable-next=too-many-arguments,too-many-positional-arguments
+    def test_extension_fails(self, window, match_, install_fake_plugin,
+                             make_selector, mock_critical, qtbot, sip):
         """Check a window that fails when its extension is set."""
-        install_fake_plugin({'gui.window.fails': 'ExtensionFailsWindow'})
+        install_fake_plugin({'gui.window.fails': window})
         selector = make_selector()
         selector._btns['fails'].click()
         assert selector._open_modules['fails'] is None
         mock_critical.assert_called_once()
-        assert 'fake about_text failure' in mock_critical.call_args[0][2]
-        (window,) = selector._windows['fails'].cls.created
-        qtbot.waitUntil(lambda: sip.isdeleted(window))
+        assert match_ in mock_critical.call_args[0][2]
+        (module,) = selector._windows['fails'].cls.created
+        qtbot.waitUntil(lambda: sip.isdeleted(module))
 
     def test_external_order(self, install_fake_plugin, make_selector):
         """Check that external windows come last, sorted by key."""
@@ -300,18 +348,34 @@ class TestViPErLEEDSelectPlugin:
         assert f'Provided by {plugin} 1.0' in tooltip
         assert 'Not part of ViPErLEED core' in tooltip
 
-    def test_instantiation_fails(self, install_fake_plugin, make_selector,
-                                 mock_critical, caplog):
+    @parametrize('window,match_', _icon_path_fails.values(),
+                 ids=_icon_path_fails)
+    def test_icon_path_fails(self, window, match_, install_fake_plugin,
+                             make_selector, caplog):
+        """Check a window whose selector_icon_path fails."""
+        install_fake_plugin({'gui.window.no_icon': window})
+        caplog.set_level(logging.WARNING)
+        selector = make_selector()
+        button = selector._btns['no_icon']
+        assert button.isEnabled()
+        assert button.text() == 'no_icon'
+        assert match_ in caplog.text
+
+    @parametrize('window,match_', _instantiation_fails.values(),
+                 ids=_instantiation_fails)
+    # pylint: disable-next=too-many-arguments,too-many-positional-arguments
+    def test_instantiation_fails(self, window, match_, install_fake_plugin,
+                                 make_selector, mock_critical, caplog):
         """Check that a window that fails to open is reported."""
-        plugin = install_fake_plugin({'gui.window.failing': 'FailingWindow'})
+        plugin = install_fake_plugin({'gui.window.failing': window})
         selector = make_selector()
         selector._btns['failing'].click()
         assert selector._open_modules['failing'] is None
         mock_critical.assert_called_once()
         msg = mock_critical.call_args[0][2]
-        assert 'fake failure' in msg
+        assert match_ in msg
         assert f'authors of {plugin}' in msg
-        assert 'fake failure' in caplog.text
+        assert match_ in caplog.text
 
     def test_late_deletion(self, install_fake_plugin, make_selector,
                            qtbot, sip):
