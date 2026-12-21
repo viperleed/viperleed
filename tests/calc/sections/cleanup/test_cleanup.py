@@ -3,7 +3,7 @@
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-02-03'
 __license__ = 'GPLv3+'
 
@@ -141,6 +141,23 @@ class TestOrganizeAllWorkDirectories:
         rpars.closePdfReportFigs.assert_called_once()
         assert organize.call_count == len(calls)
         organize.assert_has_calls(calls)
+
+    def test_domain_keeps_tensors(self, rpars, organize, mocker):
+        """Check that kept Tensors are added after domain sorting."""
+        rpars.closePdfReportFigs = mocker.MagicMock()
+        domain = mocker.MagicMock()
+        domain.keep_tensors = True
+        domain.rpars = Rparams()
+        rpars.domainParams = (domain,)
+
+        _organize_all_work_directories(rpars)
+        # The Tensors were not calculated: they are not packed again
+        organize.assert_called_with(rpars=domain.rpars,
+                                    path=domain.workdir,
+                                    delete_unzipped=True,
+                                    tensors=False,
+                                    deltas=False)
+        assert DEFAULT_TENSORS in domain.rpars.manifest
 
     def test_no_domains(self, rpars, organize, mocker):
         """Check the expected calls for a single-domain calculation."""

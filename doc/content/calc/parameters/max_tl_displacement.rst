@@ -1,3 +1,5 @@
+.. include:: /substitutions.rst
+
 .. _max_tl_displacement:
 
 MAX_TL_DISPLACEMENT
@@ -61,6 +63,24 @@ Acceptable values for the ``action`` flag are:
     performed as if no time was set. The time taken for this reference
     calculation is then used if ``MAX_TL_DISPLACEMENT`` is triggered again.
 
+In a domain calculation (with :ref:`DOMAIN<domain>`), give
+MAX_TL_DISPLACEMENT in the main :ref:`PARAMETERS` file. The limits and
+the action apply to every domain: after each block in
+:ref:`DISPLACEMENTS`, the atoms of all domains are checked, and one atom
+of any domain displaced by more than the threshold triggers the action.
+The log names the domains over the limit. A new reference calculation
+(``action = refcalc``) is performed for all domains. The time limit of
+``action = refcalc`` is therefore compared with the total time taken by
+the previous reference calculations of all domains. A
+MAX_TL_DISPLACEMENT in the |PARAMETERS| file of a domain is ignored
+with a warning.
+
 .. versionadded:: 0.14.0
     This parameter is not available in versions <0.14.0. All earlier versions
     effectively behave like `MAX_TL_DISPLACEMENT action = ignore`.
+
+.. versionchanged:: 0.16.0
+    MAX_TL_DISPLACEMENT is checked for all domains in a domain
+    calculation. Earlier, it never triggered in a domain calculation.
+    A MAX_TL_DISPLACEMENT in the |PARAMETERS| file of a domain now
+    causes a warning.

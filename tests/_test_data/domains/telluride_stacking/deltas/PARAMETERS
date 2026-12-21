@@ -3,7 +3,7 @@ RUN = delta
 
 DOMAIN STA = ./STA
 DOMAIN FAU = ./FAU
-DOMAIN_STEP = 1
+DOMAIN_STEP = 0.01
 
 LOG_DEBUG = True
 

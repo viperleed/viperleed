@@ -19,3 +19,4 @@ from .read import read
 from .read import update
 from .write import comment_out
 from .write import modify
+from .write import note_inherited

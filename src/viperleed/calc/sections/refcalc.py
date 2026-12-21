@@ -880,6 +880,7 @@ def refcalc_domains(rp):
     for dp in rr:
         logger.info(f'Starting reference calculation for {dp}')
         run_refcalc_for_one_domain(dp)
+        dp.refcalc_required = False
     logger.info('Domain reference calculations finished.')
 
     if len(rr) < len(rp.domainParams):
@@ -911,10 +912,10 @@ def refcalc_domains(rp):
         logger.error('Error writing THEOBEAMS after reference calculation.',
                      exc_info=rp.is_debug_mode)
     try:
-        rp.superpos_specout = beams.writeFdOut(rp.theobeams['refcalc'],
-                                               rp.beamlist,
-                                               filename='refcalc-fd.out',
-                                               header=rp.systemName)
+        rp.refcalc_fdout = beams.writeFdOut(rp.theobeams['refcalc'],
+                                            rp.beamlist,
+                                            filename='refcalc-fd.out',
+                                            header=rp.systemName)
     except Exception:
         logger.error('Error writing averaged refcalc-fd.out for R-factor '
                      'calculation.', exc_info=rp.is_debug_mode)

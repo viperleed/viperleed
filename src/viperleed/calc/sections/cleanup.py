@@ -854,6 +854,11 @@ def _organize_all_work_directories(rpars):
         )
     for kwargs in to_sort:
         organize_workdir(delete_unzipped=True, **kwargs)
+    # Tensors that were not calculated but came with the domain input
+    # are handed back with the results, next to the Deltas
+    for domain in rpars.domainParams:
+        if domain.keep_tensors:
+            domain.rpars.manifest.add(DEFAULT_TENSORS)
 
 
 def _silently_remove_files(*files):
