@@ -11,7 +11,7 @@ __license__ = 'GPLv3+'
 from argparse import ArgumentTypeError
 
 from viperleed.calc import symmetry
-from viperleed.gui.classes.planegroup import _KNOWN_GROUPS
+from viperleed.gui.classes.planegroup import _KNOWN_GROUPS, PlaneGroup
 from viperleed.utilities.poscar.base import _PoscarSymmetryCLI
 
 
@@ -46,8 +46,30 @@ class SymmetrizeSlabCLI(_PoscarSymmetryCLI, cli_name='enforce_symmetry'):
             # the symmetry and sets the direction of mirrors/glides
             rpars.SYMMETRY_FIX = args.plane_group
         symmetry.findSymmetry(slab, rpars)
+        if args.plane_group:
+            self._check_reduction(slab, args.plane_group)
         symmetry.enforceSymmetry(slab, rpars)
         return slab
+
+    def _check_reduction(self, slab, requested):
+        """Exit with an error if `slab` is not reduced to `requested`.
+
+        findSymmetry keeps the detected group, with a warning, if the
+        requested one is not a valid reduction of it. It also keeps the
+        detected direction if the requested group is the detected one.
+        """
+        group = PlaneGroup(requested)
+        found = PlaneGroup(slab.foundplanegroup)
+        valid = slab.planegroup == group.hermann
+        if valid and group.direction and group.hermann == found.hermann:
+            # PlaneGroup normalizes directions, e.g., [-1 0] to [1 0]
+            valid = group.group == found.group
+        if not valid:
+            self.parser.error(
+                f'Cannot enforce plane group {requested}: it is not a '
+                'subgroup of the plane group detected for the slab, '
+                f'{slab.foundplanegroup}.'
+                )
 
 
 if __name__ == '__main__':
