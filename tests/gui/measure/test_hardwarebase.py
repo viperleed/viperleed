@@ -4,7 +4,7 @@ __authors__ = (
     'Michele Riva (@michele-riva)',
     'Florian Dörr (@FlorianDoerr)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-10-13'
 __license__ = 'GPLv3+'
 
@@ -13,6 +13,7 @@ import types
 
 import pytest
 
+from viperleed.gui.measure.hardwarebase import Version
 from viperleed.gui.measure.hardwarebase import class_from_name
 from viperleed.gui.measure.hardwarebase import get_devices
 from viperleed.gui.measure.hardwarebase import import_with_sub_modules
@@ -213,3 +214,70 @@ class TestGetDevices:
 
         devices = get_devices('fakepkg')
         assert not devices
+
+
+class TestVersion:
+    """Tests for the Version class."""
+
+    _given_parts = {  # version: str(Version(version))
+        '2': '2',
+        '0.0': '0.0',
+        '1.0': '1.0',
+        '0.10': '0.10',
+        '0.10.0': '0.10.0',
+        '1.2.3': '1.2.3',
+        'v0.11': '0.11',
+        }
+
+    @pytest.mark.parametrize('version', ('2', '1.0', '0.10', '1.2.0'))
+    def test_copy_keeps_given_parts(self, version):
+        """Check that a Version made from a Version has the same parts."""
+        original = Version(version)
+        copied = Version(original)
+        assert copied == original
+        assert str(copied) == str(original)
+
+    @pytest.mark.parametrize('version,part', (('1', 'minor'),
+                                              ('1.2', 'patch')))
+    def test_missing_part_raises(self, version, part):
+        """Check that accessing a part that was not given fails."""
+        with pytest.raises(RuntimeError):
+            getattr(Version(version), part)
+
+    @pytest.mark.parametrize('patch', (0, 3))
+    def test_patch_without_minor_raises(self, patch):
+        """Check that a patch cannot be given without a minor."""
+        with pytest.raises(ValueError):
+            Version(1, patch=patch)
+
+    @pytest.mark.parametrize('version,expect', _given_parts.items(),
+                             ids=_given_parts)
+    def test_str_keeps_given_parts(self, version, expect):
+        """Check that zero parts are kept, and missing ones are not added."""
+        assert str(Version(version)) == expect
+
+    @pytest.mark.parametrize('version', ('0.0', '1.0', '0.11'))
+    def test_str_round_trip(self, version):
+        """Check that a Version made from its str has the same minor."""
+        original = Version(version)
+        restored = Version(str(original))
+        assert restored == original
+        assert restored.minor == original.minor
+
+    @pytest.mark.parametrize('version', ('0.0', '1.0', '0.0.0'))
+    def test_zero_minor(self, version):
+        """Check that a zero minor is a minor."""
+        # pylint: disable-next=use-implicit-booleaness-not-comparison-to-zero
+        assert Version(version).minor == 0
+
+    def test_zero_minor_from_int(self):
+        """Check that a zero minor given as an int is a minor."""
+        version = Version(1, 0)
+        # pylint: disable-next=use-implicit-booleaness-not-comparison-to-zero
+        assert version.minor == 0
+        assert str(version) == str(Version('1.0'))
+
+    def test_zero_patch(self):
+        """Check that a zero patch is a patch."""
+        # pylint: disable-next=use-implicit-booleaness-not-comparison-to-zero
+        assert Version('1.2.0').patch == 0

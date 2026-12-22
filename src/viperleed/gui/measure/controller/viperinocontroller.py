@@ -8,7 +8,7 @@ __authors__ = (
     'Michele Riva (@michele-riva)',
     'Florian Dörr (@FlorianDoerr)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2021-07-08'
 __license__ = 'GPLv3+'
 
@@ -1187,9 +1187,30 @@ class ViPErinoController(MeasureControllerABC):
 
     @classmethod
     def _get_version(cls, config):
-        """Get the firmware version of the hardware from `config`."""
+        """Get the firmware version of the hardware from `config`.
+
+        Parameters
+        ----------
+        config : ConfigParser
+            The settings from which the firmware version is read.
+
+        Returns
+        -------
+        version : hardwarebase.Version
+            The firmware version in `config`, with major and minor.
+            A version with only a major is read with a zero minor,
+            i.e., '1' becomes '1.0'. A patch is discarded.
+
+        Raises
+        ------
+        ValueError
+            If the firmware version in `config` is not a valid version.
+        """
         ver = config.get('controller', 'firmware_version', fallback='0.0')
-        return base.Version(ver)
+        # Firmware versions are only major.minor. Settings files are
+        # scored by the minor, so we make sure that there is one.
+        major, minor, _ = base.Version(ver)
+        return base.Version(major, minor)
 
     @staticmethod
     def __is_adc(name):

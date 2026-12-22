@@ -7,7 +7,7 @@ __authors__ = (
     'Michele Riva (@michele-riva)',
     'Florian Dörr (@FlorianDoerr)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2021-07-08'
 __license__ = 'GPLv3+'
 
@@ -637,7 +637,7 @@ class Version:
             Minor portion of the version. This is discarded if major
             is given as a string, a float, or a Version. If negative
             or not given, it is interpreted as "zero".
-        minor : int, optional
+        patch : int, optional
             Patch portion of the version. This is discarded if major
             is given as a string, a float, or a Version. If negative
             or not given, it is interpreted as "zero".
@@ -659,7 +659,9 @@ class Version:
         if isinstance(major, str):
             major, minor, patch = self.__from_string(major)
         elif isinstance(major, Version):
-            major, minor, patch = major
+            # Iterating over major would give zeros for the parts
+            # it was not given. Its str contains only those it was.
+            major, minor, patch = self.__from_string(str(major))
 
         if not all(isinstance(p, int) for p in (major, minor, patch)):
             raise TypeError(f"{_name}: Invalid type for one of the parts")
@@ -668,10 +670,11 @@ class Version:
 
         # pylint: disable=chained-comparison
         # pylint would probably like the next one to be
-        # minor < 0 < patch, but it feels less readable
-        if patch > 0 and minor < 0:
+        # minor < 0 <= patch, but it feels less readable
+        if patch >= 0 and minor < 0:
             raise ValueError(f"{_name}: Cannot have 'patch' without 'minor'")
-        self.__has_parts = (True, minor > 0, patch > 0)
+        # A zero minor or patch is given, e.g., '1.0' or '1.0.0'
+        self.__has_parts = (True, minor >= 0, patch >= 0)
         self._parts = (major, max(minor, 0), max(patch, 0))
 
     @property
@@ -688,7 +691,7 @@ class Version:
 
     @property
     def patch(self):
-        """Return the minor part of self (if present) or RuntimeError."""
+        """Return the patch part of self (if present) or RuntimeError."""
         if not self.__has_parts[2]:
             raise RuntimeError(f"{self.__class__.__name__} has no patch.")
         return self._parts[2]
