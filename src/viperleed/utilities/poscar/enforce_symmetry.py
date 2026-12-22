@@ -41,9 +41,12 @@ class SymmetrizeSlabCLI(_PoscarSymmetryCLI, cli_name='enforce_symmetry'):
     def process_slab(self, slab, args):
         """Find slab symmetry and symmetrize it according to `args`."""
         rpars = self.prepare_rpars(slab, args)
-        found_symmetry = symmetry.findSymmetry(slab, rpars)
-        plane_group = args.plane_group or found_symmetry
-        symmetry.enforceSymmetry(slab, rpars, plane_group)
+        if args.plane_group:
+            # As SYMMETRY_FIX in PARAMETERS: findSymmetry then lowers
+            # the symmetry and sets the direction of mirrors/glides
+            rpars.SYMMETRY_FIX = args.plane_group
+        symmetry.findSymmetry(slab, rpars)
+        symmetry.enforceSymmetry(slab, rpars)
         return slab
 
 
