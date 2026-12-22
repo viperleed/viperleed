@@ -33,6 +33,11 @@ from viperleed.gui.widgets.lib import AllGUIFonts
 SEPARATE_STEPS = False
 COLOR_FRACTION = 0.7
 MARKERSIZE = 4
+# Smallest size of the plot canvas in (logical) pixels, as
+# (width, height). The canvas does not shrink below this size
+# when resizing the window, as axes labels, tick labels, and
+# legend would otherwise no longer fit in the figure.
+MIN_CANVAS_SIZE = (400, 300)
 
 
 _MARKERS = (
@@ -169,6 +174,7 @@ class MeasurementPlot(qtw.QWidget):
         """Prepare widget."""
         layout = qtw.QGridLayout()
         self._ctrls['quantities'].addItems(QuantityInfo.get_axis_labels('y'))
+        self._canvas.setMinimumSize(*MIN_CANVAS_SIZE)
 
         layout.addWidget(self._ctrls['quantities'], 0, 0)
         layout.addWidget(self._canvas, 1, 0)
