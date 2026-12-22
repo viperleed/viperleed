@@ -36,6 +36,9 @@ _LAST_TL_VERSION_ONE_LMAX = Version('1.6')  # Same LMAX at all energies
 # Earlier versions compute wrong tensors for Bravais (single-atom)
 # layers above a bulk with more than one beam set (a superstructure)
 _FIRST_TL_VERSION_RIGHT_BRAVAIS_TENSORS = Version('2.1.1')
+# Earlier versions compute wrong tensors for layers below a layer
+# (other than the topmost one) without tensor output
+_FIRST_TL_VERSION_RIGHT_PARTIAL_TENSORS = Version('2.1.2')
 _SMALL_LMAX = DEFAULTS['LMAX_MIN']  # Smaller LMAX values are 'small'
 _TENSOR_INPUT_FILES = (
     # These are input/output files of the calculation that are stored
@@ -498,6 +501,7 @@ def refcalc(sl, rp, subdomain=False, parent_dir=Path()):
         logger.error('Exception during writeAUXGEO: ')
         raise
     _warn_if_wrong_bravais_tensors(sl, rp)
+    _warn_if_wrong_partial_tensors(rp)
     try:
         fin = iorefcalc.collectFIN(version=rp.TL_VERSION)
     except Exception:
@@ -1024,4 +1028,46 @@ def _warn_if_wrong_bravais_tensors(slab, rpars):
         'these layers. Reference-calculation I(V) curves are not. '
         'Consider upgrading to TensErLEED v2.1.1 or later, available at '
         'https://github.com/viperleed/viperleed-tensorleed/releases'
+        )
+
+
+def _warn_if_wrong_partial_tensors(rpars):
+    """Warn if tensors below a layer without tensor output are wrong.
+
+    TensErLEED versions before v2.1.2 compute wrong tensors for every
+    layer with tensor output that lies below a layer without tensor
+    output, unless the latter is the topmost layer. Hence, only
+    computing tensors for all layers, for none, or for all layers
+    down to some depth (e.g., TENSOR_OUTPUT = 1 1 1 0 0) is safe.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The parameters of the reference calculation. Its
+        TENSOR_OUTPUT must have one entry per non-bulk layer,
+        as it does after iorefcalc.writeAUXGEO.
+    """
+    version = rpars.TL_VERSION
+    if version is None or version >= _FIRST_TL_VERSION_RIGHT_PARTIAL_TENSORS:
+        return
+    # Layers are numbered from 1 at the top. The topmost layer
+    # without tensor output does not cause wrong tensors below it.
+    skipped = (num for num, out in enumerate(rpars.TENSOR_OUTPUT[1:], start=2)
+               if not out)
+    first_skipped = next(skipped, None)
+    if first_skipped is None:
+        return
+    affected = [num for num, out in enumerate(rpars.TENSOR_OUTPUT, start=1)
+                if num > first_skipped and out]
+    if not affected:
+        return
+    layers = ', '.join(str(num) for num in affected)
+    logger.warning(
+        f'TensErLEED version {version} computes wrong tensors for '
+        'layers below a layer without tensor output (other than the '
+        f'topmost layer). Tensors of layer(s) {layers} are affected, '
+        'hence also delta amplitudes, structure searches and error curves '
+        'that displace atoms of these layers. Reference-calculation I(V) '
+        'curves are not. Compute tensors for all layers or for none '
+        '(see TENSOR_OUTPUT). This is fixed from TensErLEED v2.1.2 on.'
         )
