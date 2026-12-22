@@ -137,7 +137,7 @@ _SIMPLE_NUMERICAL_PARAMS = {
 _OPTIMIZE_OPTIONS = {'theta', 'phi', 'v0i', 'a', 'b', 'c', 'ab', 'abc',}
 
 # algorithms available for the viperleed-jax plugin
-_VLJ_ALGOS = {'CMAES', 'SLSQP', 'BFGS'}
+_VLJ_ALGOS = {'CMAES', 'SLSQP', 'BFGS', 'LBFGSB'}
 
 def interpret(rpars, slab=None, silent=False, check_rfactor=True):
     """Interpret rpars.readParams to actual values.
@@ -1138,6 +1138,9 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
             elif algo == 'BFGS':
                 for flag_value_pair in assignment.values_str.split(','):
                     self._interpret_vlj_algo_bfgs(flag_value_pair)
+            elif algo == 'LBFGSB':
+                for flag_value_pair in assignment.values_str.split(','):
+                    self._interpret_vlj_algo_lbfgsb(flag_value_pair)
             else:
                 self.rpars.setHaltingLevel(1)
                 raise ParameterUnknownFlagError(param, flag)
@@ -1237,6 +1240,15 @@ class ParameterInterpreter:  # pylint: disable=too-many-public-methods
         }
         self.__interpret_vlj_algo(
             flag_value_pair, 'BFGS', param_types, flag_aliases)
+
+    def _interpret_vlj_algo_lbfgsb(self, flag_value_pair):
+        """Interpret one 'flag value' pair for VLJ_ALGO LBFGSB."""
+        param_types = {'grad': bool}
+        flag_aliases = {
+            'use_grad': 'grad',
+        }
+        self.__interpret_vlj_algo(
+            flag_value_pair, 'LBFGSB', param_types, flag_aliases)
 
     def interpret_vlj_batch(self, assignment):
         """Assign parameter VLJ_BATCH."""

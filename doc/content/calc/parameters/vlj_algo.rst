@@ -30,7 +30,7 @@ a two-phase optimization will be performed where the second algorithm starts
 from the best result of the first phase.
 This can be useful to combine the global search capabilities of CMA-ES with the
 local refinement capabilities of gradient-based algorithms such as
-BFGS or SLSQP.
+BFGS, LBFGSB or SLSQP.
 
 On a separate line, any of the algorithms can be specified as a flag to specify
 settings to be used for the optimization using that algorithm. See below for
@@ -109,8 +109,22 @@ Available setting for ``BFGS`` are:
 -  ``grad``: Toggle calculation of gradients using automatic differentiation.
 
 
+LBFGSB
+------
+
+The L-BFGS-B algorithm is a limited-memory variant of BFGS. It always
+evaluates the gradient at every step. viperleed-jax uses the implementation of
+L-BFGS-B from the SciPy library.
+
+**Default:** ``grad True``
+
+Available setting for ``LBFGSB`` are:
+
+-  ``grad``: Toggle calculation of gradients using automatic differentiation.
+
+
 .. note::
-    The ``grad`` switch for the ``SLSQP`` and ``BFGS`` algorithms can have
+    The ``grad`` switch for the ``SLSQP``, ``BFGS`` and ``LBFGSB`` algorithms can have
     significant impact on the performance of the optimization.
     If set to ``False``, the algorithm will use finite differences to
     approximate gradients. If set to ``True``, the algorithm will use

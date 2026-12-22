@@ -103,5 +103,6 @@ DEFAULTS = {
         },
         'SLSQP': {'grad': True, 'grad_damping': 0.1},
         'BFGS': {'grad': True},
+        'LBFGSB': {'grad': True},
     },
 }

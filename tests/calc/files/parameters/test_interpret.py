@@ -1691,6 +1691,25 @@ class TestVLJParameters(_TestInterpretBase):
             'grad_damping': 0.5,
         }
 
+    def test_interpret_vlj_algo_lbfgsb(self, interpreter):
+        """Check LBFGSB as the second of two VLJ_ALGO algorithms."""
+        assignment = Assignment('CMAES, LBFGSB', 'VLJ_ALGO')
+        interpreter.interpret_vlj_algo(assignment)
+        assert interpreter.rpars.VLJ_ALGO == ['CMAES', 'LBFGSB']
+
+    def test_interpret_vlj_algo_settings_lbfgsb(self, interpreter):
+        """Check assignment of valid vlj_algo_settings for LBFGSB."""
+        assignment = Assignment('grad false', 'VLJ_ALGO', flags_str='LBFGSB')
+        interpreter.interpret_vlj_algo(assignment)
+        assert interpreter.rpars.vlj_algo_settings['LBFGSB'] == {'grad': False}
+
+    def test_interpret_vlj_algo_lbfgsb_no_grad_damping(self, interpreter):
+        """Check that LBFGSB has no grad_damping setting."""
+        assignment = Assignment('grad_damping 0.5', 'VLJ_ALGO',
+                                flags_str='LBFGSB')
+        with pytest.raises(err.ParameterUnknownFlagError):
+            interpreter.interpret_vlj_algo(assignment)
+
     @parametrize(algo=('SLSQP', 'BFGS'))
     def test_interpret_vlj_algo_grad_damping_deprecated(self, algo,
                                                         interpreter, caplog):
