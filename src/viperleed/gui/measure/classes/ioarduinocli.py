@@ -11,7 +11,7 @@ __authors__ = (
     'Michele Riva (@michele-riva)',
     'Florian Dörr (@FlorianDoerr)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2024-04-03'
 __license__ = 'GPLv3+'
 
@@ -26,6 +26,8 @@ __license__ = 'GPLv3+'
 from collections import namedtuple
 import json
 from pathlib import Path
+import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -40,12 +42,42 @@ from viperleed.gui.measure.classes.decorators import emit_default_faulty
 from viperleed.gui.measure.classes.downloader import NetworkHelper
 from viperleed.gui.measure.classes.settings import DefaultSettingsError
 
+# pylint: disable=too-many-lines
+# Makes sense to keep all the Arduino CLI handling in a single module
+
 
 NOT_SET = '\u2014'
 _MIN_CLI_VERSION = '0.19.0'
 # Arduino cores that are required for operation. They can be
 # installed via the FirmwareUpgradeDialog.
 REQUIRED_CORES = ('arduino:avr', )
+
+# Tags for the operating system and the processor architecture used
+# in the names of the Arduino CLI release archives on GitHub, e.g.,
+# arduino-cli_1.6.0_Linux_64bit.tar.gz. Keys are values of sys.platform
+# and lower-case values of platform.machine(), respectively.
+_CLI_OS_TAGS = {
+    'darwin': 'macOS',
+    'linux': 'Linux',
+    'win32': 'Windows',
+    }
+_CLI_ARCH_TAGS = {
+    'x86_64': '64bit',
+    'amd64': '64bit',   # Windows
+    'i386': '32bit',
+    'i486': '32bit',
+    'i586': '32bit',
+    'i686': '32bit',
+    'x86': '32bit',     # Windows
+    'aarch64': 'ARM64',
+    'arm64': 'ARM64',   # macOS, Windows
+    'armv8l': 'ARMv7',  # 32-bit Linux on a 64-bit ARM processor
+    'armv7l': 'ARMv7',
+    'armv6l': 'ARMv6',
+    }
+# A 32-bit Linux may run on a 64-bit kernel, in which case
+# platform.machine() reports the 64-bit architecture of the kernel.
+_CLI_ARCH_TAGS_32BIT_LINUX = {'64bit': '32bit', 'ARM64': 'ARMv7'}
 
 
 # FirmwareVersionInfo represents the selected firmware that
@@ -90,6 +122,70 @@ class ViPErLEEDFirmwareError(base.ViPErLEEDErrorEnum):
         'The installed Arduino CLI version is missing the required core(s) {}. '
         'Press "Upgrade Arduino CLI" to install the required core.'
         )
+
+
+def _get_cli_platform_tag():
+    """Return the platform part of the name of a suitable CLI archive.
+
+    The Arduino CLI installs compilers and upload tools (e.g., avrdude)
+    built for its own processor architecture. On Linux, these tools run
+    only if the system libraries for that architecture are installed.
+    For example, the tools installed by a 32-bit Arduino CLI do not run
+    on a 64-bit Linux that lacks the 32-bit system libraries. Hence, the
+    Arduino CLI must match both the operating system and the processor
+    architecture.
+
+    Returns
+    -------
+    platform_tag : str
+        The '<OS>_<architecture>' part of the name of the Arduino CLI
+        release archive suitable for this system (e.g., 'Linux_64bit').
+        An empty string if no precompiled Arduino CLI is available for
+        this system.
+    """
+    os_tag = _CLI_OS_TAGS.get(sys.platform)
+    arch_tag = _CLI_ARCH_TAGS.get(platform.machine().lower())
+    if not os_tag or not arch_tag:
+        return ''
+    # A 32-bit Python means that the system libraries are 32 bit,
+    # even if platform.machine() reports a 64-bit kernel.
+    # pylint: disable-next=magic-value-comparison
+    if os_tag == 'Linux' and sys.maxsize <= 2**32:
+        arch_tag = _CLI_ARCH_TAGS_32BIT_LINUX.get(arch_tag, arch_tag)
+    return f'{os_tag}_{arch_tag}'
+
+
+def _find_cli_archive(assets, platform_tag):
+    """Return the Arduino CLI release archive for a platform.
+
+    Parameters
+    ----------
+    assets : Sequence of dict
+        The 'assets' of an Arduino CLI release, as returned by the
+        GitHub API. Each asset has (at least) a 'name' key.
+    platform_tag : str
+        The '<OS>_<architecture>' part of the archive name, as
+        returned by _get_cli_platform_tag().
+
+    Returns
+    -------
+    asset : dict or None
+        The asset of the .zip or .tar.gz archive of the Arduino CLI
+        for platform_tag. Installers (e.g., .msi, .deb) and any other
+        files are never returned. None if there is no such archive.
+    version : str
+        The version of the Arduino CLI in the archive. An empty
+        string if there is no archive for platform_tag.
+    """
+    archive_name = re.compile(
+        rf'arduino-cli_(?P<version>[^_]+)_{re.escape(platform_tag)}'
+        r'\.(zip|tar\.gz)'
+        )
+    for asset in assets:
+        match = archive_name.fullmatch(asset['name'])
+        if match:
+            return asset, match['version']
+    return None, ''
 
 
 class ArduinoCLI(QObjectWithError):
@@ -314,12 +410,12 @@ class ArduinoCLIInstaller(ArduinoCLI):
         """Obtain the latest version of Arduino CLI from GitHub.
 
         Download and extract the latest version of the Arduino
-        command-line interface executables for the current platform
-        asynchronously and upgrade libraries/cores. For simplicity, the
-        32bit version is downloaded for both Linux and Windows. First
-        the required CLI version is detected, then it is downloaded from
-        github. When the installation is finished, or has failed, the
-        cli_installation_finished signal is emitted.
+        command-line interface executables for the current operating
+        system and processor architecture asynchronously and upgrade
+        libraries/cores. First the required CLI version is detected,
+        then it is downloaded from github. When the installation is
+        finished, or has failed, the cli_installation_finished signal
+        is emitted.
 
         Emits
         -----
@@ -364,8 +460,8 @@ class ArduinoCLIInstaller(ArduinoCLI):
             available version, or after initiating download of newest
             version if installed version is outdated.
         error_occurred(ViPErLEEDFirmwareError.ERROR_NO_SUITABLE_CLI)
-            If the OS is not supported by any precompiled
-            Arduino CLI version.
+            If there is no precompiled Arduino CLI for the
+            operating system and processor architecture.
         error_occurred(ViPErLEEDFirmwareError.ERROR_INSTALL_FAILED)
             If converting the downloaded Arduino CLI version data to
             json failed.
@@ -375,14 +471,8 @@ class ArduinoCLIInstaller(ArduinoCLI):
         base.safe_disconnect(self._downloader.download_finished,
                              self._download_newest_cli)
 
-        platform = sys.platform
-        if 'darwin' in platform:
-            os_name = 'macOS'
-        elif 'win' in platform and 'cyg' not in platform:
-            os_name = 'Windows'
-        elif 'linux' in platform:
-            os_name = 'Linux'
-        else:
+        platform_tag = _get_cli_platform_tag()
+        if not platform_tag:
             self.emit_error(ViPErLEEDFirmwareError.ERROR_NO_SUITABLE_CLI)
             return
 
@@ -394,18 +484,12 @@ class ArduinoCLIInstaller(ArduinoCLI):
             self.emit_error(ViPErLEEDFirmwareError.ERROR_INSTALL_FAILED)
             return
 
-        url_latest = ''
-        for asset in info['assets']:
-            # This should always pick the 32 bit version if
-            # present, as it comes alphabetically earlier
-            if os_name in asset['name']:
-                newest_version = asset['name'].split('_')[1]
-                url_latest = asset['browser_download_url']
-                self._archive_name = asset['name']
-                break
-        else:
+        asset, newest_version = _find_cli_archive(info['assets'], platform_tag)
+        if not asset:
             self.emit_error(ViPErLEEDFirmwareError.ERROR_NO_SUITABLE_CLI)
             return
+        url_latest = asset['browser_download_url']
+        self._archive_name = asset['name']
         self.progress_occurred.emit(15)
 
         installed_ver = self.get_installed_cli_version()
