@@ -118,7 +118,6 @@ class MeasurementPlot(qtw.QWidget):
         """Clear the plot."""
         self._canvas.ax.clear()
         self._glob['plot_lines'] = defaultdict(dict)
-        self._canvas.figure.tight_layout()
         self._canvas.draw_idle()
         if uncheck_all:
             self._ctrls['quantities'].uncheck_all()
@@ -176,7 +175,6 @@ class MeasurementPlot(qtw.QWidget):
         layout.addWidget(self._ctrls['no_data'], 1, 0,
                          alignment=qtc.Qt.AlignCenter)
         self.setLayout(layout)
-        self._canvas.figure.tight_layout()
 
     def _get_marker_style_for_device(self, ctrl, color):
         """Return the marker style for the selected device.
@@ -393,7 +391,6 @@ class MeasurementPlot(qtw.QWidget):
         if not self.plotted_quantities:
             axes.legend_ = None
             axes.set_ylabel("")
-            self._canvas.figure.tight_layout()
             return
 
         if len(self.plotted_quantities) == 1:
@@ -402,7 +399,6 @@ class MeasurementPlot(qtw.QWidget):
             yname = self.plotted_quantities[0].generic_label
         axes.set_ylabel(f"{yname} ({self.plotted_quantities[0].units})")
         axes.legend(handles=self._make_legend(), loc='upper left')
-        self._canvas.figure.tight_layout()
 
 
 class PlotComboBox(CheckComboBox):

@@ -284,7 +284,13 @@ class MeasurementFigureCanvas(FigureCanvas):
 
     def __init__(self, figure=None, **kwargs):
         if figure is None:
-            figure = Figure()
+            # A layout engine runs at every draw. This keeps axes
+            # labels, tick labels and legend inside the figure when
+            # the canvas is resized or when new data changes the
+            # extent of the tick labels. A one-off tight_layout()
+            # instead fixes the margins as fractions of the figure
+            # size at the time of the call.
+            figure = Figure(layout='constrained')
         super().__init__(figure)
 
         self.__ax = self.figure.subplots()  # matplotlib axes
