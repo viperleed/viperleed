@@ -347,7 +347,8 @@ class TestRefcalcLogsBlasThreadLimit:
         """Call refcalc in tmp_path, stopping before compiling."""
         caplog.set_level(logging.DEBUG)
         for name in ('RefcalcCompileTask', 'RefcalcRunTask',
-                     '_warn_if_wrong_bravais_tensors'):
+                     '_warn_if_wrong_bravais_tensors',
+                     '_warn_if_wrong_partial_tensors'):
             mocker.patch(f'{_MODULE}.{name}')
         iorefcalc = mocker.patch(f'{_MODULE}.iorefcalc')
         iorefcalc.collectFIN.return_value = 'FIN contents'
