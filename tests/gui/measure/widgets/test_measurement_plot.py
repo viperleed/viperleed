@@ -111,6 +111,7 @@ def test_decorations_fit_after_new_data(plot):
     _check_decorations_fit(plot)
 
 
+# Each size is the (width, height) of the window in pixels
 @parametrize(size=((480, 320), (500, 350), (1400, 1000)))
 def test_decorations_fit_after_resize(plot, qtbot, size):
     """Check that labels remain visible when resizing the window."""
