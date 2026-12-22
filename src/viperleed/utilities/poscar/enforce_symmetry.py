@@ -32,9 +32,11 @@ class SymmetrizeSlabCLI(_PoscarSymmetryCLI, cli_name='enforce_symmetry'):
         super().add_parser_arguments(parser)
         parser.add_argument(
             '-g', '--plane-group',
-            help=('Plane group to enforce. Default: detected automatically '
-                  'from the slab. Use this option to override the automatic '
-                  'detection and manually lower the symmetry.'),
+            help=('Plane group to enforce instead of the detected one. '
+                  'Must be a subgroup of the detected group, as for '
+                  'SYMMETRY_FIX. Give ambiguous mirror/glide directions '
+                  'in brackets, e.g., "pm[1 0]". Default: the plane group '
+                  'detected for the slab.'),
             type=validate_planegroup,
             )
 

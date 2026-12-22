@@ -128,6 +128,12 @@ Symmetry detection works the same as the
 :ref:`find_symmetry<poscar_utils_find_symmetry>`
 utility but here a symmetrized POSCAR file is returned.
 
+As in ViPErLEED calculations, the slab is translated in plane such that
+the origin lies on a symmetry element (see :ref:`symmetry_find_ori`), and
+the unit cell may be redefined (e.g., rotated) to a higher-symmetry form.
+A warning is printed in the latter case. The Cartesian positions of the
+atoms are not changed by redefining the unit cell.
+
 **Usage**
 
 .. code-block:: console
@@ -142,16 +148,22 @@ utility but here a symmetrized POSCAR file is returned.
   Behaves like the second argument of :ref:`sym_eps` in the
   :ref:`PARAMETERS` file. If not provided, the value of
   ``--symmetry-eps`` is used.
-- ``--planegroup``: Planegroup to enforce.
-  Default: detected automatically from the slab.
-  Use this option to override the automatic detection and
-  manually lower the symmetry.
+- ``-g, --plane-group``: Plane group to enforce instead of the detected
+  one. Default: the plane group detected for the slab. As for
+  :ref:`SYMMETRY_FIX<isym>` in the :ref:`PARAMETERS` file, this can only
+  lower the symmetry: the group must be a subgroup of the detected one
+  (see :ref:`plane groups<planegroups>`). Where the orientation of
+  mirrors or glides is ambiguous, give it as a direction in square
+  brackets, e.g., ``-g "pm[1 0]"`` (quote it in the shell). The utility
+  exits with an error, without writing a POSCAR, if the group is not a
+  valid reduction.
 
 **Example**
 
 .. code-block:: console
 
     $ viperleed poscar enforce_symmetry <POSCAR_IN >POSCAR_OUT --symmetry-eps 0.01
+    $ viperleed poscar enforce_symmetry -g "pm[1 0]" <POSCAR_IN >POSCAR_OUT
 
 .. _poscar_utils_find_symmetry:
 
