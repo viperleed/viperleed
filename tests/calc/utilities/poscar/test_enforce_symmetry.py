@@ -208,6 +208,8 @@ def test_subgroup(poscar_name, group, tmp_path, capsys):
         ('POSCAR_Cu2O_111', 'p4m'),  # Not a subgroup of p3m1
         ('POSCAR_Ir(100)-(2x1)-O', 'cm[1 1]'),  # Not a subgroup of pmm
         ('POSCAR_Ir(100)-(2x1)-O', 'p4m'),  # Higher than pmm
+        ('POSCAR_diamond', 'pm[0 1]'),  # Found pm[1 0]: other mirror
+        ('POSCAR_36C_cm', 'cm[1 1]'),  # Found cm[1 -1]: other mirror
     ),
 )
 def test_invalid_subgroup(poscar_name, group, tmp_path):
