@@ -45,9 +45,9 @@ legacy format of ``v<major>.<minor><patch>``.
     earlier version. We recommend upgrading to TensErLEED v2.1.1.
 
 .. versionchanged:: 0.16.0
-    TensErLEED versions up to v2.1.1 compute wrong tensors for every layer
-    with tensor output below a layer without tensor output, unless the latter
-    is the topmost layer (see :ref:`TENSOR_OUTPUT<tensor_output>`). This
+    TensErLEED versions v1.7.2 to v2.1.1 compute wrong tensors for every
+    layer with tensor output below a layer without tensor output, unless the
+    latter is the topmost layer (see :ref:`TENSOR_OUTPUT<tensor_output>`). This
     affects delta amplitudes, structure searches and error curves that
     displace atoms of these layers, but not reference calculations. A warning
     is now logged when a reference calculation computes such tensors with one

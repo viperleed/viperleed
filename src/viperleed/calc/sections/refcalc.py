@@ -36,8 +36,10 @@ _LAST_TL_VERSION_ONE_LMAX = Version('1.6')  # Same LMAX at all energies
 # Earlier versions compute wrong tensors for Bravais (single-atom)
 # layers above a bulk with more than one beam set (a superstructure)
 _FIRST_TL_VERSION_RIGHT_BRAVAIS_TENSORS = Version('2.1.1')
-# Earlier versions compute wrong tensors for layers below a layer
-# (other than the topmost one) without tensor output
+# Versions from v1.7.2 up to (excluding) v2.1.2 compute wrong tensors
+# for layers below a layer (other than the topmost one) without tensor
+# output. Older versions propagate the wave field through all layers.
+_FIRST_TL_VERSION_WRONG_PARTIAL_TENSORS = Version('1.7.2')
 _FIRST_TL_VERSION_RIGHT_PARTIAL_TENSORS = Version('2.1.2')
 _SMALL_LMAX = DEFAULTS['LMAX_MIN']  # Smaller LMAX values are 'small'
 _TENSOR_INPUT_FILES = (
@@ -1034,8 +1036,8 @@ def _warn_if_wrong_bravais_tensors(slab, rpars):
 def _warn_if_wrong_partial_tensors(slab, rpars):
     """Warn if tensors below a layer without tensor output are wrong.
 
-    TensErLEED versions before v2.1.2 compute wrong tensors for every
-    layer with tensor output that lies below a layer without tensor
+    TensErLEED versions from v1.7.2 up to v2.1.1 compute wrong tensors
+    for every layer with tensor output that lies below a layer without tensor
     output, unless the latter is the topmost layer. Hence, only
     computing tensors for all layers, for none, or for all layers
     down to some depth (e.g., TENSOR_OUTPUT = 1 1 1 0 0) is safe.
@@ -1052,7 +1054,9 @@ def _warn_if_wrong_partial_tensors(slab, rpars):
         entries are ignored, as TensErLEED does not read them.
     """
     version = rpars.TL_VERSION
-    if version is None or version >= _FIRST_TL_VERSION_RIGHT_PARTIAL_TENSORS:
+    if (version is None
+            or version < _FIRST_TL_VERSION_WRONG_PARTIAL_TENSORS
+            or version >= _FIRST_TL_VERSION_RIGHT_PARTIAL_TENSORS):
         return
     tensor_output = rpars.TENSOR_OUTPUT[:len(slab.non_bulk_layers)]
     # Layers are numbered from 1 at the top. The topmost layer
@@ -1074,5 +1078,6 @@ def _warn_if_wrong_partial_tensors(slab, rpars):
         'hence also delta amplitudes, structure searches and error curves '
         'that displace atoms of these layers. Reference-calculation I(V) '
         'curves are not. Compute tensors for all layers or for none '
-        '(see TENSOR_OUTPUT). This is fixed from TensErLEED v2.1.2 on.'
+        '(see TENSOR_OUTPUT). This affects TensErLEED v1.7.2 up to '
+        'v2.1.1, and is fixed from v2.1.2 on.'
         )

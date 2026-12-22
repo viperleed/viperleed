@@ -52,9 +52,9 @@ def _warnings(caplog):
 class TestWarnIfWrongPartialTensors:
     """Tests for the _warn_if_wrong_partial_tensors helper."""
 
-    @parametrize(version=('1.7.6', '2.0.0', '2.1.0', '2.1.1'))
+    @parametrize(version=('1.7.2', '1.7.6', '2.0.0', '2.1.0', '2.1.1'))
     def test_affected_versions(self, version, caplog):
-        """Check a warning for all versions before v2.1.2."""
+        """Check a warning for all versions from v1.7.2 to v2.1.1."""
         caplog.set_level(logging.WARNING)
         _warn(version, (1, 1, 0, 0, 1))
         warnings = _warnings(caplog)
@@ -82,6 +82,8 @@ class TestWarnIfWrongPartialTensors:
         assert f'layer(s) {layers} are' in warnings[0].getMessage()
 
     _not_affected = {
+        'older version': ('1.7.1', (1, 1, 0, 0, 1)),
+        'oldest version': ('1.6', (1, 1, 0, 0, 1)),
         'fixed version': ('2.1.2', (1, 1, 0, 0, 1)),
         'newer version': ('2.2.0', (1, 1, 0, 0, 1)),
         'no version': (None, (1, 1, 0, 0, 1)),
