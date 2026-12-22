@@ -66,7 +66,8 @@ class ReorderElementsCLI(_PoscarStreamCLI, cli_name='reorder_elements'):
 
         ordered_elements = sorted(slab.elements, key=ordering)
         slab.n_per_elem = {el: slab.n_per_elem[el] for el in ordered_elements}
-        slab.sort_by_z()
+        # Stable sort: keep the input order of atoms within each block
+        slab.sort_by_element()
         return slab
 
 
