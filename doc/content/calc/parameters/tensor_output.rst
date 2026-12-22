@@ -15,13 +15,13 @@ the :ref:`LAYER_CUTS`  parameter.
 
 ::
 
-   TENSOR_OUTPUT = 1 1 0 0 1
+   TENSOR_OUTPUT = 1 1 1 0 0
 
 OR (same result):
 
 ::
 
-   TENSOR_OUTPUT = 2*1 2*0 1
+   TENSOR_OUTPUT = 3*1 2*0
 
 OR:
 
@@ -37,6 +37,18 @@ the second value to the first subsurface layer, and so on.
 If only one value is specified, this value will be applied to all
 layers; so, ``TENSOR_OUTPUT = True`` explicitly turns tensor output
 on, and ``TENSOR_OUTPUT = False`` disables output for all layers.
+
+.. warning::
+   TensErLEED versions up to v2.1.1 compute **wrong tensors** for every layer
+   with tensor output that lies below a layer without tensor output, unless
+   the latter is the topmost layer. For example, ``TENSOR_OUTPUT = 1 1 0 0 1``
+   gives wrong tensors for layer 5. This affects delta amplitudes, structure
+   searches and error curves that displace atoms of these layers, but not the
+   I(V) curves of the reference calculation. A warning is logged when a
+   reference calculation uses such an input. We recommend computing tensors
+   for all layers or for none. Turning tensor output off only for the
+   lowest layers (e.g., ``TENSOR_OUTPUT = 1 1 1 0 0``) is also safe.
+   The bug is fixed from TensErLEED v2.1.2 on.
 
 **Notes**:
 
