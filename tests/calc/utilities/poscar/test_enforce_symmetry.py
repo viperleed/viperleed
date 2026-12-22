@@ -161,7 +161,9 @@ def test_tolerances(args, tolerances, changes_result, tmp_path, mocker):
 
     _run_cli([*args, '-i', str(input_file)], output_file)
 
-    used_eps = find.call_args.args[1].SYMMETRY_EPS
+    # call_args.args needs Python >= 3.8; index for Python 3.7.
+    (_, rpars), _ = find.call_args
+    used_eps = rpars.SYMMETRY_EPS
     assert (float(used_eps), used_eps.z) == (eps, eps_z or eps)
     assert _read(output_file) == _read(expected_file)
     assert (_read(output_file) != _read(default_file)) == changes_result
