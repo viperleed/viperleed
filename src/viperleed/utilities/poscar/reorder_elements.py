@@ -61,7 +61,7 @@ class ReorderElementsCLI(_PoscarStreamCLI, cli_name='reorder_elements'):
         """Reorder elements in slab according to args and return slab."""
         try:
             ordering = args.ordering or make_custom_ordering(args.custom, slab)
-        except KeyError as exc:
+        except (KeyError, ValueError) as exc:
             self.parser.error(str(exc))
 
         try:
@@ -77,8 +77,12 @@ class ReorderElementsCLI(_PoscarStreamCLI, cli_name='reorder_elements'):
 
 def make_custom_ordering(custom_order, slab):
     """Return a callable that sorts items according to custom_order."""
-    custom_order_map = {el.strip().capitalize(): i
-                        for i, el in enumerate(custom_order.split(','))}
+    custom_order = [el.strip().capitalize() for el in custom_order.split(',')]
+    repeated = {el for el in custom_order if el and custom_order.count(el) > 1}
+    if repeated:
+        raise ValueError('Repeated elements in custom order: '
+                         + ','.join(sorted(repeated)))
+    custom_order_map = {el: i for i, el in enumerate(custom_order)}
     missing_elements = set(slab.elements) - set(custom_order_map)
     if missing_elements:
         # Prevents KeyError later on when accessing the slab elements
