@@ -386,6 +386,16 @@ of atoms, while keeping the positions of the atoms in the bulk fixed.
 The ``above_c`` value should be chosen such that bulk atoms are not allowed
 to move to prevent the bulk lattice parameters from changing.
 
+Atoms whose fractional |c| coordinate is at or below ``above_c`` are fixed
+(``F F F``). By default, the other atoms may move only along |c|
+(``F F T``). VASP interprets these flags along the unit-cell vectors, not
+along the Cartesian axes. If |c| is not perpendicular to the surface,
+movement along |c| therefore also has an in-plane component.
+
+The utility does not modify the unit cell or the atomic positions. It warns
+if the vacuum gap between the top and bottom of the slab is smaller than
+10 Å.
+
 **Usage**
 
 .. code-block:: console
@@ -396,6 +406,7 @@ to move to prevent the bulk lattice parameters from changing.
 **Additional Options**
 
 - ``above_c``: (required) the fraction of the |c| vector above
-  which to allow atoms to move
-- ``--all_directions``: allow all atoms to move along all three unit cell
-  vectors (default: only allow movement along |c|)
+  which to allow atoms to move. Must be strictly between zero and one.
+- ``--all_directions``: allow the atoms above ``above_c`` to move along all
+  three unit-cell vectors (``T T T``). Atoms at or below ``above_c`` remain
+  fixed. Default: only allow movement along |c|.
