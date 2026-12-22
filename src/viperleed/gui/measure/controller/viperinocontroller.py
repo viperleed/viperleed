@@ -1161,7 +1161,9 @@ class ViPErinoController(MeasureControllerABC):
         Convert the TC voltages to degrees centigrade using the CJC
         temperatures as a reference. At the same time, store the TC
         voltages under the QuantityInfo.AUX key in case conversion
-        fails.
+        fails. NaN voltages (sent by the firmware in continuous mode
+        while an ADC settles after a gain switch) become NaN
+        temperatures without raising errors.
 
         Emits
         -----
