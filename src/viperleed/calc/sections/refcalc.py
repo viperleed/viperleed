@@ -501,7 +501,7 @@ def refcalc(sl, rp, subdomain=False, parent_dir=Path()):
         logger.error('Exception during writeAUXGEO: ')
         raise
     _warn_if_wrong_bravais_tensors(sl, rp)
-    _warn_if_wrong_partial_tensors(rp)
+    _warn_if_wrong_partial_tensors(sl, rp)
     try:
         fin = iorefcalc.collectFIN(version=rp.TL_VERSION)
     except Exception:
@@ -1031,7 +1031,7 @@ def _warn_if_wrong_bravais_tensors(slab, rpars):
         )
 
 
-def _warn_if_wrong_partial_tensors(rpars):
+def _warn_if_wrong_partial_tensors(slab, rpars):
     """Warn if tensors below a layer without tensor output are wrong.
 
     TensErLEED versions before v2.1.2 compute wrong tensors for every
@@ -1042,22 +1042,27 @@ def _warn_if_wrong_partial_tensors(rpars):
 
     Parameters
     ----------
+    slab : Slab
+        The slab of the reference calculation. Its layers must
+        be up to date.
     rpars : Rparams
         The parameters of the reference calculation. Its
-        TENSOR_OUTPUT must have one entry per non-bulk layer,
-        as it does after iorefcalc.writeAUXGEO.
+        TENSOR_OUTPUT must have at least one entry per non-bulk
+        layer, as it does after iorefcalc.writeAUXGEO. Excess
+        entries are ignored, as TensErLEED does not read them.
     """
     version = rpars.TL_VERSION
     if version is None or version >= _FIRST_TL_VERSION_RIGHT_PARTIAL_TENSORS:
         return
+    tensor_output = rpars.TENSOR_OUTPUT[:len(slab.non_bulk_layers)]
     # Layers are numbered from 1 at the top. The topmost layer
     # without tensor output does not cause wrong tensors below it.
-    skipped = (num for num, out in enumerate(rpars.TENSOR_OUTPUT[1:], start=2)
+    skipped = (num for num, out in enumerate(tensor_output[1:], start=2)
                if not out)
     first_skipped = next(skipped, None)
     if first_skipped is None:
         return
-    affected = [num for num, out in enumerate(rpars.TENSOR_OUTPUT, start=1)
+    affected = [num for num, out in enumerate(tensor_output, start=1)
                 if num > first_skipped and out]
     if not affected:
         return

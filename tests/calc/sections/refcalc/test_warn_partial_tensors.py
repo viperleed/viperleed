@@ -13,12 +13,27 @@ __created__ = '2026-12-22'
 __license__ = 'GPLv3+'
 
 import logging
+from types import SimpleNamespace
 
 from pytest_cases import parametrize
 
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.lib.version import Version
 from viperleed.calc.sections.refcalc import _warn_if_wrong_partial_tensors
+
+
+def _slab(n_layers):
+    """Return a fake slab with `n_layers` non-bulk layers."""
+    layers = [SimpleNamespace(num=i) for i in range(n_layers)]
+    return SimpleNamespace(non_bulk_layers=layers)
+
+
+def _warn(version, tensor_output, n_layers=None):
+    """Call the helper for a slab with as many layers as `tensor_output`."""
+    if n_layers is None:
+        n_layers = len(tensor_output)
+    _warn_if_wrong_partial_tensors(_slab(n_layers),
+                                   _rpars(version, tensor_output))
 
 
 def _rpars(version, tensor_output):
@@ -41,7 +56,7 @@ class TestWarnIfWrongPartialTensors:
     def test_affected_versions(self, version, caplog):
         """Check a warning for all versions before v2.1.2."""
         caplog.set_level(logging.WARNING)
-        _warn_if_wrong_partial_tensors(_rpars(version, (1, 1, 0, 0, 1)))
+        _warn(version, (1, 1, 0, 0, 1))
         warnings = _warnings(caplog)
         assert len(warnings) == 1
         message = warnings[0].getMessage()
@@ -61,7 +76,7 @@ class TestWarnIfWrongPartialTensors:
     def test_affected_layers(self, tensor_output, layers, caplog):
         """Check that only the layers with wrong tensors are named."""
         caplog.set_level(logging.WARNING)
-        _warn_if_wrong_partial_tensors(_rpars('2.1.1', tensor_output))
+        _warn('2.1.1', tensor_output)
         warnings = _warnings(caplog)
         assert len(warnings) == 1
         assert f'layer(s) {layers} are' in warnings[0].getMessage()
@@ -83,5 +98,11 @@ class TestWarnIfWrongPartialTensors:
     def test_not_affected(self, version, tensor_output, caplog):
         """Check that no warning is logged when tensors are right."""
         caplog.set_level(logging.WARNING)
-        _warn_if_wrong_partial_tensors(_rpars(version, tensor_output))
+        _warn(version, tensor_output)
+        assert not _warnings(caplog)
+
+    def test_excess_entries_ignored(self, caplog):
+        """Check no warning for entries beyond the non-bulk layers."""
+        caplog.set_level(logging.WARNING)
+        _warn('2.1.1', (1, 1, 0, 1), n_layers=3)
         assert not _warnings(caplog)
