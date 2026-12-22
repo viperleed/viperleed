@@ -61,20 +61,6 @@ def fixture_plot(qtbot):
     return plot
 
 
-def _plot_data(plot, data_points, *quantities):
-    """Plot `quantities` from `data_points` like a user would."""
-    plot._data_points = data_points
-    for quantity in quantities:
-        # Checking a quantity in the combo box plots all data
-        plot._ctrls['quantities'].toggle_checked(quantity.display_name)
-
-
-def _resize(qtbot, plot, width, height):
-    """Resize the plot window and wait for the layout to settle."""
-    plot.resize(width, height)
-    qtbot.wait(10)
-
-
 def _check_decorations_fit(plot):
     """Check that labels, ticks and legend are fully visible."""
     canvas = plot._canvas
@@ -99,13 +85,18 @@ def _check_decorations_fit(plot):
     assert legend_box.x1 <= axes_box.x1 + _TOLERANCE
 
 
-@parametrize(size=((480, 320), (500, 350), (1400, 1000)))
-def test_decorations_fit_after_resize(plot, qtbot, size):
-    """Check that labels remain visible when resizing the window."""
-    _plot_data(plot, _FakeDataPoints(scale=1000), QuantityInfo.ISAMPLE)
-    _check_decorations_fit(plot)
-    _resize(qtbot, plot, *size)
-    _check_decorations_fit(plot)
+def _plot_data(plot, data_points, *quantities):
+    """Plot `quantities` from `data_points` like a user would."""
+    plot._data_points = data_points
+    for quantity in quantities:
+        # Checking a quantity in the combo box plots all data
+        plot._ctrls['quantities'].toggle_checked(quantity.display_name)
+
+
+def _resize(qtbot, plot, width, height):
+    """Resize the plot window and wait for the layout to settle."""
+    plot.resize(width, height)
+    qtbot.wait(10)
 
 
 def test_decorations_fit_after_new_data(plot):
@@ -116,6 +107,15 @@ def test_decorations_fit_after_new_data(plot):
 
     data_points.scale = 123456.789
     plot.plot_new_data()
+    _check_decorations_fit(plot)
+
+
+@parametrize(size=((480, 320), (500, 350), (1400, 1000)))
+def test_decorations_fit_after_resize(plot, qtbot, size):
+    """Check that labels remain visible when resizing the window."""
+    _plot_data(plot, _FakeDataPoints(scale=1000), QuantityInfo.ISAMPLE)
+    _check_decorations_fit(plot)
+    _resize(qtbot, plot, *size)
     _check_decorations_fit(plot)
 
 
