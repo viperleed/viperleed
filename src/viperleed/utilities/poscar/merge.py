@@ -13,7 +13,7 @@ from itertools import product
 from math import ceil, isfinite
 
 import numpy as np
-from scipy.spatial import cKDTree
+from scipy.spatial import KDTree
 
 from viperleed.calc.classes.atom import Atom
 from viperleed.calc.files import poscar
@@ -97,7 +97,7 @@ def _check_collisions(merged_slab, slab, eps):
         fractional[:, :2] %= 1
         return fractional @ ucell.T
 
-    tree = cKDTree(_cartesian(merged_slab))
+    tree = KDTree(_cartesian(merged_slab))
     slab_cart = _cartesian(slab)
 
     # Bound the image indices using the dual lattice vectors. If
