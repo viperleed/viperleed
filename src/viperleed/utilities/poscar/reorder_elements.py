@@ -64,7 +64,11 @@ class ReorderElementsCLI(_PoscarStreamCLI, cli_name='reorder_elements'):
         except KeyError as exc:
             self.parser.error(str(exc))
 
-        ordered_elements = sorted(slab.elements, key=ordering)
+        try:
+            ordered_elements = sorted(slab.elements, key=ordering)
+        except ValueError as exc:  # Label without an atomic number
+            self.parser.error(f'{exc}. Use --alphabetical or --custom to '
+                              'sort labels that are not chemical elements.')
         slab.n_per_elem = {el: slab.n_per_elem[el] for el in ordered_elements}
         # Stable sort: keep the input order of atoms within each block
         slab.sort_by_element()
