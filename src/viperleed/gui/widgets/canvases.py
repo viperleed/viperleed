@@ -6,7 +6,7 @@ Defines subclasses of matplotlib FigureCanvas for plotting.
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2020-01-12'
 __license__ = 'GPLv3+'
 
@@ -284,7 +284,13 @@ class MeasurementFigureCanvas(FigureCanvas):
 
     def __init__(self, figure=None, **kwargs):
         if figure is None:
-            figure = Figure()
+            # A layout engine runs at every draw. This keeps axes
+            # labels, tick labels and legend inside the figure when
+            # the canvas is resized or when new data changes the
+            # extent of the tick labels. A one-off tight_layout()
+            # instead fixes the margins as fractions of the figure
+            # size at the time of the call.
+            figure = Figure(layout='constrained')
         super().__init__(figure)
 
         self.__ax = self.figure.subplots()  # matplotlib axes

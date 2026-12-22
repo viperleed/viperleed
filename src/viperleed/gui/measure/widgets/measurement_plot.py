@@ -8,7 +8,7 @@ __authors__ = (
     'Michele Riva (@michele-riva)',
     'Florian Dörr (@FlorianDoerr)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2021-12-10'
 __license__ = 'GPLv3+'
 
@@ -33,6 +33,11 @@ from viperleed.gui.widgets.lib import AllGUIFonts
 SEPARATE_STEPS = False
 COLOR_FRACTION = 0.7
 MARKERSIZE = 4
+# Smallest size of the plot canvas in (logical) pixels, as
+# (width, height). The canvas does not shrink below this size
+# when resizing the window, as axes labels, tick labels, and
+# legend would otherwise no longer fit in the figure.
+MIN_CANVAS_SIZE = (400, 300)
 
 
 _MARKERS = (
@@ -118,7 +123,6 @@ class MeasurementPlot(qtw.QWidget):
         """Clear the plot."""
         self._canvas.ax.clear()
         self._glob['plot_lines'] = defaultdict(dict)
-        self._canvas.figure.tight_layout()
         self._canvas.draw_idle()
         if uncheck_all:
             self._ctrls['quantities'].uncheck_all()
@@ -170,13 +174,13 @@ class MeasurementPlot(qtw.QWidget):
         """Prepare widget."""
         layout = qtw.QGridLayout()
         self._ctrls['quantities'].addItems(QuantityInfo.get_axis_labels('y'))
+        self._canvas.setMinimumSize(*MIN_CANVAS_SIZE)
 
         layout.addWidget(self._ctrls['quantities'], 0, 0)
         layout.addWidget(self._canvas, 1, 0)
         layout.addWidget(self._ctrls['no_data'], 1, 0,
                          alignment=qtc.Qt.AlignCenter)
         self.setLayout(layout)
-        self._canvas.figure.tight_layout()
 
     def _get_marker_style_for_device(self, ctrl, color):
         """Return the marker style for the selected device.
@@ -393,7 +397,6 @@ class MeasurementPlot(qtw.QWidget):
         if not self.plotted_quantities:
             axes.legend_ = None
             axes.set_ylabel("")
-            self._canvas.figure.tight_layout()
             return
 
         if len(self.plotted_quantities) == 1:
@@ -402,7 +405,6 @@ class MeasurementPlot(qtw.QWidget):
             yname = self.plotted_quantities[0].generic_label
         axes.set_ylabel(f"{yname} ({self.plotted_quantities[0].units})")
         axes.legend(handles=self._make_legend(), loc='upper left')
-        self._canvas.figure.tight_layout()
 
 
 class PlotComboBox(CheckComboBox):
