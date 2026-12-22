@@ -21,7 +21,6 @@ from viperleed.gui.measure.widgets.measurement_plot import MeasurementPlot
 _TOLERANCE = 0.5
 
 
-# pylint: disable=protected-access
 class _FakeDataPoints:
     """A minimal stand-in for energy-resolved DataPoints."""
 
@@ -63,6 +62,7 @@ def fixture_plot(qtbot):
 
 def _check_decorations_fit(plot):
     """Check that labels, ticks and legend are fully visible."""
+    # pylint: disable=protected-access                # OK in tests
     canvas = plot._canvas
     canvas.draw()
     renderer = canvas.get_renderer()
@@ -87,6 +87,7 @@ def _check_decorations_fit(plot):
 
 def _plot_data(plot, data_points, *quantities):
     """Plot `quantities` from `data_points` like a user would."""
+    # pylint: disable=protected-access                # OK in tests
     plot._data_points = data_points
     for quantity in quantities:
         # Checking a quantity in the combo box plots all data
@@ -128,6 +129,7 @@ def test_decorations_fit_after_resize(plot, qtbot, size):
     )
 def test_decorations_fit_in_small_window(plot, qtbot, quantities):
     """Check that the canvas does not shrink below its minimum size."""
+    # pylint: disable=protected-access                # OK in tests
     _plot_data(plot, _FakeDataPoints(scale=30), *quantities)
     _resize(qtbot, plot, 100, 60)
 
