@@ -29,6 +29,21 @@ from viperleed.utilities.poscar.get_bulk_repeat import (
 from . import GEOMETRY_ATOL
 
 
+def _assert_equivalent_repeat(repeat, expected, ab_cell, atol):
+    """Check that repeat equals expected up to a 2D lattice vector.
+
+    Repeat vectors that differ by a vector of the bulk in-plane
+    lattice (the columns of ab_cell) describe the same bulk, so the
+    utility may report any of them.
+    """
+    difference = np.asarray(repeat) - np.asarray(expected)
+    lattice_vector = ab_cell @ np.round(
+        np.linalg.solve(ab_cell, difference[:2])
+    )
+    assert_allclose(difference[:2], lattice_vector, atol=atol, rtol=0)
+    assert_allclose(difference[2], 0, atol=atol, rtol=0)
+
+
 def _reported_parameters(output):
     """Extract the three parameter assignments from the CLI output."""
     parameters = {}
@@ -150,11 +165,11 @@ class TestDetectBulkCLI:
 
         # Use the same tolerance as the slab bulk-repeat tests for
         # comparison with the known repeat of each real structure.
-        assert_allclose(
+        _assert_equivalent_repeat(
             bulk.c_vector,
             bulk_info.bulk_repeat,
+            bulk.ab_cell,
             atol=float(0.2 * rpars.SYMMETRY_EPS),
-            rtol=0,
         )
         assert bulk.n_atoms == bulk_info.n_bulk_atoms
         # PARAMETERS writes repeat-vector components to five decimals.
