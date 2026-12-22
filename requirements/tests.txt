@@ -2,6 +2,7 @@
 # running tests for viperleed. The comments give the reasons for
 # the version restrictions.
 ase            # Used for testing the ASE interface
+coverage>=7.2  # [report] exclude_also in pyproject.toml
 pytest<9.1     # Till Issue #385 of pytest-cases is fixed
 # pytest-cases: 3.9 needs Python 3.9, 3.10 supports pytest 9
 pytest-cases>=3.8.5,<3.9; python_version<"3.9"
