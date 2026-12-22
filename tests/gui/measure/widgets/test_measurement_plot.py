@@ -129,7 +129,11 @@ def test_decorations_fit_after_resize(plot, qtbot, size):
     ids=('longest y label', 'tallest legend'),
     )
 def test_decorations_fit_in_small_window(plot, qtbot, quantities):
-    """Check that the canvas does not shrink below its minimum size."""
+    """Check that labels and legend fit when the window is made tiny.
+
+    The canvas should not shrink below its minimum size, so that
+    axes labels, tick labels and legend still fit in the figure.
+    """
     # pylint: disable=protected-access                # OK in tests
     _plot_data(plot, _FakeDataPoints(scale=30), *quantities)
     _resize(qtbot, plot, 100, 60)
