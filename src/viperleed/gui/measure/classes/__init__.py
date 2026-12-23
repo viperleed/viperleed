@@ -15,13 +15,16 @@ calibrationtask
 datapoints
     Objects for storage of information about acquired data, as well
     as for reading/writing them from/to file.
-ioarduinocli
-    Functionality for installing, updating, and using the Arduino
-    command-line interface for uploading firmware to Arduino boards.
 settings
     Functionality for reading/writing configuration files.
 thermocouple
     Functionality for reading temperatures from thermocouples.
+
+Packages
+--------
+ioarduinocli
+    Functionality for installing, updating, and using the Arduino
+    command-line interface for uploading firmware to Arduino boards.
 
 Non-python data
 ---------------
