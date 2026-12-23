@@ -72,7 +72,10 @@ For example
         gui.window.editor = some_plugin.gui:Editor
             from some-plugin 1.0 (external)
             loaded
-        gui.window.plotter = some_plugin.gui:Plotter
+        gui.window.pattern_simulator = viperleed.gui.leedsim.mainwindow_old:LEEDPatternSimulator
+            from viperleed 0.16.0 (core)
+            loaded
+        gui.window.plotter = some_plugin.plotter:Plotter
             from some-plugin 1.0 (external)
             load failed: ModuleNotFoundError: No module named 'pyqtgraph'
     Skipped extensions:
@@ -84,9 +87,11 @@ For example
             skipped: keys differ only in case: 'gui.window.Viewer', 'gui.window.viewer'
     Documentation:
         some-plugin: https://example.org/some-plugin/docs
+        viperleed: https://www.viperleed.org
 
 The last part lists, once, each package that gives the URL of its
-documentation in its metadata (here, only ``some-plugin``), with the URL.
+documentation in its metadata, with the URL (here, ``other-plugin`` gives
+none).
 Pass ``--prefix`` to list only some of the extensions (e.g.,
 ``--prefix calc.backend``), ``--load`` to also import each extension and
 report those that cannot be loaded, and ``--no-plugins`` to see what is
