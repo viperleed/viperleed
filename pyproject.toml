@@ -146,6 +146,10 @@ classifiers = [
         ]
 
     [tool.coverage.report]
+    exclude_also = [  # Added to coverage's defaults (coverage >= 7.2)
+        # Script entry points: run as processes, not by unit tests
+        '^if __name__ == .__main__.:',
+        ]
     show_missing = true
     skip_empty = true
     precision = 2

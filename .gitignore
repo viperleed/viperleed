@@ -66,6 +66,8 @@ tensorleed/eeasisss
 # Ignore test, coverage, and profiling results
 **/.pytest_cache/
 .coverage
+# Per-process data files of parallel runs, before coverage combine
+.coverage.*
 htmlcov/
 **/prof/
 
