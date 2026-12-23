@@ -94,8 +94,9 @@ class ArduinoCLI(QObjectWithError):
         """
         # See if, by chance, it is available system-wide
         try:
-            subprocess.run(['arduino-cli', '-h'], check=True)
-        except (FileNotFoundError, subprocess.CalledProcessError):
+            run_arduino_cli('arduino-cli', '-h')
+        except subprocess.CalledProcessError:
+            # Not available, or it does not run on this system
             pass
         else:
             return Path('arduino-cli')
@@ -123,7 +124,8 @@ class ArduinoCLI(QObjectWithError):
         Returns
         -------
         version : str
-            The version of the Arduino CLI.
+            The version of the Arduino CLI. '0.0.0' if the Arduino CLI
+            is not installed or if it does not run on this system.
         """
         try:
             cli = str(self.get_arduino_cli())
@@ -131,8 +133,7 @@ class ArduinoCLI(QObjectWithError):
             return '0.0.0'
 
         try:
-            ver_json = subprocess.run([cli, 'version', '--format', 'json'],
-                                      capture_output=True, check=True)
+            ver_json = run_arduino_cli(cli, 'version', '--format', 'json')
         except subprocess.CalledProcessError:
             return '0.0.0'
         ver = json.loads(ver_json.stdout)
@@ -189,10 +190,8 @@ class ArduinoCLI(QObjectWithError):
             raise
 
         try:
-            cores_json = subprocess.run(
-                [cli, 'core', 'list', '--format', 'json'],
-                capture_output=True, check=True
-                )
+            cores_json = run_arduino_cli(cli, 'core', 'list',
+                                         '--format', 'json')
         except subprocess.CalledProcessError as err:
             self.on_arduino_cli_failed(err)
             raise
@@ -242,3 +241,35 @@ class ArduinoCLI(QObjectWithError):
         cli_path = path_getter.get('PATHS', 'arduino_cli', fallback=None)
         if cli_path:
             self.base_path = Path(cli_path)
+
+
+def run_arduino_cli(cli, *args):
+    """Run an Arduino CLI executable and wait for it to finish.
+
+    Parameters
+    ----------
+    cli : Path or str
+        The executable.
+    *args : str
+        The command-line arguments for cli.
+
+    Returns
+    -------
+    process : subprocess.CompletedProcess
+        The finished process, with its output as bytes.
+
+    Raises
+    ------
+    subprocess.CalledProcessError
+        If cli failed, or if it cannot be launched at all. The latter
+        happens, e.g., if cli is damaged, blocked by the system, or
+        needs a newer Windows version. In this case, stderr is the
+        reason given by the operating system.
+    """
+    command = [str(cli), *args]
+    try:
+        return subprocess.run(command, capture_output=True, check=True)
+    except OSError as err:
+        raise subprocess.CalledProcessError(
+            err.errno, command, stderr=str(err).encode()
+            ) from err

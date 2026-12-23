@@ -34,6 +34,7 @@ from viperleed.gui.measure.classes.settings import DefaultSettingsError
 
 from .cli import ArduinoCLI
 from .cli import ViPErLEEDFirmwareError
+from .cli import run_arduino_cli
 
 NOT_SET = '\u2014'
 # Arduino cores that are required for operation. They can be
@@ -203,10 +204,8 @@ class FirmwareUploader(ArduinoCLI):
             return []
 
         try:
-            boards_json = subprocess.run(
-                [cli, 'board', 'list', '--format', 'json'],
-                capture_output=True, check=True
-                )
+            boards_json = run_arduino_cli(cli, 'board', 'list',
+                                          '--format', 'json')
         except subprocess.CalledProcessError as err:
             self.on_arduino_cli_failed(err)
             self.cli_failed.emit()
@@ -300,9 +299,9 @@ class FirmwareUploader(ArduinoCLI):
                 '--upload', '--port', selected_ctrl['port'],
                 '--library', str(lib_root))
 
-        # subprocess.run([cli, *argv, '--verbose'], capture_output=True, check=True) TODO: track upload progress and adjust progress bar accordingly
+        # run_arduino_cli(cli, *argv, '--verbose') TODO: track upload progress and adjust progress bar accordingly
         try:
-            subprocess.run([cli, *argv], capture_output=True, check=True)
+            run_arduino_cli(cli, *argv)
         except subprocess.CalledProcessError as err:
             self.on_arduino_cli_failed(err)
             # No return here to ensure that buttons are enabled and

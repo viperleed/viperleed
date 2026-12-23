@@ -45,6 +45,13 @@ class TestCompile:
         assert str(Path('firmware/folder/viper-ino')) in command
         assert all(isinstance(arg, str) for arg in command)
 
+    def test_not_started(self, uploader, mocker):
+        """Check that a CLI that cannot be launched is reported."""
+        mocker.patch(f'{MODULE}.subprocess.run', side_effect=OSError)
+        FirmwareUploader.compile(uploader, self._controller, self._firmware)
+        uploader.on_arduino_cli_failed.assert_called_once()
+        uploader.upload_finished.emit.assert_called_once_with()
+
 
 class TestGetBoards:
     """Tests for the FirmwareUploader._get_boards method."""
@@ -59,6 +66,14 @@ class TestGetBoards:
         'before v1.0.0': _ports,
         'since v1.0.0': {'detected_ports': _ports},
         }
+
+    def test_not_started(self, mocker):
+        """Check that a CLI that cannot be launched is reported."""
+        uploader = mocker.MagicMock()
+        mocker.patch(f'{MODULE}.subprocess.run', side_effect=OSError)
+        assert not FirmwareUploader._get_boards(uploader)
+        uploader.on_arduino_cli_failed.assert_called_once()
+        uploader.cli_failed.emit.assert_called_once_with()
 
     @parametrize(output=_outputs.values(), ids=_outputs)
     def test_output_format(self, output, mocker):

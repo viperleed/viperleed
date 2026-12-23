@@ -26,6 +26,7 @@ from viperleed.gui.measure.classes.downloader import NetworkHelper
 
 from .cli import ArduinoCLI
 from .cli import ViPErLEEDFirmwareError
+from .cli import run_arduino_cli
 
 # Tags for the operating system and the processor architecture used
 # in the names of the Arduino CLI release archives on GitHub, e.g.,
@@ -284,8 +285,7 @@ class ArduinoCLIInstaller(ArduinoCLI):
             return
 
         try:
-            subprocess.run([cli, 'core', 'install', core_name],
-                           capture_output=True, check=True)
+            run_arduino_cli(cli, 'core', 'install', core_name)
         except subprocess.CalledProcessError as err:
             self.on_arduino_cli_failed(err)
 
@@ -371,7 +371,7 @@ class ArduinoCLIInstaller(ArduinoCLI):
             return
 
         try:
-            subprocess.run([cli, 'update'], capture_output=True, check=True)
+            run_arduino_cli(cli, 'update')
         except subprocess.CalledProcessError:
             self.emit_error(ViPErLEEDFirmwareError.ERROR_INSTALL_FAILED)
             return
@@ -379,7 +379,7 @@ class ArduinoCLIInstaller(ArduinoCLI):
         self.progress_occurred.emit(90)
 
         try:
-            subprocess.run([cli, 'upgrade'], capture_output=True, check=True)
+            run_arduino_cli(cli, 'upgrade')
         except subprocess.CalledProcessError as err:
             self.on_arduino_cli_failed(err)
 
