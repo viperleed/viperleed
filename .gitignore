@@ -56,8 +56,6 @@ tleedmlib/wrapped/verification_data
 test_exec
 **/.ipynb_checkpoints/*
 tleedmlib/**/*.ipynb
-tensorleed/eeasisss_new/eeasisss
-tensorleed/eeasisss_new/Fortran_quicktests
 tensorleed/eeasisss
 *.plist
 *.mod

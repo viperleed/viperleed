@@ -152,7 +152,6 @@ class Rparams:
         self.R_FACTOR_LEGACY = True # use old runtime-compiled R-factor calculation
         self.R_FACTOR_TYPE = 1  # 1: Pendry, 2: R2, 3: Zanazzi-Jona
         self.R_FACTOR_SMOOTHING = 0
-        self.S_OVL = 0.3 # Muffin tin overlap parameter after Rundgren 2021, default is 0.3 - set or optimize in FD
         self.SCREEN_APERTURE = 110.
         self.SEARCH_BEAMS = 0   # 0: average, 1: integer, 2: fractional
         # SEARCH_CULL: fraction of population, or absolute nr. if >1
