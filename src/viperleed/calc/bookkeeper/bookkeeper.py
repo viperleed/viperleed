@@ -5,7 +5,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2020-01-30'
 __license__ = 'GPLv3+'
 
@@ -62,7 +62,8 @@ _WARN_OLD_CALC = f'''\
 Bookkeeper v{__version__} is running in a folder created by an older version of
 viperleed (v%s). Please double-check that the correct files have been
 processed, as bookkeeper is not entirely backward compatible. See the
-documentation at https://viperleed.org/content/calc/sections/bookkeeper.html
+documentation at
+https://www.viperleed.org/stable/content/calc/sections/bookkeeper.html
 for details on the changes introduced in bookkeeper since v{_MIN_CALC_WARN}.'''
 
 

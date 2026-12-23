@@ -965,13 +965,19 @@ def _read_inputs_for_domain(domain, main_rpars):
         'ZIP_COMPRESSION_LEVEL',
         )
     rpars.inherit_from(main_rpars, *inherited)
-    # It is crucial that some others are identical:
-    inherit_and_override = (
+    # Others start from the values of the main PARAMETERS, even if
+    # the domain's PARAMETERS gives them. These are only initial
+    # values: interpreting the domain's PARAMETERS (below) replaces
+    # those given there. Use this for parameters that a domain may
+    # change only in part (e.g., some entries of a dict), keeping
+    # the main values for the rest. Parameters that must be the
+    # same for all domains are instead in must_be_identical, after
+    # the domain's PARAMETERS is interpreted.
+    initial_values_from_main = (
         'BACKEND',  # The domain's PARAMETERS may change some roles
         'backend_settings',  # The domain's PARAMETERS may change values
-        'TL_VERSION',
         )
-    rpars.inherit_from(main_rpars, *inherit_and_override, override=True)
+    rpars.inherit_from(main_rpars, *initial_values_from_main, override=True)
 
     # Store input files for each domain, BEFORE any edit
     preserve_original_inputs(rpars)
@@ -981,6 +987,26 @@ def _read_inputs_for_domain(domain, main_rpars):
 
     silent = rpars.LOG_LEVEL > logging.DEBUG
     parameters.interpret(rpars, slab=slab, silent=silent)
+    # Some parameters must be the same for all domains: e.g., the
+    # search needs the delta amplitudes of all domains in the same
+    # format (TL_VERSION). Values given in the domain's PARAMETERS
+    # are ignored, with a warning.
+    must_be_identical = (
+        'TL_VERSION',
+        )
+    overridden = rpars.inherit_from(main_rpars, *must_be_identical,
+                                    override=True)
+    for param, (_, inherited) in overridden.items():
+        # Quote what the user wrote, with any flags: the value
+        # interpreted may not read like the line in PARAMETERS
+        lines = [' '.join(s for s in (a.parameter, a.flags_str) if s)
+                 + f' = {a.values_str}'
+                 for a in rpars.readParams[param]]
+        ignored = 'This is' if len(lines) == 1 else 'These are'
+        logger.warning(f'The PARAMETERS of {domain} give '
+                       + ', '.join(repr(line) for line in lines)
+                       + f'. {ignored} ignored: using {inherited} from '
+                       'the main PARAMETERS instead.')
     _check_domain_backends(domain, main_rpars)
     slab.full_update(rpars)
     rpars.fileLoaded['POSCAR'] = True

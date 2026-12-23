@@ -23,6 +23,7 @@ from viperleed.calc.classes.rparams.special.l_max import LMax
 from viperleed.calc.files import displacements
 from viperleed.calc.files import vibrocc
 from viperleed.calc.files.iodeltas import checkDelta
+from viperleed.calc.files.parameters.utils import Assignment
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
 
@@ -210,6 +211,61 @@ class TestGetFortranCompGfortran:  # pylint: disable=too-few-public-methods
         assert probe.called == probed
         blas_flags = expect.replace(' -fbacktrace', '')
         assert f'BLAS flags {blas_flags}' in caplog.text
+
+
+class TestInheritFrom:
+    """Tests for Rparams.inherit_from."""
+
+    _cases = {  # id: (user_given, override, expect_version, overridden)
+        'not given': (False, False, '2.0.0', False),
+        'not given, override': (False, True, '2.0.0', False),
+        'given': (True, False, '1.7.3', False),
+        'given, override': (True, True, '2.0.0', True),
+        }
+
+    @fixture(name='own_and_other')
+    def fixture_own_and_other(self):
+        """Return two Rparams with different TL_VERSION."""
+        own, other = Rparams(), Rparams()
+        own.TL_VERSION = Version('1.7.3')
+        other.TL_VERSION = Version('2.0.0')
+        return own, other
+
+    @parametrize(case_=_cases.values(), ids=_cases)
+    def test_copy(self, case_, own_and_other):
+        """Check which values are copied, and which are reported."""
+        user_given, override, expect, is_overridden = case_
+        own, other = own_and_other
+        if user_given:
+            own.readParams['TL_VERSION'].append(
+                Assignment('1.7.3', 'TL_VERSION')
+                )
+        overridden = own.inherit_from(other, 'TL_VERSION', override=override)
+        assert own.TL_VERSION == expect
+        expect_overridden = (
+            {'TL_VERSION': ('1.7.3', '2.0.0')} if is_overridden else {}
+            )
+        assert overridden == expect_overridden
+
+    def test_deep_copy(self, own_and_other):
+        """Check that inherited values are copies."""
+        own, other = own_and_other
+        own.inherit_from(other, 'readParams')
+        assert own.readParams == other.readParams
+        assert own.readParams is not other.readParams
+
+    def test_not_rparams(self):
+        """Check complaints when inheriting from a non-Rparams."""
+        with pytest.raises(TypeError, match='requires an Rparams'):
+            Rparams().inherit_from(object(), 'TL_VERSION')
+
+    def test_same_value_not_reported(self, own_and_other):
+        """Check that overriding with the same value reports nothing."""
+        own, other = own_and_other
+        own.TL_VERSION = Version('2.0.0')
+        own.readParams['TL_VERSION'].append(Assignment('2.0.0', 'TL_VERSION'))
+        overridden = own.inherit_from(other, 'TL_VERSION', override=True)
+        assert not overridden
 
 
 @parametrize(case=_INFERRED_LMAX.values(), ids=_INFERRED_LMAX)

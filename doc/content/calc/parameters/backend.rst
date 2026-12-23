@@ -9,9 +9,10 @@ BACKEND
 BACKEND selects which implementation (*backend*) performs each of the steps
 (*roles*) of a |calc| run that can be performed by different programs.
 ViPErLEED comes with the backends listed below (the *core* backends). Other
-backends can be provided by external :ref:`plugins<plugins>`. When external
-plugins are disabled via ``--no-plugins``, only the core backends are
-available: selecting another one is an error.
+backends can be provided by external :ref:`plugins<plugins>`, e.g., backend
+``viperleed-jax`` for the ``search`` role (see :ref:`calc_plugins`). When
+external plugins are disabled via ``--no-plugins``, only the core backends
+are available: selecting another one is an error.
 
 +-----------------+----------------------------------------------+----------------+
 | Role            | Steps                                        | Core           |
@@ -64,8 +65,14 @@ cannot run superpos on its own, requesting sections 31 or 12 without a
 search before them (e.g., ``RUN = 31``) is an error.
 
 Plugins may also add parameters, e.g., to configure their backends. These
-parameters are used only if a backend of the same plugin is selected via
-BACKEND, and are ignored (with a warning) otherwise.
+parameters are used whenever a backend of the same plugin is selected via
+BACKEND, for any role, whatever :ref:`RUN` contains: they are read and
+checked even if none of the sections that run uses that backend. Otherwise,
+they are ignored with a warning. This counts as a minor warning for
+:ref:`HALTING`: with ``HALTING = 1``, |calc| stops before running any
+section. A parameter that neither ViPErLEED nor any of the installed plugins
+knows is an error. So are the parameters of external plugins when these are
+disabled via ``--no-plugins`` (see :ref:`Using plugins<no_plugins>`).
 
 **Default:** ``BACKEND phaseshifts = eeasisss``, and ``tenserleed`` for all
 other roles.
