@@ -4,7 +4,7 @@
 # Graphical user interface: its tests need a Qt binding. PyQt5, as in
 # the [GUI] extra of viperleed (here directly, as paths in requirement
 # files are relative to where pip runs, not to this file)
-PyQt5>=5.15
+PyQt5>=5.15,!=5.15.12
 
 # Profiling
 line_profiler   # Profiling code line-by-line
