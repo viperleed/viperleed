@@ -51,7 +51,7 @@ viperleed-jax
 A structure search that calculates the changes of the amplitudes on the fly
 from the tensors of the :ref:`reference calculation<ref-calc>`, using
 `JAX <https://docs.jax.dev>`__, rather than from
-:ref:`delta amplitudes<sec_deltas>`. It provides:
+pre-computed :ref:`delta amplitudes<sec_deltas>`. It provides:
 
 - a backend for the ``search`` role, named ``viperleed-jax`` (also ``jax``,
   ``viperleed_jax``, or ``vlj``), selected with
