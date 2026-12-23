@@ -26,6 +26,7 @@ from viperleed.calc.lib.log_utils import get_handlers
 from viperleed.calc.lib.log_utils import logging_silent
 from viperleed.calc.lib.log_utils import logger_silent
 from viperleed.calc.lib.log_utils import prepare_calc_logger
+from viperleed.calc.lib.log_utils import temporary_handlers
 from viperleed.calc.lib.log_utils import CalcLogFormatter
 
 from ...helpers import make_obj_raise
@@ -399,6 +400,119 @@ class TestSilent:
         with logging_silent():
             logging.warning(self.inside_context)
         assert self.inside_context not in caplog.text
+
+
+class TestTemporaryHandlers:
+    """Tests for the temporary_handlers context manager."""
+
+    @fixture(name='logger')
+    def fixture_logger(self, make_logger):
+        """Yield a logger with one handler and non-default settings."""
+        name = 'test_temporary_handlers'
+        with make_logger(MockHandler(level=logging.NOTSET),
+                         level=logging.WARNING,
+                         name=name) as logger:
+            logger.propagate = False
+            yield logger
+
+    @fixture(name='check_restored')
+    def fixture_check_restored(self, logger):
+        """Return a checker for the state of `logger`."""
+        (old_handler,) = logger.handlers
+        old_handler.close = Mock()
+
+        def _check(*new_handlers):
+            assert logger.handlers == [old_handler]
+            old_handler.close.assert_not_called()
+            assert logger.level == logging.WARNING
+            assert not logger.propagate
+            for handler in new_handlers:
+                handler.close.assert_called_once_with()
+        return _check
+
+    @staticmethod
+    def add_handler(logger):
+        """Return a new mock handler, after adding it to `logger`."""
+        handler = MockHandler(flush=Mock(), close=Mock())
+        logger.addHandler(handler)
+        return handler
+
+    @parametrize(exc=(OSError, ValueError))
+    def test_already_closed(self, exc, logger, check_restored):
+        """Check that handlers that were closed already are tolerated."""
+        with temporary_handlers(logger):
+            closed = self.add_handler(logger)
+            closed.flush.side_effect = exc
+            other = self.add_handler(logger)
+        closed.flush.assert_called_once_with()
+        check_restored(other)
+
+    def test_as_decorator(self, logger, check_restored):
+        """Check that a decorated function can be called repeatedly."""
+        @temporary_handlers(logger)
+        def _add_one():
+            return self.add_handler(logger)
+
+        for _ in range(2):
+            handler = _add_one()
+            check_restored(handler)
+
+    @parametrize(exc=(RuntimeError, KeyboardInterrupt))
+    def test_exception(self, exc, logger, check_restored):
+        """Check clean up when an exception is raised."""
+        new_handlers = []
+        with pytest.raises(exc), temporary_handlers(logger):
+            new_handlers.append(self.add_handler(logger))
+            logger.setLevel(logging.DEBUG)
+            logger.propagate = True
+            raise exc
+        assert new_handlers
+        check_restored(*new_handlers)
+
+    def test_file_released(self, logger, check_restored, tmp_path):
+        """Check that a log file is written, then closed."""
+        log_file = tmp_path/'test.log'
+        with temporary_handlers(logger):
+            handler = logging.FileHandler(log_file, encoding='utf-8')
+            logger.addHandler(handler)
+            logger.warning('inside')
+        logger.warning('outside')
+        assert handler.stream is None
+        assert log_file.read_text(encoding='utf-8') == 'inside\n'
+        check_restored()
+
+    def test_nested(self, logger, check_restored):
+        """Check that each context only removes its own handlers."""
+        with temporary_handlers(logger):
+            outer = self.add_handler(logger)
+            logger.setLevel(logging.INFO)
+            with temporary_handlers(logger):
+                inner = self.add_handler(logger)
+                logger.setLevel(logging.DEBUG)
+            inner.close.assert_called_once_with()
+            outer.close.assert_not_called()
+            assert outer in logger.handlers
+            assert inner not in logger.handlers
+            assert logger.level == logging.INFO
+        check_restored(outer, inner)
+
+    def test_removed_inside(self, logger, check_restored):
+        """Check that there are no complaints for handlers removed early."""
+        with temporary_handlers(logger):
+            handler = self.add_handler(logger)
+            logger.removeHandler(handler)
+        handler.close.assert_not_called()
+        check_restored()
+
+    def test_success(self, logger, check_restored):
+        """Check that handlers, level, and propagate are restored."""
+        with temporary_handlers(logger):
+            new_handlers = [self.add_handler(logger) for _ in range(3)]
+            logger.setLevel(logging.DEBUG)
+            logger.propagate = True
+        for handler in new_handlers:
+            handler.flush.assert_called_once_with()
+        check_restored(*new_handlers)
 
 
 _with_console = {

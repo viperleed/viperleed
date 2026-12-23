@@ -35,15 +35,7 @@ def at_level(logger, level):
 def close_all_handlers(logger):
     """Close all handlers of `logger`."""
     while logger.handlers:
-        handler = logger.handlers[-1]
-        logger.removeHandler(handler)
-        # The next bit looks similar to logging.shutdown, but only
-        # removes and closes the handlers for a specific logger
-        try:
-            _flush_and_close_handler(handler)
-        except (OSError, ValueError):
-            # Handler already closed, but still lingering around.
-            pass
+        _remove_and_close_handler(logger, logger.handlers[-1])
 
 
 def debug_or_lower(logger, effective=True):
@@ -142,6 +134,40 @@ def prepare_calc_logger(logger, file_name, with_console):
     logger.addHandler(stderr_handler)
 
 
+@contextmanager
+def temporary_handlers(logger):
+    """Undo changes to the handlers and settings of `logger` on exit.
+
+    On exit, also because of an exception, the handlers attached to
+    `logger` while the context was active are removed, flushed, and
+    closed. The level of `logger` and whether it propagates messages
+    to its parents are restored. Handlers that were attached before
+    are left untouched: they are neither removed nor closed.
+
+    Parameters
+    ----------
+    logger : logging.Logger
+        The logger whose handlers and settings are temporary. Its
+        parents and children are not affected.
+
+    Yields
+    ------
+    None.
+    """
+    previous_handlers = tuple(logger.handlers)
+    previous_level = logger.level
+    previous_propagate = logger.propagate
+    try:
+        yield
+    finally:
+        logger.setLevel(previous_level)
+        logger.propagate = previous_propagate
+        new_handlers = [h for h in logger.handlers
+                        if h not in previous_handlers]
+        for handler in reversed(new_handlers):
+            _remove_and_close_handler(logger, handler)
+
+
 class CalcLogFormatter(logging.Formatter):
     """Logging Formatter for level-dependent message formatting."""
 
@@ -184,3 +210,15 @@ def _flush_and_close_handler(handler):
     with _acquire_handler(handler):
         handler.flush()
         handler.close()
+
+
+def _remove_and_close_handler(logger, handler):
+    """Detach `handler` from `logger`, then flush and close it."""
+    logger.removeHandler(handler)
+    # The next bit looks similar to logging.shutdown,
+    # but only closes one handler of a specific logger
+    try:
+        _flush_and_close_handler(handler)
+    except (OSError, ValueError):
+        # Handler already closed, but still lingering around.
+        pass
