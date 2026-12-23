@@ -1,0 +1,243 @@
+"""Tests for the viperleed poscar enforce_symmetry utility.
+
+These tests check the command-line utility: how it reads its input,
+passes tolerances and the requested plane group to the symmetry
+machinery of viperleed.calc, and writes its output or reports errors.
+The symmetry detection and symmetrization themselves are the job of
+viperleed.calc.symmetry, and are tested there. The expected output is
+therefore the result of calling that machinery directly, as calc does
+for the SYMMETRY_EPS and SYMMETRY_FIX parameters.
+"""
+
+__authors__ = ('Alexandra M. Imre (@alexmiame)',)
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
+__created__ = '2026-12-22'
+__license__ = 'GPLv3+'
+
+import numpy as np
+import pytest
+from pytest_cases import parametrize, parametrize_with_cases
+
+from tests.calc import poscar_slabs
+from tests.calc.poscar_slabs import CasePOSCARSlabs
+from tests.calc.tags import CaseTag as Tag
+from tests.helpers import POSCAR_PATH
+from viperleed.calc import symmetry
+from viperleed.calc.classes.rparams.rparams import Rparams
+from viperleed.calc.classes.rparams.special.symmetry_eps import SymmetryEps
+from viperleed.calc.files import poscar
+from viperleed.utilities.poscar.base import EPS_DEFAULT
+from viperleed.utilities.poscar.enforce_symmetry import SymmetrizeSlabCLI
+from viperleed.utilities.poscar.find_symmetry import FindSymmetryCLI
+
+# Fixed seed: the rattled slabs are the same in every run
+_SEED = 20261222
+
+# Largest random in-plane displacement per Cartesian component (A).
+# Rattling makes symmetrization move atoms, so that the comparison
+# with the reference is not trivially satisfied by an unchanged slab.
+_RATTLE_XY = 0.02
+
+# Cases with an independently known group (as in test_find_symmetry)
+with_known_group = parametrize_with_cases(
+    'test_case',
+    cases=(
+        CasePOSCARSlabs.case_poscar,
+        CasePOSCARSlabs.case_poscar_al2o3_nial111,
+        CasePOSCARSlabs.case_poscar_tio2_supercell,
+    ),
+)
+all_poscars = parametrize_with_cases(
+    'test_case', cases=poscar_slabs, has_tag=Tag.NO_INFO
+)
+
+
+def _rattle(input_file, output_file, seed=_SEED):
+    """Write a copy of `input_file` with atoms shifted in plane."""
+    slab = poscar.read(input_file)
+    rng = np.random.default_rng(seed)
+    for atom in slab:
+        shift = np.zeros(3)
+        shift[:2] = rng.uniform(-_RATTLE_XY, _RATTLE_XY, 2)
+        atom.cartpos = atom.cartpos + shift
+    slab.update_fractional_from_cartesian()
+    poscar.write(slab, output_file, comments='none')
+    return output_file
+
+
+def _reference(
+    input_file, output_file, eps=EPS_DEFAULT, eps_z=None, plane_group=None
+):
+    """Symmetrize `input_file` with viperleed.calc; write `output_file`.
+
+    This is what calc does with SYMMETRY_EPS = eps eps_z and, if
+    given, SYMMETRY_FIX = plane_group. Return the symmetrized slab.
+    """
+    slab = poscar.read(input_file)
+    rpars = Rparams()
+    rpars.SYMMETRY_EPS = SymmetryEps(eps, eps_z)
+    if plane_group:
+        rpars.SYMMETRY_FIX = plane_group
+    slab.full_update(rpars)
+    symmetry.findSymmetry(slab, rpars)
+    symmetry.enforceSymmetry(slab, rpars)
+    poscar.write(slab, output_file, comments='none')
+    return slab
+
+
+def _run_cli(args, output_file):
+    """Run enforce_symmetry, writing to `output_file`."""
+    assert SymmetrizeSlabCLI()([*args, '-o', str(output_file)]) == 0
+
+
+def _run_cli_error(args, output_file):
+    """Run enforce_symmetry expecting a usage error and no output."""
+    with pytest.raises(SystemExit) as exc:
+        SymmetrizeSlabCLI()([*args, '-o', str(output_file)])
+    assert exc.value.code == 2
+    assert not output_file.exists()
+
+
+def _plane_group(poscar_file, capsys):
+    """Return the plane group that find_symmetry reports for a file."""
+    capsys.readouterr()
+    FindSymmetryCLI()(['-i', str(poscar_file)])
+    return capsys.readouterr().out.strip().splitlines()[-1]
+
+
+def _read(path):
+    """Return the lines of a POSCAR after the free-text first line."""
+    return path.read_text(encoding='utf-8').splitlines()[1:]
+
+
+@all_poscars
+def test_matches_calc(test_case, tmp_path):
+    """The output is what viperleed.calc gives for the same input."""
+    *_, info = test_case
+    rattled = _rattle(POSCAR_PATH / info.poscar.name, tmp_path / 'POSCAR_in')
+    output_file = tmp_path / 'POSCAR_out'
+    expected_file = tmp_path / 'POSCAR_expected'
+    _reference(rattled, expected_file)
+
+    _run_cli(['-i', str(rattled)], output_file)
+
+    assert _read(output_file) == _read(expected_file)
+
+
+@with_known_group
+def test_known_group(test_case, tmp_path, capsys):
+    """The output has the plane group known for the input."""
+    *_, info = test_case
+    output_file = tmp_path / 'POSCAR_out'
+
+    _run_cli(['-i', str(POSCAR_PATH / info.poscar.name)], output_file)
+
+    assert _plane_group(output_file, capsys) == info.symmetry.hermann
+
+
+@parametrize(
+    'args,tolerances,changes_result',
+    (
+        (['-e', '0.001'], (0.001, None), True),  # In2O3 is p1 at this eps
+        (
+            ['--symmetry-eps', '0.05', '--symmetry-eps-z', '0.02'],
+            (0.05, 0.02),
+            False,
+        ),
+    ),
+)
+def test_tolerances(args, tolerances, changes_result, tmp_path, mocker):
+    """Pass the tolerances to viperleed.calc, as SYMMETRY_EPS does."""
+    eps, eps_z = tolerances
+    input_file = POSCAR_PATH / 'POSCAR_In2O3_(111)'
+    output_file = tmp_path / 'POSCAR_out'
+    expected_file = tmp_path / 'POSCAR_expected'
+    default_file = tmp_path / 'POSCAR_default'
+    _reference(input_file, expected_file, eps=eps, eps_z=eps_z)
+    _reference(input_file, default_file)
+    find = mocker.patch.object(
+        symmetry, 'findSymmetry', wraps=symmetry.findSymmetry
+    )
+
+    _run_cli([*args, '-i', str(input_file)], output_file)
+
+    # call_args.args needs Python >= 3.8; index for Python 3.7.
+    (_, rpars), _ = find.call_args
+    used_eps = rpars.SYMMETRY_EPS
+    assert (float(used_eps), used_eps.z) == (eps, eps_z or eps)
+    assert _read(output_file) == _read(expected_file)
+    assert (_read(output_file) != _read(default_file)) == changes_result
+
+
+_SUBGROUPS = {  # POSCAR, (detected group, requested subgroups)
+    'POSCAR_Ir(100)-(2x1)-O': ('pmm', ('p2', 'pm[1 0]', 'pm[0 1]', 'p1')),
+    'POSCAR_Fe3O4_SCV': ('cmm', ('cm[1 1]', 'p2', 'p1')),
+    'POSCAR_Cu2O_111': ('p3m1', ('p3', 'p1')),
+    'POSCAR_36C_p6m': ('p6m', ('p6', 'p3m1', 'p31m', 'p3', 'p2')),
+    'POSCAR_Fe2O3_012_1x1_not_optimized': ('pg[0 1]', ('p1',)),
+}
+
+
+@parametrize(
+    'poscar_name,group',
+    [
+        (name, group)
+        for name, (_, groups) in _SUBGROUPS.items()
+        for group in groups
+    ],
+)
+def test_subgroup(poscar_name, group, tmp_path, capsys):
+    """Enforce a requested subgroup as calc does for SYMMETRY_FIX."""
+    input_file = POSCAR_PATH / poscar_name
+    assert _plane_group(input_file, capsys) == _SUBGROUPS[poscar_name][0]
+    rattled = _rattle(input_file, tmp_path / 'POSCAR_in')
+    output_file = tmp_path / 'POSCAR_out'
+    expected_file = tmp_path / 'POSCAR_expected'
+    expected = _reference(rattled, expected_file, plane_group=group)
+    assert expected.planegroup == group.split('[')[0]  # calc accepts it
+
+    _run_cli(['-g', group, '-i', str(rattled)], output_file)
+
+    assert _read(output_file) == _read(expected_file)
+
+
+@parametrize(
+    'poscar_name,group',
+    (
+        ('POSCAR_Ag(100)', 'p6m'),  # Not a subgroup of p4m
+        ('POSCAR_Ag(100)', 'p3'),
+        ('POSCAR_Ag(100)', 'pm[1 1]'),  # No mirror along [1 1] in pm
+        ('POSCAR_Cu2O_111', 'p4m'),  # Not a subgroup of p3m1
+        ('POSCAR_Ir(100)-(2x1)-O', 'cm[1 1]'),  # Not a subgroup of pmm
+        ('POSCAR_Ir(100)-(2x1)-O', 'p4m'),  # Higher than pmm
+        ('POSCAR_diamond', 'pm[0 1]'),  # Found pm[1 0]: other mirror
+        ('POSCAR_36C_cm', 'cm[1 1]'),  # Found cm[1 -1]: other mirror
+    ),
+)
+def test_invalid_subgroup(poscar_name, group, tmp_path):
+    """Reject plane groups that are not subgroups of the found one."""
+    _run_cli_error(
+        ['-g', group, '-i', str(POSCAR_PATH / poscar_name)],
+        tmp_path / 'POSCAR_out',
+    )
+
+
+@parametrize(
+    'args',
+    (
+        ['-g', 'pm'],  # Mirror without direction
+        ['-g', 'p5'],
+        ['-g', ''],
+        ['-e', '0'],
+        ['-e', '-0.1'],
+        ['-e', 'nan'],
+        ['-e', 'inf'],
+        ['--symmetry-eps-z', '0'],
+    ),
+)
+def test_invalid_arguments(args, tmp_path):
+    """Reject malformed plane groups and tolerances."""
+    _run_cli_error(
+        [*args, '-i', str(POSCAR_PATH / 'POSCAR_Ag(100)')],
+        tmp_path / 'POSCAR_out',
+    )

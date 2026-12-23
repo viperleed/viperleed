@@ -160,6 +160,9 @@ class TestPositiveFloat:
     _invalid = {
         'negative': '-5',
         'zero': '0',
+        'nan': 'nan',
+        'infinity': 'inf',
+        'negative-infinity': '-inf',
         }
 
     @parametrize(str_value=_invalid.values(), ids=_invalid)

@@ -1,15 +1,17 @@
-"""ViPErLEED utility: Preparing POSCAR for VASP relaxation
+"""ViPErLEED utility: Preparing POSCAR for VASP relaxation.
 
 This utility takes a slab in POSCAR format as used by ViPErLEED and prepares it
-for relaxation in VASP. This includes adding a vacuum gap on top of the slab,
-writing the "Selective dynamics" flags, and giving logical flags for each atom.
+for relaxation in VASP. It writes the "Selective dynamics" line and
+logical flags for each atom, and warns if the vacuum gap above the
+slab is small. It does not change the unit cell or the atomic
+positions.
 """
 
 __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-08-02'
 __license__ = 'GPLv3+'
 
@@ -39,7 +41,8 @@ class PrepareForVASPRelaxCLI(_PoscarStreamCLI, cli_name='vasp_relax'):
             )
         parser.add_argument(
             '--all_directions',
-            help='relax all directions, not just the c direction.',
+            help=('let atoms above above_c move along all unit-cell '
+                  'vectors, not just along c.'),
             action='store_true'
             )
 

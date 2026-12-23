@@ -1,23 +1,23 @@
-"""ViPErLEED utility: Attach Bulk
+"""ViPErLEED utility: Attach Bulk.
 
-Takes a slab POSCAR and adds a bulk POSCAR on the bottom, rescaling the
-unit cell. Very primitive script, should be updated to include more
-recent functionality.
+Takes a slab POSCAR and adds a bulk POSCAR on the bottom, extending the
+unit cell while preserving the geometry of both structures.
 """
 
 __authors__ = (
     'Florian Kraushofer (@fkraushofer)',
     'Alexandra Mia Imre (@alexmiame)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2019-06-14'
 __license__ = 'GPLv3+'
 
-import copy
+from itertools import chain
 import logging
 
 import numpy as np
 
+from viperleed.calc.classes.atom import Atom
 from viperleed.calc.files import poscar
 from viperleed.calc.lib.log_utils import close_all_handlers
 from viperleed.calc.lib.time_utils import DateTimeFormat
@@ -65,19 +65,18 @@ class AttachBulkCLI(ViPErLEEDCLI, cli_name='attach_bulk'):
             # Error reading. Already reported
             return 2
 
-        try:  # If a and b vectors differ, cancel operation
-            _check_ab_consistent(slab, bulk)
+        try:
+            combined = _attach_bulk(slab, bulk)
         except ValueError as exc:
             logging.error(f'{exc} Stopping operation...')
             return 2
 
-        _attach_bulk(slab, bulk)
-
         try:
-            poscar.write(slab)
+            poscar.write(combined)
         except OSError:
             logging.error('Exception while writing combined POSCAR:',
                           exc_info=True)
+            return 2
         # pylint: disable-next=logging-format-interpolation
         logging.info(_LOG_TAIL.format(logname=logname,
                                       now=_now(),
@@ -85,49 +84,83 @@ class AttachBulkCLI(ViPErLEEDCLI, cli_name='attach_bulk'):
         return 0
 
 
-def _add_missing_elements(slab, bulk):
-    """Add to slab the extra elements of bulk."""
-    if slab.elements == bulk.elements:
-        logging.debug('Slab and bulk elements are identical.')
-        return
-    logging.debug('Slab and bulk elements are not '
-                  'equal. Adding missing elements.')
-    for element in bulk.elements:
-        slab.n_per_elem[element] = 0
-
-
 def _attach_bulk(slab, bulk):
-    """Attach bulk at the bottom of slab."""
-    _add_missing_elements(slab, bulk)
+    """Return a new slab with bulk attached below slab.
 
-    # Resize the slab unit cell
-    cfact = slab.c_vector[2]/bulk.c_vector[2]
-    slab.c_vector[:] *= (cfact + 1) / cfact
-    # Recalculate c for the slab atoms (undistort & shift)
-    for atom in slab:
-        atom.pos[2] = (atom.pos[2]*(cfact/(cfact+1)))+(1/(cfact+1))
-        atom.num += bulk.n_atoms
-    # Copy atoms from bulk and add them to the slab
-    for atom in bulk:
-        newat = copy.copy(atom)
-        # Recalculate bulk atom c in the new slab unit cell
-        newat.pos[2] /= cfact+1
-        slab.atlist.append(newat)
-        newat.slab = slab
-    slab.atlist.update_atoms_map()
-    slab.update_element_count()
-    slab.sort_by_element()
+    Parameters
+    ----------
+    slab : Slab
+        The surface slab. It is not modified.
+    bulk : Slab
+        The bulk repeat to attach below `slab`. It is not modified.
+
+    Returns
+    -------
+    combined : Slab
+        A new slab of the same type as `slab`. Its c vector is the sum
+        of the c vectors of `slab` and `bulk`. The bulk atoms keep their
+        Cartesian positions; the slab atoms are translated by the full
+        bulk c vector. Atoms are new objects numbered from 1. Layer,
+        site and symmetry information is not carried over.
+
+    Raises
+    ------
+    ValueError
+        If the a and b vectors of `slab` and `bulk` differ, or if their
+        c vectors do not point to the same side of the a-b plane.
+    """
+    _check_ab_consistent(slab, bulk)
+    _check_c_same_side(slab, bulk)
+
+    # The bulk stays at the original origin. The slab is translated by
+    # the complete bulk c vector, including any in-plane component.
+    new_ucell = slab.ucell.copy()
+    new_ucell[:, 2] += bulk.c_vector
+    slab_cart = np.array([atom.pos for atom in slab]) @ slab.ucell.T
+    slab_cart += bulk.c_vector
+    bulk_cart = np.array([atom.pos for atom in bulk]) @ bulk.ucell.T
+    cartesian = np.concatenate((slab_cart, bulk_cart))
+    fractional = np.linalg.solve(new_ucell, cartesian.T).T
+
+    # A fresh slab carries no layers, sites or other derived state.
+    combined = type(slab)()
+    combined.ucell = new_ucell
+    combined.ucell_ori = new_ucell.copy()
+    combined.poscar_scaling = slab.poscar_scaling
+    # Keep the declared element order even for z-sorted input atoms.
+    combined.n_per_elem = dict.fromkeys((*slab.elements, *bulk.elements), 0)
+    for num, (atom, pos) in enumerate(
+        zip(chain(slab, bulk), fractional), start=1
+    ):
+        combined.atlist.append(Atom(atom.el, pos.copy(), num, combined))
+    combined.update_element_count()
+    combined.update_atom_numbers()
+    combined.update_cartesian_from_fractional(update_origin=True)
+    return combined
 
 
 def _check_ab_consistent(slab, bulk):
     """Raise if a&b are not identical within 1e-4."""
     eps = 1e-4
-    ab_diff = slab.ab_cell.T - bulk.ab_cell.T
+    ab_diff = slab.ucell[:, :2].T - bulk.ucell[:, :2].T
     if any(np.linalg.norm(ab_diff, axis=1) > eps):
         raise ValueError('Slab and bulk unit cell vectors are not '
                          f'equal in a and b (error > {eps:g}).')
     logging.debug('Slab and bulk unit cell vectors are '
                   f'equal in a and b (error < {eps:g}).')
+
+
+def _check_c_same_side(slab, bulk):
+    """Raise unless the c vectors lie on the same side of the a-b plane.
+
+    The components of the c vectors along the a-b normal then add
+    without cancelling. The combined cell is then nonsingular and has
+    the same handedness as `slab`.
+    """
+    normal = np.cross(slab.ucell[:, 0], slab.ucell[:, 1])
+    if np.dot(normal, slab.c_vector) * np.dot(normal, bulk.c_vector) <= 0:
+        raise ValueError('Slab and bulk c vectors must point to the '
+                         'same side of the a-b plane.')
 
 
 def _now():
