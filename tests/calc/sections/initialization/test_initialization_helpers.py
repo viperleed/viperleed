@@ -10,15 +10,21 @@ __license__ = 'GPLv3+'
 import logging
 
 import pytest
+from pytest_cases import fixture
 from pytest_cases import parametrize
 
 from viperleed.calc.classes.rparams.special.layer_cuts import LayerCuts
+from viperleed.calc.files.phaseshifts import writePHASESHIFTS
 from viperleed.calc.lib.context import execute_in_dir
+from viperleed.calc.lib.version import Version
 from viperleed.calc.sections.initialization import _log_auto_layer_cuts
 from viperleed.calc.sections.initialization import initialization
 
 
 _MODULE = 'viperleed.calc.sections.initialization'
+_IGNORED_LOG = 'Input for V0_REAL will be ignored'
+_OLD_V0_REAL = '  -10.17   -0.08  -74.19   19.18'  # In PHASESHIFTS
+_USER_V0_REAL = '  -11.50   -0.25  -60.00   12.75'
 
 
 class TestLogAutoLayerCuts:
@@ -63,7 +69,7 @@ class TestLogAutoLayerCuts:
 
 
 class _StopInitializationError(Exception):
-    """Raised to stop the initialization after logging layer cuts."""
+    """Raised to stop the initialization at the point of interest."""
 
 
 def test_auto_cuts_decided_before_bulk_like_below(ag100, tmp_path, mocker):
@@ -79,3 +85,88 @@ def test_auto_cuts_decided_before_bulk_like_below(ag100, tmp_path, mocker):
         initialization(slab, rpars)
     assert not any(t.is_auto_cut for t in rpars.LAYER_CUTS)
     log_cuts.assert_called_once_with(rpars, slab, user_auto_cuts=True)
+
+
+class TestPhaseshiftsV0Real:
+    """Tests for V0_REAL in the first line of PHASESHIFTS."""
+
+    _generated_title = '      generated 260101-000000'
+    _read_title = '      from user'
+    _files = {  # id: (max. energy in input file or None, title expected)
+        'generated': (None, _generated_title),
+        'read': (50, _read_title),
+        'rejected': (1, _generated_title),  # Too small energy range
+        }
+    _user_v0_real = [float(v) for v in _USER_V0_REAL.split()]
+    _v0_real = {  # id: (V0_REAL, TensErLEED version, values expected)
+        'default': ('default', '2.0.0', _OLD_V0_REAL),
+        'old TensErLEED': (_user_v0_real, '1.7.0', _OLD_V0_REAL),
+        'similar': ([float(v) + 0.008 for v in _OLD_V0_REAL.split()],
+                    '2.0.0',
+                    _OLD_V0_REAL),
+        'user given': (_user_v0_real, '2.0.0', _USER_V0_REAL),
+        }
+
+    @fixture(name='run_until_phaseshifts')
+    def factory_run_until_phaseshifts(self, ag100, fake_backend,
+                                      tmp_path, mocker):
+        """Return a function that runs initialization up to PHASESHIFTS.
+
+        The function returns the first line of the PHASESHIFTS file
+        written. Phase shifts are 'generated' by a fake backend.
+        """
+        slab, rpars, *_ = ag100
+        rpars.TL_VERSION = Version('2.0.0')
+        rpars.paths.tensorleed = tmp_path
+        n_blocks = len(slab.sitelist)
+        header = f'{n_blocks:3d} {_OLD_V0_REAL}'
+
+        def _make_phaseshifts(max_energy):  # In Hartree
+            return [(energy, [[0.5]*19]*n_blocks)
+                    for energy in (0.1, max_energy)]
+
+        fake_backend(
+            'phaseshifts',
+            result=(header + self._generated_title, _make_phaseshifts(50)),
+            )
+        rpars.BACKEND['phaseshifts'] = 'fake'
+        mocker.patch(f'{_MODULE}.parameters')  # Do not edit PARAMETERS
+        mocker.patch(f'{_MODULE}.phaseshifts.plot_phaseshifts')
+        mocker.patch(f'{_MODULE}.calc_and_write_beamlist',
+                     side_effect=_StopInitializationError)
+
+        def _run(v0_real, max_energy):
+            rpars.V0_REAL = v0_real
+            path = tmp_path / 'PHASESHIFTS'
+            if max_energy:
+                writePHASESHIFTS(header + self._read_title,
+                                 _make_phaseshifts(max_energy),
+                                 path)
+            with execute_in_dir(tmp_path), \
+                    pytest.raises(_StopInitializationError):
+                initialization(slab, rpars)
+            firstline, *_ = path.read_text(encoding='utf-8').splitlines()
+            assert firstline == rpars.phaseshifts_firstline.rstrip()
+            assert firstline.startswith(f'{n_blocks:3d} ')
+            return firstline[4:]
+        return _run
+
+    def test_not_rundgren(self, run_until_phaseshifts, ag100, caplog):
+        """Check that a user V0_REAL of another type is ignored."""
+        _, rpars, *_ = ag100
+        max_energy, _ = self._files['read']
+        firstline = run_until_phaseshifts('-10.0', max_energy)
+        assert firstline == _OLD_V0_REAL + self._generated_title
+        assert _IGNORED_LOG in caplog.text
+        assert rpars.halt == 2  # pylint: disable=magic-value-comparison
+
+    @parametrize(case=_v0_real.values(), ids=_v0_real)
+    @parametrize(file=_files.values(), ids=_files)
+    def test_rundgren(self, case, file, run_until_phaseshifts, ag100):
+        """Check V0_REAL in the first line of PHASESHIFTS. See #675."""
+        v0_real, version, expect = case
+        max_energy, title = file
+        _, rpars, *_ = ag100
+        rpars.TL_VERSION = Version(version)
+        firstline = run_until_phaseshifts(v0_real, max_energy)
+        assert firstline == expect + title

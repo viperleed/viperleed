@@ -50,6 +50,9 @@ from viperleed.calc.sections.cleanup import preserve_original_inputs
 
 logger = logging.getLogger(__name__)
 
+# The first version that takes V0_REAL from PHASESHIFTS
+_MIN_TL_VERSION_V0_REAL = Version('1.7.1')
+
 
 def initialization(sl, rp, subdomain=False):
     """Runs the initialization."""
@@ -289,30 +292,14 @@ def initialization(sl, rp, subdomain=False):
                 "read it. A new PHASESHIFTS file will be generated."
                 "The exception during read was: ", exc_info=True)
             rp.setHaltingLevel(1)
-    if rp.TL_VERSION >= Version('1.7.1') and rp.V0_REAL != 'default':
-        # check V0_REAL - may have to replace firstline
-        if type(rp.V0_REAL) != list:
-            logger.warning("Parameter V0_REAL currently does not support "
-                           "values other than Rundgren-type potentials."
-                           "Input for V0_REAL will be ignored.")
-            rp.setHaltingLevel(2)
-            newpsGen, newpsWrite = True, True
-        else:
-            llist = rp.phaseshifts_firstline.split()
-            try:
-                flist = [float(llist[i+1]) for i in range(4)]
-            except (ValueError, IndexError):
-                firstline_write = True
-            else:
-                firstline_write = any(abs(flist[i] - rp.V0_REAL[i]) >= 1e-2
-                                      for i in range(4))
-            if firstline_write:
-                newpsWrite = True
-                rp.phaseshifts_firstline = (
-                    rp.phaseshifts_firstline[:4]
-                    + "{:8.2f}{:8.2f}{:8.2f}{:8.2f}".format(*rp.V0_REAL)
-                    + rp.phaseshifts_firstline[36:]
-                    )
+    if (rp.TL_VERSION >= _MIN_TL_VERSION_V0_REAL
+            and rp.V0_REAL != 'default'
+            and not isinstance(rp.V0_REAL, list)):
+        logger.warning('Parameter V0_REAL currently does not support '
+                       'values other than Rundgren-type potentials. '
+                       'Input for V0_REAL will be ignored.')
+        rp.setHaltingLevel(2)
+        newpsGen, newpsWrite = True, True
     if newpsGen:
         logger.info("Generating phaseshifts data... ")
         try:
@@ -324,6 +311,9 @@ def initialization(sl, rp, subdomain=False):
             raise
         else:
             logger.debug("Finished generating phaseshift data")
+    # Only now, as generating replaces the first line
+    if _replace_v0_real_in_phaseshifts(rp):
+        newpsWrite = True
     if newpsWrite:
         try:
             phaseshifts.writePHASESHIFTS(rp.phaseshifts_firstline,
@@ -1053,6 +1043,43 @@ def _replace_domain_search(rpars, refcalc_required):
     while 4 in rpars.RUN:
         index = rpars.RUN.index(4)
         rpars.RUN[index:index+1] = sections
+
+
+def _replace_v0_real_in_phaseshifts(rpars):
+    """Use the V0_REAL of the user in the first line of PHASESHIFTS.
+
+    Nothing is done if V0_REAL is not given or not a Rundgren-type
+    potential, for TensErLEED before version 1.7.1, and if the first
+    line already has the right values.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The PARAMETERS of the calculation. Its phaseshifts_firstline
+        may be modified in place.
+
+    Returns
+    -------
+    replaced : bool
+        Whether the first line was modified.
+    """
+    v0_real = rpars.V0_REAL
+    if (rpars.TL_VERSION < _MIN_TL_VERSION_V0_REAL
+            or not isinstance(v0_real, list)):
+        return False
+    firstline = rpars.phaseshifts_firstline
+    try:
+        old_values = [float(v) for v in firstline.split()[1:5]]
+    except ValueError:
+        old_values = []
+    if (len(old_values) == len(v0_real)
+            and all(abs(old - new) < 1e-2
+                    for old, new in zip(old_values, v0_real))):
+        return False
+    # The format of the first line is I3,1X,4F8.2, then a title
+    values = ''.join(f'{v:8.2f}' for v in v0_real)
+    rpars.phaseshifts_firstline = f'{firstline[:4]}{values}{firstline[36:]}'
+    return True
 
 
 def _run_initialization_for_domain(domain, main_rpars):

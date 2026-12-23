@@ -57,6 +57,7 @@ _INFERRED_LMAX = {  # id: (inferred, given, expect, log)
     'given min and max': (9, LMax(7, 11), LMax(7, 11), None),
     }
 _MODULE = 'viperleed.calc.classes.rparams.rparams'
+_NO_DELTA_LOG = 'no delta file was found'
 _OPENBLAS_POST = '-lopenblas -fbacktrace'
 _PRE = 'gfortran -O2'
 _PROBE = 'viperleed.calc.lib.fortran_utils.gfortran_finds_openblas'
@@ -117,6 +118,39 @@ class TestGenerateSearchPars:
                     delta = workdir/f'DEL_{atom.num}_{element}_1'
                     delta.write_text('', encoding='utf-8')
         return _prepare
+
+    @fixture(name='search_with_vacancies')
+    def factory_search_with_vacancies(self, ag100, tmp_path):
+        """Return a function that prepares a search without deltas.
+
+        One atom, in the bulk if requested, belongs to a site with
+        partial occupation. No atom is displaced, and there are no
+        delta files, as before a search-only run (RUN = 3).
+        """
+        slab, rpars, *_ = ag100
+        slab.full_update(rpars)
+
+        def _search(is_bulk):
+            for atom in slab:
+                atom.initDisp()
+                atom.disp_occ = {atom.el: [1.0]}  # No VIBROCC read
+            atom = next(at for at in slab if at.is_bulk is is_bulk)
+            atom.disp_occ[atom.el] = [0.9]
+            with execute_in_dir(tmp_path):
+                rpars.generateSearchPars(slab)
+            return rpars
+        return _search
+
+    def test_bulk_vacancies_need_no_deltas(self, search_with_vacancies):
+        """Check that bulk atoms need no delta files. See #674."""
+        rpars = search_with_vacancies(is_bulk=True)
+        assert all(par.atom is None for par in rpars.searchpars)
+
+    def test_vacancies_without_deltas(self, search_with_vacancies, caplog):
+        """Check complaints if a non-bulk atom has no deltas."""
+        with pytest.raises(RuntimeError):
+            search_with_vacancies(is_bulk=False)
+        assert _NO_DELTA_LOG in caplog.text
 
     @fixture(name='accept_deltas')
     def fixture_accept_deltas(self, mocker):
