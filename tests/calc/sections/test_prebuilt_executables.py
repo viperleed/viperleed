@@ -37,6 +37,12 @@ pytestmark = pytest.mark.tensorleed
 
 _ENV_VAR = 'VIPERLEED_TENSORLEED_PREBUILT'
 _VERSION = Version('3.0.0')
+# The LMAX chosen for each energy, and so the R factor, depend on the
+# number of cores. It is therefore fixed.
+_N_CORES = 2
+# R factor of the reference calculation of the same case, obtained with
+# TensErLEED 2.1.1 on 2 cores
+_R_FACTOR_TL_2_1_1 = 0.1698
 
 
 @fixture(scope='module', name='prebuilt_tree')
@@ -72,8 +78,12 @@ def fixture_prebuilt_run(prebuilt_tree, make_section_tempdir, module_mocker):
         source=prebuilt_tree,
         preset_params={'RUN': [0, 1],
                        'TL_VERSION': _VERSION,
-                       'TL_IGNORE_CHECKSUM': True},
+                       'TL_IGNORE_CHECKSUM': True,
+                       'N_CORES': _N_CORES},
         )
+    # A failed run is recorded, not raised. Without this check, the
+    # tests for what a run must not do would pass for it.
+    assert files.section_ran('refcalc')
     return files, compiler_lookup
 
 
@@ -86,9 +96,13 @@ def test_refcalc_ran(prebuilt_run):
 
 
 def test_rfactor_ran(prebuilt_run):
-    """Check that the R-factor calculation gave an R factor."""
+    """Check that the R factor is the one of TensErLEED 2.1.1."""
     files, _ = prebuilt_run
-    assert files.final_r_factor('refcalc') is not None
+    # Both versions give the same spectra. The tolerance only covers
+    # rounding: the R factor is logged with 4 decimals.
+    assert files.final_r_factor('refcalc') == pytest.approx(
+        _R_FACTOR_TL_2_1_1, abs=1e-4,
+        )
 
 
 def test_nothing_compiled(prebuilt_run):
