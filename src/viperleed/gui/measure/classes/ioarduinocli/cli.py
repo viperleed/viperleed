@@ -86,7 +86,8 @@ class ArduinoCLI(QObjectWithError):
         The choice is based on the current operating system. An Arduino
         CLI that is available system-wide is preferred over the one in
         self.base_path, unless it is outdated: only the latter can be
-        replaced by the ArduinoCLIInstaller.
+        replaced by the ArduinoCLIInstaller. An outdated system-wide
+        one is used only if there is none in self.base_path.
 
         Returns
         -------
