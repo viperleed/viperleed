@@ -138,6 +138,10 @@ def test_legacy_compiles_and_runs(make_tree, make_rpars, mocks,
     assert _run_legacy(rpars, mocker) == _R_PER_BEAM
 
     mocks['iorfactor'].writeRfactPARAM.assert_called_once()
+    # WEXPEL first, to make sure the number of exp. beams is correct
+    written = [name for name, *_ in mocks['iorfactor'].method_calls
+               if name.startswith('write')]
+    assert written == ['writeWEXPEL', 'writeRfactPARAM']
     assert (work / 'rfactor-PARAM').is_file()
     assert (work / 'rfactor-WEXPEL').is_file()
     for source in ('rfacsb.f90', 'rfactor.f90'):
@@ -235,3 +239,41 @@ def test_rfactor_dispatch(version, expect, mocker):
     run.assert_called_once_with(*args)
     for other in runs.values():
         other.assert_not_called()
+
+
+_R_FOR_ERROR = [0.25, 0.35]
+
+
+def _run_for_error(kind, rpars, mocker, only_vary):
+    """Execute the `kind` run function for the errors section."""
+    theobeams = mocker.MagicMock()
+    slab = mocker.MagicMock()
+    if kind == 'legacy':
+        return run_legacy_rfactor(slab, rpars, True, 'refcalc',
+                                  theobeams, 11, only_vary), theobeams
+    return run_prebuilt_rfactor(slab, rpars, True, 'refcalc',
+                                theobeams, 11), theobeams
+
+
+@parametrize(kind=('legacy', 'prebuilt'))
+def test_for_error_reads_routshort(kind, make_tree, make_rpars, mocks,
+                                   work, mocker):
+    """Check that for_error reaches the writers and reads ROUTSHORT."""
+    version = '2.1.1' if kind == 'legacy' else '3.0.0'
+    rpars = make_rpars(make_tree(version, built=kind == 'prebuilt'))
+    iorfactor = mocks['iorfactor']
+    iorfactor.readROUTSHORT.return_value = _R_FOR_ERROR
+    only_vary = mocker.MagicMock()
+
+    result, theobeams = _run_for_error(kind, rpars, mocker, only_vary)
+
+    assert result == _R_FOR_ERROR
+    iorfactor.readROUT.assert_not_called()
+    iorfactor.writeWEXPEL.assert_called_once()
+    assert iorfactor.writeWEXPEL.call_args.kwargs == {'for_error': True}
+    if kind == 'prebuilt':
+        iorfactor.writeRfactPARAM.assert_not_called()
+        return
+    iorfactor.writeRfactPARAM.assert_called_once_with(
+        rpars, theobeams, for_error=True, only_vary=only_vary,
+        )
