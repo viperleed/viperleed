@@ -8,7 +8,9 @@ __created__ = '2026-12-06'
 __license__ = 'GPLv3+'
 
 from copy import deepcopy
+from functools import partial
 import json
+from subprocess import CalledProcessError
 
 from pytest_cases import fixture
 from pytest_cases import parametrize
@@ -221,6 +223,70 @@ class TestDownloadNewestCLI:
             ViPErLEEDFirmwareError.ERROR_NO_SUITABLE_CLI
             )
         installer._downloader.download.assert_not_called()
+
+
+class TestInstallAndUpgradeCores:
+    """Tests for the ArduinoCLIInstaller._install_and_upgrade_cores method."""
+
+    # pylint: disable=protected-access
+
+    _errors = {
+        'failed': CalledProcessError(1, 'arduino-cli', stderr=b''),
+        'not started': OSError('Not a valid Win32 application'),
+        }
+    # {test id: (command that fails, commands expected to be run)}
+    _failures = {
+        'core': ('core', ['core']),
+        'update': ('update', ['core', 'update']),
+        'upgrade': ('upgrade', ['core', 'update', 'upgrade']),
+        }
+
+    @fixture(name='installer')
+    def fixture_installer(self, mocker):
+        """Return a fake ArduinoCLIInstaller that runs the real steps."""
+        installer = mocker.MagicMock()
+        for name in ('_install_arduino_core',
+                     '_upgrade_arduino_cores_and_libraries'):
+            method = getattr(ArduinoCLIInstaller, name)
+            getattr(installer, name).side_effect = partial(method, installer)
+        return installer
+
+    @fixture(name='run_with_failure')
+    def fixture_run_with_failure(self, installer, mocker):
+        """Return a function that installs, but fails at one command."""
+        def _install(failing=None, error=None):
+            commands = []
+            def _run(args, **_):
+                commands.append(args[1])
+                if args[1] == failing:
+                    raise error
+            mocker.patch(f'{MODULE}.subprocess.run', side_effect=_run)
+            ArduinoCLIInstaller._install_and_upgrade_cores(installer)
+            return commands
+        return _install
+
+    def test_cli_not_found(self, installer, run_with_failure):
+        """Check that a missing CLI is not reported as a success."""
+        installer.get_arduino_cli.side_effect = FileNotFoundError
+        assert not run_with_failure()
+        installer.emit_error.assert_called_once()
+        installer.cli_installation_finished.emit.assert_not_called()
+
+    @parametrize(error=_errors.values(), ids=_errors)
+    @parametrize(failure=_failures.values(), ids=_failures)
+    def test_failure(self, failure, error, installer, run_with_failure):
+        """Check that a failure is final, and not reported as a success."""
+        failing, expect = failure
+        assert run_with_failure(failing, error) == expect
+        n_errors = (installer.emit_error.call_count
+                    + installer.on_arduino_cli_failed.call_count)
+        assert n_errors == 1
+        installer.cli_installation_finished.emit.assert_not_called()
+
+    def test_success(self, installer, run_with_failure):
+        """Check that a successful installation is reported."""
+        assert run_with_failure() == ['core', 'update', 'upgrade']
+        installer.cli_installation_finished.emit.assert_called_once_with(True)
 
 
 class TestIsCLIBuiltFor:

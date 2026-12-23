@@ -207,17 +207,25 @@ class ArduinoCLIInstaller(ArduinoCLI):
     def _install_and_upgrade_cores(self):
         """Download AVR core and upgrade existing cores and libraries.
 
+        Stop at the first step that fails.
+
         Emits
         -----
         progress_occurred
             Emitted after the Arduino cores have been installed and
             after the cores and libraries have been upgraded.
+        error_occurred
+            If any of the steps failed.
         cli_installation_finished(True)
             If the installation succeeded.
+        cli_installation_finished(False)
+            If any error_occurred.
         """
-        self._install_arduino_core('arduino:avr')
+        if not self._install_arduino_core('arduino:avr'):
+            return
         self.progress_occurred.emit(80)
-        self._upgrade_arduino_cores_and_libraries()
+        if not self._upgrade_arduino_cores_and_libraries():
+            return
         self.progress_occurred.emit(100)
         self.cli_installation_finished.emit(True)
 
@@ -265,6 +273,11 @@ class ArduinoCLIInstaller(ArduinoCLI):
         core_name : str
             Should be one of the Arduino core names (e.g., arduino:avr).
 
+        Returns
+        -------
+        successful : bool
+            Whether the core was installed.
+
         Emits
         -----
         error_occurred(ViPErLEEDFirmwareError.ERROR_ARDUINO_CLI_NOT_FOUND)
@@ -282,12 +295,14 @@ class ArduinoCLIInstaller(ArduinoCLI):
                 ViPErLEEDFirmwareError.ERROR_ARDUINO_CLI_NOT_FOUND,
                 self.base_path
                 )
-            return
+            return False
 
         try:
             run_arduino_cli(cli, 'core', 'install', core_name)
         except subprocess.CalledProcessError as err:
             self.on_arduino_cli_failed(err)
+            return False
+        return True
 
     def _is_cli_built_for(self, platform_tag):
         """Return whether the CLI in self.base_path suits platform_tag.
@@ -345,6 +360,11 @@ class ArduinoCLIInstaller(ArduinoCLI):
     def _upgrade_arduino_cores_and_libraries(self):
         """Upgrade the outdated cores and libraries.
 
+        Returns
+        -------
+        successful : bool
+            Whether the cores and libraries were upgraded.
+
         Emits
         -----
         progress_occurred
@@ -368,13 +388,13 @@ class ArduinoCLIInstaller(ArduinoCLI):
                 ViPErLEEDFirmwareError.ERROR_ARDUINO_CLI_NOT_FOUND,
                 self.base_path
                 )
-            return
+            return False
 
         try:
             run_arduino_cli(cli, 'update')
         except subprocess.CalledProcessError:
             self.emit_error(ViPErLEEDFirmwareError.ERROR_INSTALL_FAILED)
-            return
+            return False
 
         self.progress_occurred.emit(90)
 
@@ -382,6 +402,8 @@ class ArduinoCLIInstaller(ArduinoCLI):
             run_arduino_cli(cli, 'upgrade')
         except subprocess.CalledProcessError as err:
             self.on_arduino_cli_failed(err)
+            return False
+        return True
 
 
 def _find_cli_archive(assets, platform_tag):
