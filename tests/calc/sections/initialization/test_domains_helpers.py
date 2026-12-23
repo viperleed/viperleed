@@ -24,6 +24,7 @@ from viperleed.calc.classes.rparams.special.beam_incidence import (
     BeamIncidence,
     )
 from viperleed.calc.classes.rparams.special.l_max import LMax
+from viperleed.calc.files import parameters
 from viperleed.calc.files.parameters.utils import Assignment
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
@@ -420,9 +421,21 @@ class TestMakeDomainWork:
 class TestReadInputsForDomain:
     """Tests for the _read_inputs_for_domain function."""
 
-    @fixture(name='read_domain')
-    def fixture_read_domain(self, mocker):
-        """Return a function that reads a domain with given BACKENDs."""
+    _different_version = {  # id: (domain PARAMETERS, quoted lines)
+        'one line': ('TL_VERSION = 1.7.3\n',
+                     "give 'TL_VERSION = 1.7.3'. This is"),
+        'two lines': ('TL_VERSION = 1.7.3\nTL_VERSION = 1.7.6\n',
+                      "give 'TL_VERSION = 1.7.3', 'TL_VERSION = 1.7.6'. "
+                      'These are'),
+        }
+    _same_version = {
+        'given, same': 'TL_VERSION = 2.0.0\n',
+        'not given': '',
+        }
+
+    @fixture(name='mock_inputs')
+    def fixture_mock_inputs(self, mocker):
+        """Replace the functions that read the other input files."""
         for func in ('preserve_original_inputs',
                      'poscar.read',
                      'vibrocc.readVIBROCC',
@@ -432,6 +445,9 @@ class TestReadInputsForDomain:
                      side_effect=FileNotFoundError)
         mocker.patch.object(Rparams, 'updateDerivedParams')
 
+    @fixture(name='read_domain')
+    def fixture_read_domain(self, mock_inputs, mocker):
+        """Return a function that reads a domain with given BACKENDs."""
         def _read(main_rpars, *assignments, **backends):
             rpars = Rparams()
             for role, name in backends.items():
@@ -442,6 +458,28 @@ class TestReadInputsForDomain:
                 rpars.readParams[assignment.parameter].append(assignment)
             mocker.patch(f'{_MODULE}.parameters.read', return_value=rpars)
             domain = DomainParameters('.', 'dummy')
+            _read_inputs_for_domain(domain, main_rpars)
+            return domain.rpars
+        return _read
+
+    @fixture(name='read_main_and_domain')
+    def fixture_read_main_and_domain(self, mock_inputs, tmp_path,
+                                     monkeypatch, mocker):
+        """Return a function reading the PARAMETERS of main and domain."""
+        domain = mocker.MagicMock()
+        domain.__str__.return_value = 'domain 1'
+
+        def _read_params(directory, contents):
+            directory.mkdir()
+            (directory/'PARAMETERS').write_text(contents, encoding='utf-8')
+            monkeypatch.chdir(directory)
+            return parameters.read()
+
+        def _read(domain_params):
+            main_rpars = _read_params(tmp_path/'main',
+                                      'TL_VERSION = 2.0.0\n')
+            parameters.interpret(main_rpars, slab=None, silent=True)
+            _read_params(tmp_path/'domain', domain_params)
             _read_inputs_for_domain(domain, main_rpars)
             return domain.rpars
         return _read
@@ -478,6 +516,27 @@ class TestReadInputsForDomain:
                                                          'FAKE_LIST': [],
                                                          'FAKE_NUMBER': 5}
         assert main_rpars.backend_settings['fake']['FAKE_NUMBER'] == 3
+
+    @parametrize('domain_params,quoted', _different_version.values(),
+                 ids=_different_version)
+    def test_tl_version_different(self, domain_params, quoted,
+                                  read_main_and_domain, caplog):
+        """Check that a different TL_VERSION of a domain is ignored."""
+        caplog.set_level(logging.WARNING)
+        domain_rpars = read_main_and_domain(domain_params)
+        assert domain_rpars.TL_VERSION == '2.0.0'
+        expect_log = (f'The PARAMETERS of domain 1 {quoted} ignored: using '
+                      '2.0.0 from the main PARAMETERS instead.')
+        assert expect_log in caplog.text
+
+    @parametrize(domain_params=_same_version.values(), ids=_same_version)
+    def test_tl_version_same(self, domain_params, read_main_and_domain,
+                             caplog):
+        """Check that domains use the main TL_VERSION without warnings."""
+        caplog.set_level(logging.WARNING)
+        domain_rpars = read_main_and_domain(domain_params)
+        assert domain_rpars.TL_VERSION == '2.0.0'
+        assert not caplog.text
 
 
 class TestReplaceDomainSearch:
