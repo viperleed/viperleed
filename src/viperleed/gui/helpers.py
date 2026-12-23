@@ -6,7 +6,7 @@ This module collects helper functions used in various spots in the GUI.
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2021-03-11'
 __license__ = 'GPLv3+'
 
@@ -14,7 +14,6 @@ import ast
 import itertools
 from pathlib import Path
 import re
-import sys
 
 import numpy as np
 
@@ -70,11 +69,7 @@ def format_floats(format_specs, *numbers):
 
 
 def resources_path(dir_name):
-    """Return the correct path to `dir_name`.
-
-    This is useful when building an executable from pyinstaller.
-    When built from pyinstaller, it takes the path relative to the
-    temporary path in which the "exe" is extracted during execution.
+    """Return the absolute path to `dir_name`.
 
     Parameters
     ----------
@@ -87,11 +82,8 @@ def resources_path(dir_name):
         Absolute version of `dir_name` (in the tree where viperleed
         is installed).
     """
-    try:
-        root = Path(sys._MEIPASS).resolve()  # pyinstaller
-    except AttributeError:
-        # NB: __file__ points to __init__.py
-        root = Path(viperleed.__file__).resolve().parent
+    # NB: __file__ points to __init__.py
+    root = Path(viperleed.__file__).resolve().parent
     return str(root/dir_name)
 
 
