@@ -124,70 +124,6 @@ class ViPErLEEDFirmwareError(base.ViPErLEEDErrorEnum):
         )
 
 
-def _get_cli_platform_tag():
-    """Return the platform part of the name of a suitable CLI archive.
-
-    The Arduino CLI installs compilers and upload tools (e.g., avrdude)
-    built for its own processor architecture. On Linux, these tools run
-    only if the system libraries for that architecture are installed.
-    For example, the tools installed by a 32-bit Arduino CLI do not run
-    on a 64-bit Linux that lacks the 32-bit system libraries. Hence, the
-    Arduino CLI must match both the operating system and the processor
-    architecture.
-
-    Returns
-    -------
-    platform_tag : str
-        The '<OS>_<architecture>' part of the name of the Arduino CLI
-        release archive suitable for this system (e.g., 'Linux_64bit').
-        An empty string if no precompiled Arduino CLI is available for
-        this system.
-    """
-    os_tag = _CLI_OS_TAGS.get(sys.platform)
-    arch_tag = _CLI_ARCH_TAGS.get(platform.machine().lower())
-    if not os_tag or not arch_tag:
-        return ''
-    # A 32-bit Python means that the system libraries are 32 bit,
-    # even if platform.machine() reports a 64-bit kernel.
-    # pylint: disable-next=magic-value-comparison
-    if os_tag == 'Linux' and sys.maxsize <= 2**32:
-        arch_tag = _CLI_ARCH_TAGS_32BIT_LINUX.get(arch_tag, arch_tag)
-    return f'{os_tag}_{arch_tag}'
-
-
-def _find_cli_archive(assets, platform_tag):
-    """Return the Arduino CLI release archive for a platform.
-
-    Parameters
-    ----------
-    assets : Sequence of dict
-        The 'assets' of an Arduino CLI release, as returned by the
-        GitHub API. Each asset has (at least) a 'name' key.
-    platform_tag : str
-        The '<OS>_<architecture>' part of the archive name, as
-        returned by _get_cli_platform_tag().
-
-    Returns
-    -------
-    asset : dict or None
-        The asset of the .zip or .tar.gz archive of the Arduino CLI
-        for platform_tag. Installers (e.g., .msi, .deb) and any other
-        files are never returned. None if there is no such archive.
-    version : str
-        The version of the Arduino CLI in the archive. An empty
-        string if there is no archive for platform_tag.
-    """
-    archive_name = re.compile(
-        rf'arduino-cli_(?P<version>[^_]+)_{re.escape(platform_tag)}'
-        r'\.(zip|tar\.gz)'
-        )
-    for asset in assets:
-        match = archive_name.fullmatch(asset['name'])
-        if match:
-            return asset, match['version']
-    return None, ''
-
-
 class ArduinoCLI(QObjectWithError):
     """Base class that looks for the Arduino CLI in the file system."""
 
@@ -1068,3 +1004,68 @@ class FirmwareArchiveUploader(FirmwareUploader):
         firmware = firmware._replace(path=tmp_path)
         super().compile(selected_ctrl, firmware)
         shutil.rmtree(tmp_path)
+
+
+def _find_cli_archive(assets, platform_tag):
+    """Return the Arduino CLI release archive for a platform.
+
+    Parameters
+    ----------
+    assets : Sequence of dict
+        The 'assets' of an Arduino CLI release, as returned by the
+        GitHub API. Each asset has (at least) a 'name' key.
+    platform_tag : str
+        The '<OS>_<architecture>' part of the archive name, as
+        returned by _get_cli_platform_tag().
+
+    Returns
+    -------
+    asset : dict or None
+        The asset of the .zip or .tar.gz archive of the Arduino CLI
+        for platform_tag. Installers (e.g., .msi, .deb) and any other
+        files are never returned. None if there is no such archive.
+    version : str
+        The version of the Arduino CLI in the archive. An empty
+        string if there is no archive for platform_tag.
+    """
+    archive_name = re.compile(
+        rf'arduino-cli_(?P<version>[^_]+)_{re.escape(platform_tag)}'
+        r'\.(zip|tar\.gz)',
+        re.IGNORECASE,  # In case the naming convention changes
+        )
+    for asset in assets:
+        match_ = archive_name.fullmatch(asset['name'])
+        if match_:
+            return asset, match_['version']
+    return None, ''
+
+
+def _get_cli_platform_tag():
+    """Return the platform part of the name of a suitable CLI archive.
+
+    The Arduino CLI installs compilers and upload tools (e.g., avrdude)
+    built for its own processor architecture. On Linux, these tools run
+    only if the system libraries for that architecture are installed.
+    For example, the tools installed by a 32-bit Arduino CLI do not run
+    on a 64-bit Linux that lacks the 32-bit system libraries. Hence, the
+    Arduino CLI must match both the operating system and the processor
+    architecture.
+
+    Returns
+    -------
+    platform_tag : str
+        The '<OS>_<architecture>' part of the name of the Arduino CLI
+        release archive suitable for this system (e.g., 'Linux_64bit').
+        An empty string if no precompiled Arduino CLI is available for
+        this system.
+    """
+    os_tag = _CLI_OS_TAGS.get(sys.platform)
+    arch_tag = _CLI_ARCH_TAGS.get(platform.machine().lower())
+    if not os_tag or not arch_tag:
+        return ''
+    # A 32-bit Python means that the system libraries are 32 bit,
+    # even if platform.machine() reports a 64-bit kernel.
+    # pylint: disable-next=magic-value-comparison
+    if os_tag == 'Linux' and sys.maxsize <= 2**32:
+        arch_tag = _CLI_ARCH_TAGS_32BIT_LINUX.get(arch_tag, arch_tag)
+    return f'{os_tag}_{arch_tag}'

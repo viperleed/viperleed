@@ -7,8 +7,8 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2026-12-06'
 __license__ = 'GPLv3+'
 
+from copy import deepcopy
 import json
-from types import SimpleNamespace
 
 from pytest_cases import fixture
 from pytest_cases import parametrize
@@ -49,23 +49,28 @@ _ASSETS_V160 = tuple({'name': name, 'browser_download_url': f'url/{name}'}
                      for name in _ASSET_NAMES_V160)
 
 
+@fixture(name='assets')
+def fixture_assets():
+    """Return a copy of the assets that is safe to modify."""
+    return deepcopy(_ASSETS_V160)
+
+
 @fixture(name='fake_system')
-def fixture_fake_system(monkeypatch):
+def fixture_fake_system(mocker):
     """Return a function that fakes the system seen by ioarduinocli."""
     def _fake(sys_platform, machine, python_is_64bit=True):
-        fake_sys = SimpleNamespace(
-            platform=sys_platform,
-            maxsize=2**63 - 1 if python_is_64bit else 2**31 - 1,
-            )
-        fake_platform = SimpleNamespace(machine=lambda: machine)
-        monkeypatch.setattr(f'{MODULE}.sys', fake_sys)
-        monkeypatch.setattr(f'{MODULE}.platform', fake_platform)
+        mocker.patch(f'{MODULE}.sys',
+                     platform=sys_platform,
+                     maxsize=2**63 - 1 if python_is_64bit else 2**31 - 1)
+        fake_platform = mocker.patch(f'{MODULE}.platform')
+        fake_platform.machine.return_value = machine
     return _fake
 
 
 class TestGetCLIPlatformTag:
     """Tests for the _get_cli_platform_tag function."""
 
+    # {test id: (arguments of fake_system, expected platform tag)}
     _supported = {
         # Linux must never get a 32-bit CLI on a 64-bit system, as the
         # 32-bit tools it installs (e.g., avrdude) would not run there.
@@ -87,6 +92,7 @@ class TestGetCLIPlatformTag:
         'macOS Intel': (('darwin', 'x86_64'), 'macOS_64bit'),
         'macOS Apple Silicon': (('darwin', 'arm64'), 'macOS_ARM64'),
         }
+    # {test id: arguments of fake_system}
     _unsupported = {
         'cygwin': ('cygwin', 'x86_64'),
         'FreeBSD': ('freebsd14', 'amd64'),
@@ -124,34 +130,43 @@ class TestFindCLIArchive:
         }
 
     @parametrize('platform_tag,expect', _archives.items(), ids=_archives)
-    def test_archive_found(self, platform_tag, expect):
+    def test_archive_found(self, platform_tag, expect, assets):
         """Check that the archive for platform_tag is selected."""
-        asset, version = _find_cli_archive(_ASSETS_V160, platform_tag)
+        asset, version = _find_cli_archive(assets, platform_tag)
         assert asset['name'] == expect
         assert asset['browser_download_url'] == f'url/{expect}'
         # pylint: disable-next=magic-value-comparison
         assert version == '1.6.0'
 
+    @parametrize('platform_tag,expect', _archives.items(), ids=_archives)
+    def test_case_insensitive(self, platform_tag, expect, assets):
+        """Check that the case of the asset names does not matter."""
+        for asset in assets:
+            asset['name'] = asset['name'].lower()
+        asset, _ = _find_cli_archive(assets, platform_tag)
+        assert asset['name'] == expect.lower()
+
+    def test_installer_not_selected(self, assets):
+        """Check that no asset is returned if there is only an installer."""
+        platform_tag = 'Windows_64bit'
+        no_zip = [a for a in assets
+                  if platform_tag not in a['name']
+                  or a['name'].endswith('.msi')]
+        asset, _ = _find_cli_archive(no_zip, platform_tag)
+        assert asset is None
+
     @parametrize(platform_tag=('Linux_RISCV64', 'Windows', 'Linux', ''))
-    def test_no_archive(self, platform_tag):
+    def test_no_archive(self, platform_tag, assets):
         """Check that no asset is returned without a matching archive."""
-        asset, version = _find_cli_archive(_ASSETS_V160, platform_tag)
+        asset, version = _find_cli_archive(assets, platform_tag)
         assert asset is None
         assert not version
 
-    def test_installer_not_selected(self):
-        """Check that an installer is skipped in favor of an archive."""
-        platform_tag = 'Windows_64bit'
-        msi_only = [a for a in _ASSETS_V160
-                    if platform_tag not in a['name']
-                    or a['name'].endswith('.msi')]
-        asset, _ = _find_cli_archive(msi_only, platform_tag)
-        assert asset is None
 
-
-# pylint: disable=protected-access
 class TestDownloadNewestCLI:
     """Tests for the ArduinoCLIInstaller._download_newest_cli method."""
+
+    # pylint: disable=protected-access
 
     _release = json.dumps({'assets': _ASSETS_V160}).encode('utf-8')
 
