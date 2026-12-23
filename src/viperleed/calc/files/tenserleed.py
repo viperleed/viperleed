@@ -65,12 +65,77 @@ TL_VERSIONS_WITH_WRONG_TENSORS = (
     '2.0.0',
     )
 
+# First version whose ref-calc and rfactor are built once with the
+# Makefile of the TensErLEED tree (no PARAM, no run-time compilation)
+FIRST_TL_VERSION_PREBUILT = Version('3.0.0')
+
 VERSION_FILE_NAME = 'version'
 
 _KNOWN_TENSORLEED_TOP_FOLDERS = {
     'viperleed-tensorleed',
     'tensorleed',  # For backwards compatibility
     }
+
+
+def has_prebuilt_executables(version):
+    """Return whether TensErLEED `version` has prebuilt ref-calc and rfactor.
+
+    From FIRST_TL_VERSION_PREBUILT on, ref-calc and rfactor read
+    their array sizes from the input rather than from a PARAM file.
+    They are compiled once, with the Makefile of the TensErLEED tree,
+    instead of at each run.
+
+    Parameters
+    ----------
+    version : Version
+        The TensErLEED version, e.g., Rparams.TL_VERSION.
+
+    Returns
+    -------
+    bool
+        True if `version` is FIRST_TL_VERSION_PREBUILT or later.
+    """
+    return version >= FIRST_TL_VERSION_PREBUILT
+
+
+def get_prebuilt_executable(tl_source, name):
+    """Return the path to a prebuilt executable of a TensErLEED tree.
+
+    Only for versions for which has_prebuilt_executables is True.
+    The executables are expected in the 'bin' folder of the tree.
+
+    Parameters
+    ----------
+    tl_source : TensErLEEDSource
+        The TensErLEED tree.
+    name : str
+        The name of the executable, e.g., 'ref-calc'. '.exe' is
+        appended on Windows.
+
+    Returns
+    -------
+    Path
+        The full path to the executable.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the executable does not exist, i.e., most likely
+        the tree was not built, or if it lacks the permission
+        to be executed (not checked on Windows).
+    """
+    if os.name == 'nt':
+        name += '.exe'
+    executable = tl_source.path / 'bin' / name
+    if (not executable.is_file()
+            or (os.name != 'nt' and not os.access(executable, os.X_OK))):
+        raise FileNotFoundError(
+            f'TensErLEED {tl_source.version} at {tl_source.path} has no '
+            f'prebuilt {name} that can be executed (expected {executable}). '
+            f"Run 'make' in {tl_source.path} to build it."
+            )
+    return executable
+
 
 def get_tensorleed_path(tensorleed_path=None):
     """Return the path to the TensErLEED source code.
