@@ -40,6 +40,7 @@ _LOGGER = logging.getLogger(parent_name(__name__))
 KNOWN_PARAMS = (
     'ATTENUATION_EPS',
     'AVERAGE_BEAMS',
+    'BACKEND',
     'BEAM_INCIDENCE',
     'BULKDOUBLING_EPS',
     'BULKDOUBLING_MAX',
@@ -64,8 +65,6 @@ KNOWN_PARAMS = (
     'N_CORES',
     'OPTIMIZE',
     'PHASESHIFT_EPS',
-    'PHASESHIFTS_CALC_OLD',
-    'PHASESHIFTS_OUT_OLD',
     'PLOT_IV',
     'RUN',
     'R_FACTOR_LEGACY',
@@ -124,6 +123,7 @@ def _make_alias(param):
 # _PARAM_ALIAS keys should be all lowercase, with no underscores
 _PARAM_ALIAS = {_make_alias(p): p for p in KNOWN_PARAMS}
 _PARAM_ALIAS.update({    # Sort keys alphabetically!
+    'backends': 'BACKEND',
     'bulklike': 'BULK_LIKE_BELOW',
     'bulksymmetry': 'SYMMETRY_BULK',
     'compiler': 'FORTRAN_COMP',
@@ -146,6 +146,7 @@ _PARAM_ALIAS.update({    # Sort keys alphabetically!
 # file, we only consider the last occurrence as the final assignment.
 # Those listed here make an exception: they are multi-valued.
 _ACCEPTS_MULTIPLE_ASSIGNMENTS = (
+    'BACKEND',             # One per role
     'DOMAIN',              # Always at least 2
     'ELEMENT_MIX',         # May be one per POSCAR element
     'ELEMENT_RENAME',      # May be one per POSCAR element
