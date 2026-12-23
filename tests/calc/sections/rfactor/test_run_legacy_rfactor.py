@@ -13,7 +13,6 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2026-12-23'
 __license__ = 'GPLv3+'
 
-import os
 from pathlib import Path
 
 from pytest_cases import fixture
@@ -24,10 +23,13 @@ from viperleed.calc.files.tenserleed import TensErLEEDSource
 from viperleed.calc.sections.rfactor import run_legacy_rfactor
 from viperleed.calc.sections.rfactor import run_prebuilt_rfactor
 
+from ....helpers import assert_asks_to_run_make
+from ....helpers import executable_name
+from ....helpers import make_fake_executable
+
 _MODULE = 'viperleed.calc.sections.rfactor'
 _FD_OUT = 'contents of fd.out\n'
 _R_PER_BEAM = [0.1, 0.2]
-_EXE = 'rfactor.exe' if os.name == 'nt' else 'rfactor'
 
 
 @fixture(name='make_tree')
@@ -41,8 +43,7 @@ def factory_tree(tmp_path):
             path.write_text(f'! {file}\n')
         if built:
             (tree / 'bin').mkdir()
-            (tree / 'bin' / _EXE).touch()
-            (tree / 'bin' / _EXE).chmod(0o755)
+            make_fake_executable(tree / 'bin', 'rfactor')
         return TensErLEEDSource(tree)
     return _make
 
@@ -116,6 +117,17 @@ def _run_prebuilt(rpars, mocker):
                                 mocker.MagicMock(), 11)
 
 
+def _assert_ran_rfactor(run, executable):
+    """Check the one run of executable, fed with the spectra."""
+    run.assert_called_once()
+    args, kwargs = run.call_args
+    assert args == (str(executable),)
+    assert kwargs['input'] == _FD_OUT
+    assert kwargs['encoding'] == 'ascii'
+    assert Path(kwargs['stdout'].name) == Path('rfactor-now.log')
+    assert kwargs['stderr'] is kwargs['stdout']
+
+
 def test_legacy_compiles_and_runs(make_tree, make_rpars, mocks,
                                   work, mocker):
     """Check that older versions write PARAM, compile and run rfactor."""
@@ -133,13 +145,7 @@ def test_legacy_compiles_and_runs(make_tree, make_rpars, mocks,
         ('fc -O2 -o main.o -c', 'rfactor.f90', '-lblas'),
         ('fc -O2 -o rfactor-now', 'rfacsb.o main.o', '-lblas'),
         ]
-    mocks['run'].assert_called_once()
-    args, kwargs = mocks['run'].call_args
-    assert args == (str(work.resolve() / 'rfactor-now'),)
-    assert kwargs['input'] == _FD_OUT
-    assert kwargs['encoding'] == 'ascii'
-    assert Path(kwargs['stdout'].name) == Path('rfactor-now.log')
-    assert kwargs['stderr'] is kwargs['stdout']
+    _assert_ran_rfactor(mocks['run'], work.resolve() / 'rfactor-now')
 
 
 @parametrize(ignore=(False, True))
@@ -175,13 +181,8 @@ def test_prebuilt_runs_tree_executable(make_tree, make_rpars, mocks,
     mocks['checksums'].assert_not_called()
     assert 'PARAM' not in caplog.text
 
-    mocks['run'].assert_called_once()
-    args, kwargs = mocks['run'].call_args
-    assert args == (str(source.path / 'bin' / _EXE),)
-    assert kwargs['input'] == _FD_OUT
-    assert kwargs['encoding'] == 'ascii'
-    assert Path(kwargs['stdout'].name) == Path('rfactor-now.log')
-    assert kwargs['stderr'] is kwargs['stdout']
+    executable = source.path / 'bin' / executable_name('rfactor')
+    _assert_ran_rfactor(mocks['run'], executable)
     # Neither PARAM nor sources in the work folder
     assert (work / 'rfactor-WEXPEL').is_file()
     assert not list(work.glob('*PARAM'))
@@ -195,9 +196,7 @@ def test_prebuilt_missing_executable(make_tree, make_rpars, mocks,
     rpars = make_rpars(source)
     with pytest.raises(FileNotFoundError) as exc_info:
         _run_prebuilt(rpars, mocker)
-    message = str(exc_info.value)
-    assert str(source.path) in message
-    assert "Run 'make'" in message
+    assert_asks_to_run_make(exc_info.value, source.path)
     mocks['run'].assert_not_called()
     assert not list(work.glob('rfactor-*.log'))
 

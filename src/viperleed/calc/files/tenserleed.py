@@ -76,6 +76,7 @@ _KNOWN_TENSORLEED_TOP_FOLDERS = {
     'tensorleed',  # For backwards compatibility
     }
 
+
 def has_prebuilt_executables(version):
     """Return whether TensErLEED `version` has prebuilt ref-calc and rfactor.
 
@@ -86,7 +87,7 @@ def has_prebuilt_executables(version):
 
     Parameters
     ----------
-    version : Version or str
+    version : Version
         The TensErLEED version, e.g., Rparams.TL_VERSION.
 
     Returns
@@ -94,7 +95,7 @@ def has_prebuilt_executables(version):
     bool
         True if `version` is FIRST_TL_VERSION_PREBUILT or later.
     """
-    return Version(version) >= FIRST_TL_VERSION_PREBUILT
+    return version >= FIRST_TL_VERSION_PREBUILT
 
 
 def get_prebuilt_executable(tl_source, name):

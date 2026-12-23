@@ -12,6 +12,9 @@ import pytest
 from viperleed.calc.files import tenserleed
 from viperleed.calc.lib.version import Version
 
+from ...helpers import assert_asks_to_run_make
+from ...helpers import make_fake_executable
+
 # check validity of old and new version name formats
 @pytest.mark.parametrize('version_str', ('1.6.0', '1.7.3', '1.73'))
 def test_detect_version_number_from_path(tmp_path, version_str):
@@ -30,12 +33,10 @@ def test_detect_version_number_from_path(tmp_path, version_str):
 
 
 @pytest.mark.parametrize('version,expect', (
-    ('1.6.0', False),
-    ('2.1.1', False),
+    (Version('1.6.0'), False),
     (Version('2.1.1'), False),
-    ('3.0.0', True),
     (Version('3.0.0'), True),
-    ('3.1.0', True),
+    (Version('3.1.0'), True),
     ))
 def test_has_prebuilt_executables(version, expect):
     """Check which TensErLEED versions have prebuilt ref-calc and rfactor."""
@@ -55,10 +56,7 @@ class TestGetPrebuiltExecutable:
     def test_found(self, tmp_path):
         """Check the path returned for an existing executable."""
         source = self.make_source(tmp_path)
-        name = 'ref-calc.exe' if os.name == 'nt' else 'ref-calc'
-        expect = source.path / 'bin' / name
-        expect.touch()
-        expect.chmod(0o755)
+        expect = make_fake_executable(source.path / 'bin', 'ref-calc')
         assert tenserleed.get_prebuilt_executable(source, 'ref-calc') == expect
 
     @pytest.mark.parametrize('make_directory', (False, True))
@@ -69,9 +67,8 @@ class TestGetPrebuiltExecutable:
             (source.path / 'bin' / 'ref-calc').mkdir()
         with pytest.raises(FileNotFoundError) as exc_info:
             tenserleed.get_prebuilt_executable(source, 'ref-calc')
-        message = str(exc_info.value)
-        assert f"Run 'make' in {source.path}" in message
-        assert 'TensErLEED 3.0.0' in message
+        assert_asks_to_run_make(exc_info.value, source.path)
+        assert 'TensErLEED 3.0.0' in str(exc_info.value)
 
     @pytest.mark.skipif(os.name == 'nt', reason='No execute permission')
     def test_not_executable(self, tmp_path):
@@ -82,4 +79,4 @@ class TestGetPrebuiltExecutable:
         executable.chmod(0o644)
         with pytest.raises(FileNotFoundError) as exc_info:
             tenserleed.get_prebuilt_executable(source, 'ref-calc')
-        assert f"Run 'make' in {source.path}" in str(exc_info.value)
+        assert_asks_to_run_make(exc_info.value, source.path)

@@ -443,7 +443,8 @@ def run_legacy_rfactor(sl, rp, for_error, name, theobeams, index, only_vary):
     try:
         tl_path = rp.get_tenserleed_directory().path
         libpath = tl_path / "lib"
-        libname = next(libpath.glob("rfacsb*"))                                 # StopIteration??
+        # StopIteration??
+        libname = next(libpath.glob("rfacsb*"))
         srcpath = tl_path / "src"
         srcname = next(srcpath.glob("rfactor.*"))                               # StopIteration??
         shutil.copy2(libname, libname.name)  # Copy here from source

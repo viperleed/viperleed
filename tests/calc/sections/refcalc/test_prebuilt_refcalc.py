@@ -13,7 +13,6 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2026-12-23'
 __license__ = 'GPLv3+'
 
-import os
 from pathlib import Path
 import pickle
 from types import SimpleNamespace
@@ -29,13 +28,15 @@ from viperleed.calc.sections.refcalc import edit_fin_energy_lmax
 from viperleed.calc.sections.refcalc import refcalc
 
 from ....helpers import TEST_DATA
+from ....helpers import assert_asks_to_run_make
+from ....helpers import executable_name
+from ....helpers import make_fake_executable
 
 _MODULE = 'viperleed.calc.sections.refcalc'
 _FIN = 'comment\nenergies\nsomething\n 12   LMAX\nrest\n'
 # LMAX at each of the energies of the calculation
 _LMAX = {10.0: 8, 11.0: 9, 12.0: 9}
 _ONE_LMAX = {10.0: 9, 11.0: 9, 12.0: 9}
-_EXE = 'ref-calc.exe' if os.name == 'nt' else 'ref-calc'
 
 
 class _StopAfterRunError(Exception):
@@ -50,8 +51,7 @@ def factory_tree(tmp_path):
         tree.mkdir()
         if built:
             (tree / 'bin').mkdir()
-            (tree / 'bin' / _EXE).touch()
-            (tree / 'bin' / _EXE).chmod(0o755)
+            make_fake_executable(tree / 'bin', 'ref-calc')
         return TensErLEEDSource(tree)
     return _make
 
@@ -138,7 +138,8 @@ def test_prebuilt_runs_tree_executable(n_cores, lmax, make_tree, make_rpars,
     mocks['checksums'].assert_not_called()
 
     executables, fins = zip(*mocks['runs'])
-    assert set(executables) == {str(source.path / 'bin' / _EXE)}
+    executable = source.path / 'bin' / executable_name('ref-calc')
+    assert set(executables) == {str(executable)}
     if n_cores == 1:
         assert fins == (_FIN,)
         return
@@ -155,9 +156,7 @@ def test_prebuilt_missing_executable(make_tree, make_rpars, mocks,
     rpars = make_rpars(source, n_cores=4)
     with pytest.raises(FileNotFoundError) as exc_info:
         _run_refcalc_section(rpars, tmp_path, mocker)
-    message = str(exc_info.value)
-    assert str(source.path) in message
-    assert "Run 'make'" in message
+    assert_asks_to_run_make(exc_info.value, source.path)
     assert not mocks['runs']
     mocks['pool'].assert_not_called()
     assert not list(tmp_path.glob('refcalc-*.log'))

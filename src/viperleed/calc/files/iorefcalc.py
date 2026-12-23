@@ -14,13 +14,14 @@ __license__ = 'GPLv3+'
 import copy
 import logging
 import os
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 import fortranformat as ff
 import numpy as np
 
 from viperleed.calc.classes.beam import Beam
 from viperleed.calc.files.beams import writeAUXBEAMS
+from viperleed.calc.files.tenserleed import FIRST_TL_VERSION_PREBUILT
 from viperleed.calc.files.tenserleed import has_prebuilt_executables
 from viperleed.calc.lib import leedbase
 from viperleed.calc.lib.fortran_utils import wrap_fortran_line
@@ -253,7 +254,7 @@ class RefcalcSizes(NamedTuple):
     ideg: int
     nl1: int
     nl2: int
-    npun: int
+    npun: Optional[int]
     npsi: int
 
 
@@ -374,7 +375,8 @@ def writePARAM(sl, rp, lmax=-1):
 def _fin_sizes_record(values, comment):
     """Return a FIN record with the array sizes `values` (I5 each)."""
     numbers = ''.join(f'{value:5d}' for value in values)
-    return f'{numbers.ljust(45)}{comment} (TL >= 3.0.0)\n'
+    return (f'{numbers.ljust(45)}{comment} '
+            f'(TL >= {FIRST_TL_VERSION_PREBUILT})\n')
 
 
 def collectFIN(version=0.):
@@ -482,7 +484,8 @@ def writeAUXNONSTRUCT(sl, rp):
 
     output += (formatter['tst'].write([rp.ATTENUATION_EPS]).ljust(18)
                + '>>>>> ! <<<<<              TST\n')
-    if has_prebuilt_executables(rp.TL_VERSION):
+    prebuilt = has_prebuilt_executables(rp.TL_VERSION)
+    if prebuilt:
         sizes = refcalc_sizes(sl, rp, beam_numbers=beamnums)
         output += _fin_sizes_record((sizes.npun,), 'NPUN')
     output += formatter['beamnums'].write(beamnums)+'\n'
@@ -499,7 +502,7 @@ def writeAUXNONSTRUCT(sl, rp):
     if rp.TL_VERSION >= Version('1.7.3'):
         output += (formatter['ints'].write([1]).ljust(45)
                    + 'IFORM - formatted input and output\n')
-    if has_prebuilt_executables(rp.TL_VERSION):
+    if prebuilt:
         output += _fin_sizes_record((sizes.npsi,), 'NPSI')
     try:
         with open('AUXNONSTRUCT', 'w') as wf:

@@ -573,7 +573,7 @@ def refcalc(sl, rp, subdomain=False, parent_dir=Path()):
             collect_param += (f'### PARAM file for LMAX = {lm} ###\n\n'
                               f'{params[lm]}\n\n')
         try:
-            with open('refcalc-PARAM', 'w') as wf:
+            with open('refcalc-PARAM', 'w', encoding='utf-8') as wf:
                 wf.write(collect_param)
         except Exception:
             # just for information, can continue
