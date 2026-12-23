@@ -2,22 +2,39 @@
 
 __authors__ = (
     'Michele Riva (@michele-riva)',
+    'Florian Kraushofer (@fkraushofer)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-02-07'
 __license__ = 'GPLv3+'
 
 from copy import deepcopy
+import logging
 
 import pytest
 from pytest_cases import fixture
+from pytest_cases import parametrize
 
+from viperleed.calc.classes.rparams.defaults import NO_VALUE
+from viperleed.calc.classes.rparams.special.beam_incidence import (
+    BeamIncidence,
+    )
+from viperleed.calc.classes.rparams.rparams import Rparams
+from viperleed.calc.classes.rparams.special.l_max import LMax
+from viperleed.calc.files import parameters
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
 from viperleed.calc.sections.initialization import _check_domain_consistent
 from viperleed.calc.sections.initialization import _inherit_from_main
 from viperleed.calc.sections.initialization import _make_domain_workdir
+from viperleed.calc.sections.initialization import _read_inputs_for_domain
+from viperleed.calc.sections.initialization import _set_lmax_from_domains
 
+_MAIN_LMAX = {  # id: (main LMAX, expected LMAX)
+    'not given': (LMax(), LMax(NO_VALUE, 12)),  # Only the max is set
+    'single value': (LMax(9), LMax(9)),
+    'range': (LMax(7, 10), LMax(7, 10)),
+    }
 _MODULE = 'viperleed.calc.sections.initialization'
 
 
@@ -30,8 +47,7 @@ class TestCheckDomainConsistent:
         return mocker.MagicMock(
             LMAX=mocker.MagicMock(max=5),
             THEO_ENERGIES=mocker.MagicMock(),
-            THETA=1.0,
-            PHI=2.0,
+            BEAM_INCIDENCE=BeamIncidence(1.0, 2.0),
             TL_VERSION=Version('1.6.0'),
             ivbeams=[],
             fileLoaded={'IVBEAMS': True}
@@ -62,7 +78,7 @@ class TestCheckDomainConsistent:
         """Check expected behavior when BEAM_INCIDENCE is mismatched."""
         domain.rpars.THEO_ENERGIES.contains.return_value = True
         rpars.TL_VERSION = Version('2.0.0')
-        domain.rpars.THETA = 99
+        domain.rpars.BEAM_INCIDENCE = BeamIncidence(30, 0)
         with caplog.at_level('INFO'):
             result = _check_domain_consistent(domain, rpars)
         assert result == ['BEAM_INCIDENCE']
@@ -143,8 +159,7 @@ class TestInheritFromMain:
 
     expect_inherited = (
         'THEO_ENERGIES',
-        'THETA',
-        'PHI',
+        'BEAM_INCIDENCE',
         'N_CORES',
         'ivbeams',
         )
@@ -340,3 +355,83 @@ class TestMakeDomainWork:
         work = make_work(name=name)
         assert work.is_dir()
         assert work.name == f'Domain_{name}'
+
+
+
+class TestReadInputsForDomain:
+    """Tests for the _read_inputs_for_domain function."""
+
+    _different_version = {  # id: (domain PARAMETERS, quoted lines)
+        'one line': ('TL_VERSION = 1.7.3\n',
+                     "give 'TL_VERSION = 1.7.3'. This is"),
+        'two lines': ('TL_VERSION = 1.7.3\nTL_VERSION = 1.7.6\n',
+                      "give 'TL_VERSION = 1.7.3', 'TL_VERSION = 1.7.6'. "
+                      'These are'),
+        }
+    _same_version = {
+        'given, same': 'TL_VERSION = 2.0.0\n',
+        'not given': '',
+        }
+
+    @fixture(name='read_main_and_domain')
+    def fixture_read_main_and_domain(self, tmp_path, monkeypatch, mocker):
+        """Return a function reading the PARAMETERS of main and domain."""
+        for func in ('preserve_original_inputs',
+                     'poscar.read',
+                     'vibrocc.readVIBROCC',
+                     'warn_if_slab_has_atoms_in_multiple_c_cells'):
+            mocker.patch(f'{_MODULE}.{func}')
+        mocker.patch(f'{_MODULE}.iobeams.readIVBEAMS',
+                     side_effect=FileNotFoundError)
+        mocker.patch.object(Rparams, 'updateDerivedParams')
+        domain = mocker.MagicMock()
+        domain.__str__.return_value = 'domain 1'
+
+        def _read_params(directory, contents):
+            directory.mkdir()
+            (directory/'PARAMETERS').write_text(contents, encoding='utf-8')
+            monkeypatch.chdir(directory)
+            return parameters.read()
+
+        def _read(domain_params):
+            main_rpars = _read_params(tmp_path/'main',
+                                      'TL_VERSION = 2.0.0\n')
+            parameters.interpret(main_rpars, slab=None, silent=True)
+            _read_params(tmp_path/'domain', domain_params)
+            _read_inputs_for_domain(domain, main_rpars)
+            return domain.rpars
+        return _read
+
+    @parametrize('domain_params,quoted', _different_version.values(),
+                 ids=_different_version)
+    def test_tl_version_different(self, domain_params, quoted,
+                                  read_main_and_domain, caplog):
+        """Check that a different TL_VERSION of a domain is ignored."""
+        caplog.set_level(logging.WARNING)
+        domain_rpars = read_main_and_domain(domain_params)
+        assert domain_rpars.TL_VERSION == '2.0.0'
+        expect_log = (f'The PARAMETERS of domain 1 {quoted} ignored: using '
+                      '2.0.0 from the main PARAMETERS instead.')
+        assert expect_log in caplog.text
+
+    @parametrize(domain_params=_same_version.values(), ids=_same_version)
+    def test_tl_version_same(self, domain_params, read_main_and_domain,
+                             caplog):
+        """Check that domains use the main TL_VERSION without warnings."""
+        caplog.set_level(logging.WARNING)
+        domain_rpars = read_main_and_domain(domain_params)
+        assert domain_rpars.TL_VERSION == '2.0.0'
+        assert not caplog.text
+
+
+@parametrize('main_lmax,expect', _MAIN_LMAX.values(), ids=_MAIN_LMAX)
+def test_set_lmax_from_domains(main_lmax, expect, mocker):
+    """Check that only a missing main LMAX comes from the domains."""
+    main_lmax = deepcopy(main_lmax)  # Not to modify _MAIN_LMAX
+    domains = [
+        mocker.MagicMock(rpars=mocker.MagicMock(LMAX=LMax(6, lmax)))
+        for lmax in (8, 12)
+        ]
+    rpars = mocker.MagicMock(LMAX=main_lmax, domainParams=domains)
+    _set_lmax_from_domains(rpars)
+    assert expect == rpars.LMAX

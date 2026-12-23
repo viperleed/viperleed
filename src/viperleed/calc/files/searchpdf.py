@@ -4,7 +4,7 @@ __authors__ = (
     'Florian Kraushofer (@fkraushofer)',
     'Alexandra Mia Imre (@alexmiame)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2020-08-19'
 __license__ = 'GPLv3+'
 
@@ -21,7 +21,6 @@ if CAN_PLOT:
     prepare_matplotlib_for_calc()
     from matplotlib import pyplot as plt
     from matplotlib.backends.backend_pdf import PdfPages
-    from matplotlib.markers import MarkerStyle
 
 
 logger = logging.getLogger(__name__)
@@ -32,8 +31,7 @@ logger.setLevel(logging.INFO)  # Mute matplotlib debug messages                 
 def writeSearchProgressPdf(rp, gens, rfacs, lastconfig,
                            outname="Search-progress.pdf",
                            csvname="Search-progress.csv",
-                           markers=None,
-                           rfac_predict=None):
+                           markers=None):
     """
     Writes a pdf file with reports on R-factor convergence and current
     parameter scatter. Also writes a csv file containing the most basic
@@ -58,9 +56,6 @@ def writeSearchProgressPdf(rp, gens, rfacs, lastconfig,
     markers : list of tuples (int, str), optional
         Pass x-positions in the generations plots to be marked by vertical
         lines as tuples (gen, label), where gen is the position in the plot.
-    rfac_predict : list of float, optional
-        List of r-factor values determined from the parabola fit, by
-        generation. The default is [].
 
     Returns
     -------
@@ -172,12 +167,7 @@ def writeSearchProgressPdf(rp, gens, rfacs, lastconfig,
             break
     part = max(100, part)
     rfmin, rfmax = min(rfacsMin[-part:]), max(rfacsMax[-part:])
-    if rfac_predict:
-        (pred_x, pred_y) = tuple(zip(*rfac_predict))
-        lowbound = max(min(min(pred_y[int(len(pred_y)*0.5):]), rfmin), 0)
-    else:
-        lowbound = rfmin
-    rYrange = [lowbound-(rfmax-lowbound)*0.1, rfmax+(rfmax-rfmin)*0.1]
+    rYrange = [rfmin-(rfmax-rfmin)*0.1, rfmax+(rfmax-rfmin)*0.1]
     if abs(rYrange[1] - rYrange[0]) < 1e-5:
         same = rYrange[0]
         rYrange[0] -= 0.05*same
@@ -190,9 +180,6 @@ def writeSearchProgressPdf(rp, gens, rfacs, lastconfig,
         rfp.text(xpos + xoff, labely, label, rotation=-90,
                  verticalalignment="top", size=4)
     # plot data
-    if rfac_predict:
-        rfp.step(pred_x, pred_y, where="post", color="seagreen",
-                 label="Prediction")
     rfp.plot(gens, rfacsMin, '-', color='black', label="Best")
     rfp.fill_between(gens, rfacsMin, rfacsMax, facecolor='grey',
                      alpha=0.2, label="Range")
@@ -274,7 +261,6 @@ def writeSearchProgressPdf(rp, gens, rfacs, lastconfig,
                 pltpoints = []  # x, y, color, size, alpha
                 bestpoints = []
                 xlabels = []
-                predict = []
                 for (i, par) in enumerate(plotpars):
                     vals = []
                     for (j, conf) in enumerate(lastconfig):
@@ -327,32 +313,6 @@ def writeSearchProgressPdf(rp, gens, rfacs, lastconfig,
                         # mean = np.mean(vals)
                         # offsets.append(np.mean([abs(v - mean) for v in vals])
                         #                * 2)
-                    check = ("err_co", "err_unco")
-                    if (par.parabolaFit["min"] is not None and
-                            not all(np.isnan(par.parabolaFit[s])
-                                    for s in check)):
-                        # alpha = 0.5
-                        # if par.linkedTo is None and par.rstrictTo is None:
-                        #     alpha = 1.0
-                        a = alpha
-                        n = (par.steps - 1)
-                        good_fit = True
-                        if not any(any(0 < ((par.parabolaFit["min"] - 1)/n
-                                            + sign*par.parabolaFit[s]/n) < 1
-                                       for sign in (+1, -1)) for s in check):
-                            good_fit = False
-                            a = 0.5
-                        err_unco = par.parabolaFit["err_unco"] / n
-                        err_co = par.parabolaFit["err_co"] / n
-                        if np.isnan(err_unco):
-                            err_unco = 2
-                        if np.isnan(err_co):
-                            err_co = 2
-                        predict.append((i+1,
-                                        (par.parabolaFit["min"] - 1) / n,
-                                        err_unco,
-                                        err_co,
-                                        a, good_fit))
 
                 # combine duplicates:
                 i = 0
@@ -370,45 +330,6 @@ def writeSearchProgressPdf(rp, gens, rfacs, lastconfig,
                             j += 1
                     pltpoints[i] = (x, y, c, s)
                     i += 1
-                if predict:
-                    # Pylint can't tell that we will not execute this,
-                    # as per decorator, if we fail to import matplotlib
-                    # pylint: disable-next=E0606
-                    m = MarkerStyle("D")
-                    m._transform.scale(1.0, 0.5)
-                    err_off = 0.08  # error bar offset
-                    for alpha in set([p[4] for p in predict]):
-                        pred_ok = [p for p in predict
-                                   if p[5] and p[4] == alpha]
-                        pl1 = tuple(zip(*pred_ok))
-                        pl2 = tuple(zip(*[p for p in predict
-                                          if p not in pred_ok
-                                          and p[4] == alpha]))
-                        for plx, c in ((pl1, "seagreen"), (pl2, "red")):
-                            if not plx:
-                                continue
-                            axs[figcount].scatter(plx[0], plx[1], color=c,
-                                                  alpha=alpha, marker=m, s=50)
-                        # errors
-                        for ind in (2, 3):
-                            pred_ok = [p for p in predict if
-                                       (not np.isnan(p[ind]) and p[ind] < 1)
-                                       and p[5] and p[4] == alpha
-                                       and any(0 < p[1] + sign*p[ind] < 1
-                                               for sign in (+1, -1))]
-                            pl1 = tuple(zip(*pred_ok))
-                            pl2 = tuple(zip(*[p for p in predict
-                                              if p not in pred_ok
-                                              and p[5] and p[4] == alpha]))
-                            for plx, c in ((pl1, "seagreen"), (pl2, "red")):
-                                if not plx:
-                                    continue
-                                off = -err_off if ind == 2 else err_off
-                                px = np.array(plx[0], dtype=float) + off
-                                axs[figcount].errorbar(
-                                    px, plx[1], plx[ind], capsize=2,
-                                    fmt="none", color=c, alpha=alpha,
-                                    lw=0.5)
                 x, y = [p[0] for p in pltpoints], [p[1] for p in pltpoints]
                 c, s = [p[2] for p in pltpoints], [p[3] for p in pltpoints]
                 axs[figcount].plot([0, parsPerFig+2], [0.5, 0.5], color='grey',

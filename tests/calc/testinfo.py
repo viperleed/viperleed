@@ -8,7 +8,7 @@ module used to be part of viperleed.tests.helpers.
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2024-03-19'
 __license__ = 'GPLv3+'
 
@@ -31,6 +31,10 @@ class BulkInfo(InfoBase):
     n_glide_planes: int = None       # Number of 3D glide planes
     repeat: (float,)*3 = None        # Repeat vector
     periods: list = None             # Candidate periods
+    # H-M group of a bulk=True search, only where it differs from
+    # the in-cell group in SymmetryInfo.hermann (e.g., one-layer
+    # bulks). Otherwise, the bulk group is SymmetryInfo.hermann.
+    plane_group: str = None
 
 
 @dataclass(repr=False)

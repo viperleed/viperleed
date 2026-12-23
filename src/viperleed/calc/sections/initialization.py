@@ -8,7 +8,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2020-08-11'
 __license__ = 'GPLv3+'
 
@@ -138,6 +138,10 @@ def initialization(sl, rp, subdomain=False):
         logger.error("Exception occurred while writing POSCAR_oricell, "
                      "execution will continue...")
 
+    # Detecting the bulk from BULK_LIKE_BELOW replaces LAYER_CUTS
+    # with fractional cuts (see #121). Decide before it whether the
+    # user asked for cuts to be detected automatically.
+    user_auto_cuts = any(token.is_auto_cut for token in rp.LAYER_CUTS)
     if rp.BULK_LIKE_BELOW > 0:
         if rp.BULK_REPEAT is not None:
             logger.warning('Both BULK_LIKE_BELOW and BULK_REPEAT are defined.'
@@ -266,6 +270,7 @@ def initialization(sl, rp, subdomain=False):
 
     # Check that layer cuts are not too close together
     _check_and_warn_layer_cuts(rp, sl)
+    _log_auto_layer_cuts(rp, sl, user_auto_cuts=user_auto_cuts)
 
     # check whether PHASESHIFTS are present & consistent:
     newpsGen, newpsWrite = True, True
@@ -534,8 +539,7 @@ def init_domains(rp):
         rp.ivbeams_sorted = True
 
     rp.updateDerivedParams()  # Also sets LMAX
-    if not rp.LMAX.has_max:
-        rp.LMAX.max = max(dp.rpars.LMAX.max for dp in rp.domainParams)
+    _set_lmax_from_domains(rp)
     inconsistent_params_by_domain = {
         # Also updates domain.refcalc_required
         domain: _check_domain_consistent(domain, rp)
@@ -640,15 +644,16 @@ def warn_if_slab_has_atoms_in_multiple_c_cells(slab, rpars, domain=None):
 def _check_and_warn_ambiguous_phi(sl, rp, angle_eps=0.1):
     """Check if phi is ambiguous and warn if so."""
     angle_between_first_uc_vec_and_x = sl.angle_between_ucell_and_coord_sys
-    if angle_between_first_uc_vec_and_x > angle_eps and rp.THETA > angle_eps:
+    theta, phi = rp.BEAM_INCIDENCE
+    if angle_between_first_uc_vec_and_x > angle_eps and theta > angle_eps:
         logger.info(
-            f"Detected non-zero angle theta ({rp.THETA:.2f})° and "
+            f'Detected non-zero angle theta ({theta:.2f})° and '
             f"an angle of {angle_between_first_uc_vec_and_x:.2f}° "
             "between the first unit cell vector and the x direction of "
             "the coordinate system in the POSCAR file.\n"
             "Make sure the angle phi is interpreted correctly: "
-            f"Phi is {rp.PHI:.2f}° from x, which is "
-            f"{(rp.PHI+ angle_between_first_uc_vec_and_x):.2f}° from a.\n"
+            f'Phi is {phi:.2f}° from x, which is '
+            f'{(phi + angle_between_first_uc_vec_and_x):.2f}° from a.\n'
             "See the ViPErLEED documentation for the parameter BEAM_INCIDENCE "
             "for details."
             )
@@ -664,6 +669,35 @@ def _check_and_warn_layer_cuts(rpars, slab):
             "convergence issues in the reference calculation. Check the "
             "LAYERS_CUTS parameter in the PARAMETERS file."
             )
+
+
+def _log_auto_layer_cuts(rpars, slab, user_auto_cuts):
+    """Log the layer-cut positions if any was detected automatically.
+
+    All the cuts are logged, both those given explicitly as fractions
+    of c and those detected automatically (dz/dc LAYER_CUTS), at the
+    positions used to create the layers of `slab`. Nothing is logged
+    if all LAYER_CUTS were given explicitly by the user.
+
+    Parameters
+    ----------
+    rpars : Rparams
+        The PARAMETERS. Its LAYER_CUTS attribute holds the cuts
+        used in this run. They may no longer contain the dz/dc
+        cuts of the user, e.g., when the bulk was detected from
+        BULK_LIKE_BELOW.
+    slab : Slab
+        The slab whose layers are created from `rpars`.
+    user_auto_cuts : bool
+        Whether the LAYER_CUTS given by the user contain cuts to
+        be detected automatically. Nothing is logged otherwise.
+    """
+    if not user_auto_cuts:
+        return
+    cuts = slab.get_layer_cut_positions(rpars)
+    cuts_str = ' '.join(f'{cut:.4f}' for cut in cuts)
+    logger.info('Layer cuts (fractions of c), including automatically '
+                f'detected ones: {cuts_str}')
 
 
 def _check_domain_consistent(domain, main_rpars):
@@ -711,9 +745,7 @@ def _check_domain_consistent(domain, main_rpars):
         domain.refcalc_required = True
         inconsistent_params.append('LMAX')
     # check beam incidence
-    beam_incidence_domain = (domain.rpars.THETA, domain.rpars.PHI)
-    beam_incidence_main = (main_rpars.THETA, main_rpars.PHI)
-    if beam_incidence_domain != beam_incidence_main:
+    if domain.rpars.BEAM_INCIDENCE != main_rpars.BEAM_INCIDENCE:
         logger.info(f'{cmessage}BEAM_INCIDENCE is mismatched.')
         domain.refcalc_required = True
         inconsistent_params.append('BEAM_INCIDENCE')
@@ -802,8 +834,7 @@ def _inherit_from_main(domains, main_rpars, inconsistent_params_by_domain):
     inherited_params = {
         # attr to inherit: what to write
         'THEO_ENERGIES': 'THEO_ENERGIES',
-        'THETA': 'BEAM_INCIDENCE',
-        'PHI': 'BEAM_INCIDENCE',
+        'BEAM_INCIDENCE': 'BEAM_INCIDENCE',
         'N_CORES': None,  # Don't write: determined at runtime
         }
     inherited = (
@@ -912,11 +943,16 @@ def _read_inputs_for_domain(domain, main_rpars):
         'ZIP_COMPRESSION_LEVEL',
         )
     rpars.inherit_from(main_rpars, *inherited)
-    # It is crucial that some others are identical:
-    inherit_and_override = (
-        'TL_VERSION',
-        )
-    rpars.inherit_from(main_rpars, *inherit_and_override, override=True)
+    # Others start from the values of the main PARAMETERS, even if
+    # the domain's PARAMETERS gives them. These are only initial
+    # values: interpreting the domain's PARAMETERS (below) replaces
+    # those given there. Use this for parameters that a domain may
+    # change only in part (e.g., some entries of a dict), keeping
+    # the main values for the rest. Parameters that must be the
+    # same for all domains are instead in must_be_identical, after
+    # the domain's PARAMETERS is interpreted.
+    initial_values_from_main = ()
+    rpars.inherit_from(main_rpars, *initial_values_from_main, override=True)
 
     # Store input files for each domain, BEFORE any edit
     preserve_original_inputs(rpars)
@@ -926,6 +962,26 @@ def _read_inputs_for_domain(domain, main_rpars):
 
     silent = rpars.LOG_LEVEL > logging.DEBUG
     parameters.interpret(rpars, slab=slab, silent=silent)
+    # Some parameters must be the same for all domains: e.g., the
+    # search needs the delta amplitudes of all domains in the same
+    # format (TL_VERSION). Values given in the domain's PARAMETERS
+    # are ignored, with a warning.
+    must_be_identical = (
+        'TL_VERSION',
+        )
+    overridden = rpars.inherit_from(main_rpars, *must_be_identical,
+                                    override=True)
+    for param, (_, inherited) in overridden.items():
+        # Quote what the user wrote, with any flags: the value
+        # interpreted may not read like the line in PARAMETERS
+        lines = [' '.join(s for s in (a.parameter, a.flags_str) if s)
+                 + f' = {a.values_str}'
+                 for a in rpars.readParams[param]]
+        ignored = 'This is' if len(lines) == 1 else 'These are'
+        logger.warning(f'The PARAMETERS of {domain} give '
+                       + ', '.join(repr(line) for line in lines)
+                       + f'. {ignored} ignored: using {inherited} from '
+                       'the main PARAMETERS instead.')
     slab.full_update(rpars)
     rpars.fileLoaded['POSCAR'] = True
     rpars.updateDerivedParams()
@@ -977,3 +1033,25 @@ def _run_initialization_for_domain(domain, main_rpars):
         raise
 
     main_rpars.domainParams.append(domain)
+
+
+def _set_lmax_from_domains(main_rpars):
+    """Use the largest LMAX of all domains if LMAX is not given.
+
+    A single LMAX value given in the main PARAMETERS is kept: it is
+    used at all energies, like in a single-domain calculation. The
+    calculations of each domain use the LMAX of that domain. The main
+    LMAX matters only for TL_VERSION <= 1.6.0, and then only via its
+    maximum, which all domains must share. Its minimum is never used.
+
+    Parameters
+    ----------
+    main_rpars : Rparams
+        The PARAMETERS of the **main** calculation. Its .domainParams
+        are used to determine the largest LMAX.
+    """
+    if main_rpars.LMAX:  # Given in the main PARAMETERS
+        return
+    main_rpars.LMAX.max = max(
+        dp.rpars.LMAX.max for dp in main_rpars.domainParams
+        )
