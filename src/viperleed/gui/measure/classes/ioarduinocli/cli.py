@@ -25,6 +25,8 @@ from viperleed.gui.measure.classes import settings
 from viperleed.gui.measure.classes.abc import QObjectWithError
 
 _MIN_CLI_VERSION = '0.19.0'
+# Version used for an Arduino CLI that is not there or does not run
+_NO_CLI_VERSION = '0.0.0'
 
 
 class ViPErLEEDFirmwareError(base.ViPErLEEDErrorEnum):
@@ -81,7 +83,10 @@ class ArduinoCLI(QObjectWithError):
     def get_arduino_cli(self):
         """Pick the correct Arduino CLI tool.
 
-        The choice is based on the current operating system.
+        The choice is based on the current operating system. An Arduino
+        CLI that is available system-wide is preferred over the one in
+        self.base_path, unless it is outdated: only the latter can be
+        replaced by the ArduinoCLIInstaller.
 
         Returns
         -------
@@ -94,20 +99,26 @@ class ArduinoCLI(QObjectWithError):
             If the Arduino CLI was not found.
         """
         # See if, by chance, it is available system-wide
+        system_wide = Path('arduino-cli')
         try:
-            run_arduino_cli('arduino-cli', '-h')
+            run_arduino_cli(system_wide, '-h')
         except subprocess.CalledProcessError:
             # Not available, or it does not run on this system
-            pass
-        else:
-            return Path('arduino-cli')
+            system_wide = None
 
         # See if there is the correct executable in arduino-cli
         arduino_cli = self.base_path / 'arduino-cli'
         if 'win' in sys.platform and 'darwin' not in sys.platform:
             arduino_cli = arduino_cli.with_suffix('.exe')
         if not arduino_cli.is_file():
-            raise FileNotFoundError('Arduino CLI not found')
+            if not system_wide:
+                raise FileNotFoundError('Arduino CLI not found')
+            return system_wide
+
+        # Check the version only if there is a choice, as some
+        # versions look for updates online when asked for it.
+        if system_wide and not _is_outdated(_get_cli_version(system_wide)):
+            return system_wide
         return arduino_cli
 
     def get_installed_cli_version(self):
@@ -120,16 +131,10 @@ class ArduinoCLI(QObjectWithError):
             is not installed or if it does not run on this system.
         """
         try:
-            cli = str(self.get_arduino_cli())
+            cli = self.get_arduino_cli()
         except FileNotFoundError:
-            return '0.0.0'
-
-        try:
-            ver_json = run_arduino_cli(cli, 'version', '--format', 'json')
-        except subprocess.CalledProcessError:
-            return '0.0.0'
-        ver = json.loads(ver_json.stdout)
-        return ver['VersionString']
+            return _NO_CLI_VERSION
+        return _get_cli_version(cli)
 
     def get_installed_cores(self):
         """Detect installed Arduino CLI cores.
@@ -216,7 +221,7 @@ class ArduinoCLI(QObjectWithError):
         # are not compatible with the FirmwareUploader. We need the
         # keyword matching_boards in the dictionary containing the
         # detected boards.
-        self.cli_found.emit(True, version < _MIN_CLI_VERSION)
+        self.cli_found.emit(True, _is_outdated(version))
 
     def on_arduino_cli_failed(self, err):
         """Report an Arduino CLI process failure."""
@@ -265,3 +270,47 @@ def run_arduino_cli(cli, *args):
         raise subprocess.CalledProcessError(
             err.errno, command, stderr=str(err).encode()
             ) from err
+
+
+def _get_cli_version(cli):
+    """Return the version of an Arduino CLI executable.
+
+    Parameters
+    ----------
+    cli : Path
+        The executable.
+
+    Returns
+    -------
+    version : str
+        The version of cli. _NO_CLI_VERSION if cli does not run on
+        this system, or if it is too old to report 'VersionString'.
+    """
+    try:
+        ver_json = run_arduino_cli(cli, 'version', '--format', 'json')
+    except subprocess.CalledProcessError:
+        return _NO_CLI_VERSION
+    ver = json.loads(ver_json.stdout)
+    return ver.get('VersionString', _NO_CLI_VERSION)
+
+
+def _is_outdated(version):
+    """Return whether a version of the Arduino CLI is too old.
+
+    Parameters
+    ----------
+    version : str
+        The version, as reported by the Arduino CLI.
+
+    Returns
+    -------
+    outdated : bool
+        Whether version is older than _MIN_CLI_VERSION. Development
+        versions without a number (e.g., 'nightly-20240101') are
+        never outdated.
+    """
+    number, *_ = version.split('-')  # Skip pre-release, e.g., '-rc.1'
+    try:
+        return base.Version(number) < _MIN_CLI_VERSION
+    except ValueError:
+        return False
