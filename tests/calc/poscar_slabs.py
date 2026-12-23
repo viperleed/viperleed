@@ -29,7 +29,6 @@ from .tags import CaseTag as Tag
 from .testinfo import BulkSlabAndRepeatInfo
 from .testinfo import DisplacementInfo
 from .testinfo import LayersInfo
-from .testinfo import NearestNeighborInfo
 from .testinfo import SurfaceAtomInfo
 from .testinfo import TestInfo
 
@@ -246,7 +245,6 @@ class CasePOSCARSlabs:
 
     @case(tags=(Tag.BULK_PROPERTIES,
                 Tag.LAYER_INFO,
-                Tag.NEAREST_NEIGHBOURS,
                 Tag.SURFACE_ATOMS,))
     def case_poscar_ag100(self):
         """Return a Ag(100) slab."""
@@ -272,10 +270,6 @@ class CasePOSCARSlabs:
             n_atoms_per_sublayer=[1, 1, 1, 1, 1, 1],
             n_sublayers=6,
             smallest_interlayer_gap=2.03646,
-            )
-        info.nearest_neighbors = NearestNeighborInfo(
-            nearest_neighbor_distances={1: 2.88, 2: 2.88, 3: 2.88,
-                                        4: 2.88, 5: 2.88, 6: 2.88,},
             )
         info.surface_atoms = SurfaceAtomInfo(surface_atom_nums=(1, 2),)
         return self.case_poscar(info)
