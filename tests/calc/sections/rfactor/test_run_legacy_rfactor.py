@@ -1,9 +1,10 @@
 """Tests for viperleed.calc section rfactor, legacy R-factor.
 
 This module contains tests for run_legacy_rfactor, i.e., for how the
-TensErLEED rfactor program is built and run, and for
-run_prebuilt_rfactor, which runs it from the TensErLEED tree. Neither
-compilation nor R-factor calculation are truly executed.
+TensErLEED rfactor program is built and run, for run_prebuilt_rfactor,
+which runs it from the TensErLEED tree, and for how rfactor chooses
+between the two. Neither compilation nor R-factor calculation are
+truly executed.
 """
 
 __authors__ = (
@@ -20,6 +21,8 @@ from pytest_cases import parametrize
 import pytest
 
 from viperleed.calc.files.tenserleed import TensErLEEDSource
+from viperleed.calc.lib.version import Version
+from viperleed.calc.sections.rfactor import rfactor
 from viperleed.calc.sections.rfactor import run_legacy_rfactor
 from viperleed.calc.sections.rfactor import run_prebuilt_rfactor
 
@@ -208,3 +211,27 @@ def test_prebuilt_suppressed_execution(make_tree, make_rpars, mocks,
     rpars.SUPPRESS_EXECUTION = True
     assert not _run_prebuilt(rpars, mocker)
     mocks['run'].assert_not_called()
+
+
+@parametrize('version,expect', (('2.1.1', 'legacy'), ('3.0.0', 'prebuilt')))
+def test_rfactor_dispatch(version, expect, mocker):
+    """Check that rfactor picks the run function matching TL_VERSION."""
+    runs = {kind: mocker.patch(f'{_MODULE}.run_{kind}_rfactor')
+            for kind in ('legacy', 'prebuilt', 'new')}
+    mocker.patch(f'{_MODULE}._fetch_and_check_spectra')
+    rpars = mocker.MagicMock(R_FACTOR_LEGACY=True,
+                             TL_VERSION=Version(version),
+                             refcalc_fdout=_FD_OUT)
+    rpars.THEO_ENERGIES.n_energies = 3
+    slab, only_vary = mocker.MagicMock(), mocker.MagicMock()
+
+    result = rfactor(slab, rpars, 11, only_vary=only_vary)
+
+    run = runs.pop(expect)
+    assert result is run.return_value
+    args = [slab, rpars, False, 'refcalc', rpars.theobeams['refcalc'], 11]
+    if expect == 'legacy':
+        args.append(only_vary)
+    run.assert_called_once_with(*args)
+    for other in runs.values():
+        other.assert_not_called()
