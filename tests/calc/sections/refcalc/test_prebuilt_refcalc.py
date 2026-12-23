@@ -29,6 +29,7 @@ _MODULE = 'viperleed.calc.sections.refcalc'
 _FIN = 'comment\nenergies\nsomething\n 12   LMAX\nrest\n'
 # LMAX at each of the energies of the calculation
 _LMAX = {10.0: 8, 11.0: 9, 12.0: 9}
+_ONE_LMAX = {10.0: 9, 11.0: 9, 12.0: 9}
 _EXE = 'ref-calc.exe' if os.name == 'nt' else 'ref-calc'
 
 
@@ -111,9 +112,11 @@ def _run_refcalc_section(rpars, folder, mocker):
 
 
 @parametrize(n_cores=(1, 4))
-def test_prebuilt_runs_tree_executable(n_cores, make_tree, make_rpars,
+@parametrize(lmax=(_LMAX, _ONE_LMAX), ids=('two LMAX', 'one LMAX'))
+def test_prebuilt_runs_tree_executable(n_cores, lmax, make_tree, make_rpars,
                                        mocks, tmp_path, mocker):
     """Check that TL 3.0.0 runs <tree>/bin/ref-calc without compiling."""
+    mocker.patch(f'{_MODULE}._select_lmax', return_value=lmax)
     source = make_tree('3.0.0')
     rpars = make_rpars(source, n_cores)
     work = tmp_path / 'work'
@@ -134,9 +137,9 @@ def test_prebuilt_runs_tree_executable(n_cores, make_tree, make_rpars,
         assert fins == (_FIN,)
         return
     # One run per energy, in descending order, each with its own LMAX
-    lmax = [int(line.split()[0]) for fin in fins
-            for line in fin.splitlines() if line.endswith('LMAX')]
-    assert lmax == [_LMAX[energy] for energy in sorted(_LMAX, reverse=True)]
+    lmax_run = [int(line.split()[0]) for fin in fins
+                for line in fin.splitlines() if line.endswith('LMAX')]
+    assert lmax_run == [lmax[energy] for energy in sorted(lmax, reverse=True)]
 
 
 def test_prebuilt_missing_executable(make_tree, make_rpars, mocks,
@@ -171,9 +174,11 @@ def test_prebuilt_domains_need_no_compiler(mocker):
 
 
 @parametrize(n_cores=(1, 4))
-def test_older_version_compiles(n_cores, make_tree, make_rpars,
+@parametrize(lmax=(_LMAX, _ONE_LMAX), ids=('two LMAX', 'one LMAX'))
+def test_older_version_compiles(n_cores, lmax, make_tree, make_rpars,
                                 mocks, tmp_path, mocker):
     """Check that older versions write PARAM and compile ref-calc."""
+    mocker.patch(f'{_MODULE}._select_lmax', return_value=lmax)
     source = make_tree('2.1.1', built=False)
     rpars = make_rpars(source, n_cores)
     rpars.TL_IGNORE_CHECKSUM = True
@@ -182,11 +187,12 @@ def test_older_version_compiles(n_cores, make_tree, make_rpars,
     with pytest.raises(_StopAfterRunError):
         _run_refcalc_section(rpars, tmp_path, mocker)
 
+    n_lmax = len(set(lmax.values()))
     rpars.getFortranComp.assert_called_once()
-    assert mocks['iorefcalc'].writePARAM.call_count == 2  # Two LMAX
+    assert mocks['iorefcalc'].writePARAM.call_count == n_lmax
     assert 'PARAM contents' in (tmp_path / 'refcalc-PARAM').read_text()
-    n_compiled = 1 if n_cores == 1 else 2
+    n_compiled = 1 if n_cores == 1 else n_lmax
     assert compile_.call_count == n_compiled
     for (task,), _ in run.call_args_list:
         assert task.comptask.foldername.startswith('refcalc-compile_LMAX')
-    assert run.call_count == (1 if n_cores == 1 else len(_LMAX))
+    assert run.call_count == (1 if n_cores == 1 else len(lmax))
