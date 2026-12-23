@@ -1,112 +1,14 @@
 .. include:: /substitutions.rst
 
-.. _plugins:
-
-=====================
-Plugins for ViPErLEED
-=====================
-
-ViPErLEED can be extended by plugins. Each plugin contributes one or more
-*extensions*: for example, an alternative implementation of a step of a |calc|
-run, or a new window of the graphical user interface. There are two kinds of
-plugins:
-
-- **Core plugins** come with ViPErLEED: they are the parts of ViPErLEED itself
-  that are implemented as plugins. They are always available.
-- **External plugins** are Python packages installed separately, next to
-  ViPErLEED, whether they are developed by the ViPErLEED developers (e.g.,
-  viperleed-jax) or by others. ViPErLEED finds them automatically.
-
-Both kinds of plugins use the same mechanism: anyone can develop an external
-plugin as described in :ref:`develop_plugins`.
-
-Known external plugins for ViPErLEED and its components:
-
-- |calc|
-
-    * `viperleed-jax <https://github.com/viperleed/viperleed-jax>`__
-
-
-Using plugins
--------------
-
-Install an external plugin in the same Python environment as ViPErLEED,
-usually with
-
-.. code-block:: bash
-
-    python -m pip install <plugin-name>
-
-There is nothing else to do: ViPErLEED discovers the plugin the next time it
-runs. Plugins are only *loaded* (i.e., their code is imported) when one of
-their extensions is actually used.
-
-ViPErLEED skips (with a warning in the log) extensions that cannot be loaded,
-for example because of a missing dependency of the plugin, as well as
-extensions that clash with others (see :ref:`plugin_clashes`).
-
-To run ViPErLEED without any external plugin, for example to check whether
-a problem comes from a plugin, pass ``--no-plugins`` to any ViPErLEED
-command-line tool, before or after the name of the tool. For example
-
-.. code-block:: bash
-
-    viperleed calc --no-plugins
-    viperleed --no-plugins gui
-
-ViPErLEED then behaves as if no external plugin were installed: their
-extensions are neither used nor imported, and they are listed as skipped by
-:ref:`viperleed plugins<list_plugins>`. Core plugins are always available.
-
-
-.. _list_plugins:
-
-Listing the installed plugins
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-To see which extensions ViPErLEED finds, which package provides them, and
-which ones are skipped (and why), run
-
-.. code-block:: bash
-
-    viperleed plugins
-
-For example
-
-.. code-block:: console
-
-    $ viperleed plugins --load --prefix gui
-    Extensions:
-        gui.window.editor = some_plugin.gui:Editor
-            from some-plugin 1.0 (external)
-            loaded
-        gui.window.plotter = some_plugin.gui:Plotter
-            from some-plugin 1.0 (external)
-            load failed: ModuleNotFoundError: No module named 'pyqtgraph'
-    Skipped extensions:
-        gui.window.Viewer = other_plugin.gui:Viewer
-            from other-plugin 2.0 (external)
-            skipped: keys differ only in case: 'gui.window.Viewer', 'gui.window.viewer'
-        gui.window.viewer = some_plugin.gui:Viewer
-            from some-plugin 1.0 (external)
-            skipped: keys differ only in case: 'gui.window.Viewer', 'gui.window.viewer'
-
-Pass ``--prefix`` to list only some of the extensions (e.g.,
-``--prefix calc.backend``), ``--load`` to also import each extension and
-report those that cannot be loaded, and ``--no-plugins`` to see what is
-available without external plugins. The same is available as
-``python -m viperleed.plugins``. See also :ref:`cli_plugins`.
-
-.. note::
-    External plugins are developed independently of ViPErLEED. Please report
-    problems with an external plugin to its authors (e.g., via its issue
-    tracker), not to the ViPErLEED developers.
-
-
 .. _develop_plugins:
 
+============================
 Developing ViPErLEED plugins
-----------------------------
+============================
+
+.. versionadded:: 0.16.0
+
+.. _plugin_registration:
 
 Registering extensions
 ^^^^^^^^^^^^^^^^^^^^^^
@@ -171,6 +73,70 @@ the ``[project]`` table of your :file:`pyproject.toml`. Provide a URL for
 reporting problems (e.g., ``Issues``).
 
 
+.. _plugin_docs:
+
+Documenting your plugin
+^^^^^^^^^^^^^^^^^^^^^^^
+
+Keep the documentation of your plugin in its own repository, versioned
+together with its code (e.g., as a `Sphinx <https://www.sphinx-doc.org>`__
+project). Users of your plugin need to know, for example, how to install it,
+which backends and parameters it provides, and what it does not support.
+Document your parameters like those of ViPErLEED, e.g., with a page for each
+of them (see :ref:`paramname`). If your backend does not support some
+features (e.g., some of those of the :ref:`DISPLACEMENTS` file), list them in
+your documentation, and refuse them in its ``check`` method (see
+:ref:`plugin_calc_backends`).
+
+Give the URL of your documentation in the ``urls`` of the ``[project]``
+table of your :file:`pyproject.toml`, with the label ``Documentation``. For
+example:
+
+.. code-block:: toml
+
+    [project.urls]
+    Documentation = 'https://example.org/my-plugin/docs'
+    Issues = 'https://example.org/my-plugin/issues'
+
+ViPErLEED reads it, like the other URLs, from the metadata of your package.
+
+The documentation of the plugins developed by the ViPErLEED developers
+(e.g., viperleed-jax) is published together with these pages, as a
+Read the Docs subproject of the ViPErLEED documentation, at
+``https://www.viperleed.org/projects/<plugin-name>/``. It has the same look
+as these pages, and appears in their search. You can host the documentation
+of your plugin wherever you like (e.g., on Read the Docs). To refer to these
+pages from a Sphinx project, use
+`intersphinx <https://www.sphinx-doc.org/en/master/usage/extensions/intersphinx.html>`__,
+e.g., with this in its :file:`conf.py`:
+
+.. code-block:: python
+
+    extensions = ['sphinx.ext.intersphinx']
+    intersphinx_mapping = {
+        'viperleed': ('https://www.viperleed.org/stable/', None),
+        }
+
+Then, for example, ``:ref:`viperleed:backend``` links to the page of the
+:ref:`BACKEND` parameter.
+
+
+.. _plugin_listing:
+
+Listing your plugin
+^^^^^^^^^^^^^^^^^^^
+
+The known external plugins are listed in the documentation of the part of
+ViPErLEED that they extend (e.g., in :ref:`calc_plugins`). To have your
+plugin listed there, open an
+`issue <https://github.com/viperleed/viperleed/issues>`__ on the ViPErLEED
+repository. Give the name of your plugin, what it provides (e.g., its
+backends and parameters, or its windows), and the URLs of its documentation
+and of its source code. Plugins by others are maintained by their authors,
+not by the ViPErLEED developers: users report problems with them to their
+authors.
+
+
 .. _plugin_clashes:
 
 Clashes between extensions
@@ -191,6 +157,8 @@ for example, ``calc.backend.search.Viperleed-Jax`` and
 Choose names for your extensions that are unlikely to be used by others
 (e.g., the name of your plugin). Prefer lowercase keys.
 
+
+.. _plugin_api:
 
 The plugin API
 ^^^^^^^^^^^^^^
@@ -231,6 +199,48 @@ if this fails. See the docstrings in the module for details.
 
 Other parts of ViPErLEED are not part of the plugin API, unless documented
 otherwise: use them at your own risk, as they may change without notice.
+
+
+.. _plugin_extension_points:
+
+Extension points of your own plugin
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Your plugin can be extended by other plugins (*add-ons*), in the same way as
+ViPErLEED. For example, a plugin with a choice of optimizers can let add-ons
+provide more of them. Define the extension points of your plugin under a
+prefix of its own, e.g., ``my_plugin.optimizer``, and load their extensions
+with the :ref:`plugin API<plugin_api>`:
+
+.. code-block:: python
+
+    from viperleed.plugins import api as plugins_api
+
+    from my_plugin.optimizers import Optimizer
+
+    optimizers = plugins_api.load_extensions('my_plugin.optimizer',
+                                             base=Optimizer)
+
+Add-ons register their extensions in the same entry-point group,
+``viperleed.plugins``, as described in :ref:`plugin_registration`:
+
+.. code-block:: toml
+
+    [project.entry-points.'viperleed.plugins']
+    'my_plugin.optimizer.fast-optimizer' = 'my_addon.optimizer:FastOptimizer'
+
+Everything on this page applies to add-ons as well, e.g., the rules for
+:ref:`clashes<plugin_clashes>` and ``--no-plugins``, and
+``viperleed plugins --prefix my_plugin`` lists the add-ons of your plugin.
+Prefixes such as ``calc`` and ``gui`` belong to ViPErLEED: do not define
+extension points under them. Document your extension points (their prefix,
+and what their extensions are expected to be), and make add-ons require a
+suitable version of your plugin among their dependencies.
+
+Use the parts of your plugin that are always available (e.g., its own
+optimizers) directly in its code, and the registry of extensions only for
+add-ons. Do not register them as extensions of your plugin: an add-on with
+the same key would clash with them, and ViPErLEED would skip both.
 
 
 .. _plugin_calc_backends:

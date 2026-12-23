@@ -53,7 +53,8 @@ __all__ = ('PluginParameters',)
 UNKNOWN_PARAMETER_HINT = (
     'If this is a parameter of a plugin, make sure that the plugin is '
     'installed, and that external plugins are not disabled via '
-    f'{plugins_api.NO_PLUGINS_ARG}. Known plugins are listed at '
+    f'{plugins_api.NO_PLUGINS_ARG}. Known plugins are listed in the '
+    'documentation of ViPErLEED plugins at '
     f'{backends.DOCS_URL}.'
     )
 

@@ -30,8 +30,9 @@ from viperleed.calc.backends.errors import UnknownBackendError
 from viperleed.plugins import api as plugins_api
 
 
-# Where users find information about plugins that provide backends
-DOCS_URL = 'https://viperleed.org/content/appendix/plugins.html'
+# Where users find the documentation, including that of plugins.
+# Not the URL of a page, which may move between versions.
+DOCS_URL = 'https://www.viperleed.org'
 
 # Names and aliases of the backends of each role, and the external
 # backends skipped because of clashes: {role: (backends found, result)}
@@ -721,4 +722,5 @@ def _unknown_backend_message(role, name):
     available = ', '.join(available_backends(role)) or 'none'
     return (f'No {role} backend named {name!r} is available. Available '
             f'{role} backends: {available}. Other backends may be provided '
-            f'by plugins: see {DOCS_URL}.')
+            'by plugins: see the documentation of ViPErLEED plugins at '
+            f'{DOCS_URL}.')

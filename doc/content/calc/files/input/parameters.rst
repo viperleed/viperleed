@@ -27,7 +27,7 @@ twice will generally overwrite it.
 An exception are parameters like :ref:`SITEDEF`, which can be defined for
 different elements.
 
-Plugins may add their own parameters (see :ref:`plugins`). The parameters of
+Plugins may add their own parameters (see :ref:`calc_plugins`). The parameters of
 a plugin are used only if one of the backends of the plugin is selected via
 :ref:`BACKEND`. Otherwise, they are ignored, with a warning. A parameter that
 is neither known to ViPErLEED nor to any of the plugins installed is an
