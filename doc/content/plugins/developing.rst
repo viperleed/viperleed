@@ -99,6 +99,11 @@ example:
     Issues = 'https://example.org/my-plugin/issues'
 
 ViPErLEED reads it, like the other URLs, from the metadata of your package.
+It shows the URL to users in the output of
+:ref:`viperleed plugins<list_plugins>`, in the :guilabel:`About` dialog of
+your :ref:`windows<plugin_gui_windows>`, and in the warning that your
+:ref:`parameters<plugin_calc_parameters>` are ignored because none of your
+backends is selected.
 
 The documentation of the plugins developed by the ViPErLEED developers
 (e.g., viperleed-jax) is published together with these pages, as a
