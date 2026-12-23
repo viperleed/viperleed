@@ -27,6 +27,7 @@ from viperleed.calc.files import poscar
 from viperleed.calc.files.manifest import ManifestFile
 from viperleed.calc.files.tenserleed import TL_VERSIONS_WITH_WRONG_TENSORS
 from viperleed.calc.files.tenserleed import get_tensorleed_path
+from viperleed.calc.files.tenserleed import has_prebuilt_executables
 from viperleed.calc.lib.log_utils import close_all_handlers
 from viperleed.calc.lib.log_utils import prepare_calc_logger
 from viperleed.calc.lib.string_utils import parent_name
@@ -175,6 +176,7 @@ def _run_calc(
     rpars.updateDerivedParams()
     LOGGER.info(f'ViPErLEED is using TensErLEED version {rpars.TL_VERSION}.')
     _warn_if_wrong_tensors(rpars)
+    _log_unchecked_executables(rpars)
 
     _preprocess_work(rpars, log_name)  # Store inputs BEFORE any edit!
     exit_code, state_recorder = section_loop(rpars, slab)
@@ -193,6 +195,19 @@ def _finalize_on_early_exit(rpars_or_manifest, log_name):
     # Prevent other sub-loggers from producing more
     # messages for the main log file of viperleed calc.
     close_all_handlers(LOGGER)
+
+
+def _log_unchecked_executables(rpars):
+    """Log that prebuilt TensErLEED executables are run unchecked."""
+    version = rpars.TL_VERSION
+    if version is None or not has_prebuilt_executables(version):
+        return
+    try:
+        tree = rpars.get_tenserleed_directory().path
+    except (OSError, RuntimeError, ValueError):
+        return  # Complained about when the executables are needed
+    LOGGER.info(f'ref-calc and rfactor will run as built in {tree / "bin"}; '
+                'their checksums are not checked.')
 
 
 def _make_rpars_and_slab(manifest, preset_params, slab, home):
