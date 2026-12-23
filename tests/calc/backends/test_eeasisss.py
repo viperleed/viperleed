@@ -50,8 +50,8 @@ class TestEEASiSSSPhaseshifts:
         assert EEASiSSSPhaseshifts.name == 'eeasisss'
 
     def test_run(self, executable, rpars, mocker):
-        """Check that run calls the old phase-shift generation."""
-        psgen = mocker.patch(f'{_PSGEN}.runPhaseshiftGen_old',
+        """Check that run calls run_eeasisss of psgen."""
+        psgen = mocker.patch(f'{_PSGEN}.run_eeasisss',
                              return_value=('firstline', []))
         slab = mocker.MagicMock()
         result = EEASiSSSPhaseshifts().run(slab, rpars)

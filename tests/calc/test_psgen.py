@@ -65,12 +65,12 @@ class TestPhaseshiftsGen:
         rpars.paths.tensorleed = tensorleed_path
         rpars.THEO_ENERGIES = rpars.THEO_ENERGIES.from_value((50,100,5))
         with execute_in_dir(tmp_path), private_random(psgen, PSGEN_SEED):
-            firstline, _ = psgen.runPhaseshiftGen_old(slab, rpars)
+            firstline, _ = psgen.run_eeasisss(slab, rpars)
         assert firstline
 
 
 class TestShortestPath:
-    """Tests for the _shortest_path helper of runPhaseshiftGen_old."""
+    """Tests for the _shortest_path helper of run_eeasisss."""
 
     def test_relative_shorter(self, tmp_path):
         """Check that a shorter relative path is preferred."""

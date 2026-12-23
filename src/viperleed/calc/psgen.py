@@ -65,10 +65,10 @@ class PSFile:
             os.remove(self.file)
 
 
-def runPhaseshiftGen_old(sl, rp,
-                     psgensource='eeasisss',
-                     excosource='seSernelius',
-                     atdenssource='atom_density_files'):
+def run_eeasisss(sl, rp,
+                 psgensource='eeasisss',
+                 excosource='seSernelius',
+                 atdenssource='atom_density_files'):
     """Creates required input for eeasisss, then runs it. Reads the output
     files and extracts information for PHASESHIFTS file, then returns that
     information (without writing PHASESHIFTS)."""

@@ -316,7 +316,7 @@ def run_phaseshift(args, request, tmp_path_factory):
     # run eeasisss in the temporary directory
     with execute_in_dir(tmp_path):
         with private_random(psgen, PSGEN_SEED):
-            results = psgen.runPhaseshiftGen_old(
+            results = psgen.run_eeasisss(
                 slab,
                 rpars,
                 psgensource=executable,
