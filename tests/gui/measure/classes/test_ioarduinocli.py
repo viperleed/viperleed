@@ -188,6 +188,27 @@ class TestDownloadNewestCLI:
         assert installer._archive_name == expect
         installer.emit_error.assert_not_called()
 
+    def test_newest_cli_installed(self, installer, fake_system):
+        """Check that the newest CLI is not downloaded once more."""
+        fake_system('linux', 'x86_64')
+        installer.get_installed_cli_version.return_value = '1.6.0'
+        installer._is_cli_built_for.return_value = True
+        ArduinoCLIInstaller._download_newest_cli(installer, self._release)
+        installer._downloader.download.assert_not_called()
+        installer._install_and_upgrade_cores.assert_called_once_with()
+
+    def test_newest_cli_wrong_architecture(self, installer, fake_system):
+        """Check that the newest CLI is replaced if it does not fit."""
+        fake_system('linux', 'x86_64')
+        installer.get_installed_cli_version.return_value = '1.6.0'
+        installer._is_cli_built_for.return_value = False
+        ArduinoCLIInstaller._download_newest_cli(installer, self._release)
+        installer._is_cli_built_for.assert_called_once_with('Linux_64bit')
+        installer._downloader.download.assert_called_once_with(
+            'url/arduino-cli_1.6.0_Linux_64bit.tar.gz'
+            )
+        installer._install_and_upgrade_cores.assert_not_called()
+
     def test_unsupported_system(self, installer, fake_system):
         """Check that nothing is downloaded on an unsupported system."""
         fake_system('linux', 'riscv64')
@@ -196,3 +217,64 @@ class TestDownloadNewestCLI:
             ViPErLEEDFirmwareError.ERROR_NO_SUITABLE_CLI
             )
         installer._downloader.download.assert_not_called()
+
+
+class TestIsCLIBuiltFor:
+    """Tests for the ArduinoCLIInstaller._is_cli_built_for method."""
+
+    # pylint: disable=protected-access
+
+    # The first 20 bytes of Linux executables. The
+    # last two are the processor architecture.
+    _elf_32bit = b'\x7fELF\x01\x01\x01' + bytes(9) + b'\x02\x00'
+    _elf_64bit = b'\x7fELF\x02\x01\x01' + bytes(9) + b'\x02\x00'
+    _headers = {
+        'x86': _elf_32bit + b'\x03\x00',
+        'x86_64': _elf_64bit + b'\x3e\x00',
+        'ARM': _elf_32bit + b'\x28\x00',
+        'ARM64': _elf_64bit + b'\xb7\x00',
+        }
+    # {platform tag: key of the only suitable one among _headers}
+    _suitable = {
+        'Linux_32bit': 'x86',
+        'Linux_64bit': 'x86_64',
+        'Linux_ARM64': 'ARM64',
+        'Linux_ARMv6': 'ARM',
+        'Linux_ARMv7': 'ARM',
+        }
+    _undetermined = {
+        'empty file': b'',
+        'shell script': b'#!/bin/sh\nexec /opt/arduino-cli "$@"\n',
+        }
+
+    @fixture(name='installer')
+    def fixture_installer(self, mocker, tmp_path):
+        """Return a fake ArduinoCLIInstaller using tmp_path for the CLI."""
+        return mocker.MagicMock(base_path=tmp_path)
+
+    @parametrize(built_for=_headers)
+    @parametrize('platform_tag,suitable', _suitable.items(), ids=_suitable)
+    def test_linux(self, platform_tag, suitable, built_for, installer):
+        """Check that only a CLI with the right architecture is suitable."""
+        cli = installer.base_path / 'arduino-cli'
+        cli.write_bytes(self._headers[built_for])
+        result = ArduinoCLIInstaller._is_cli_built_for(installer, platform_tag)
+        assert result is (built_for == suitable)
+
+    def test_no_cli(self, installer):
+        """Check that a missing CLI is not considered unsuitable."""
+        assert ArduinoCLIInstaller._is_cli_built_for(installer, 'Linux_64bit')
+
+    @parametrize(platform_tag=('macOS_ARM64', 'Windows_64bit'))
+    def test_not_linux(self, platform_tag, installer):
+        """Check that the architecture is considered only on Linux."""
+        cli = installer.base_path / 'arduino-cli'
+        cli.write_bytes(self._headers['x86'])
+        assert ArduinoCLIInstaller._is_cli_built_for(installer, platform_tag)
+
+    @parametrize(contents=_undetermined.values(), ids=_undetermined)
+    def test_undetermined(self, contents, installer):
+        """Check that a CLI of unknown architecture is not replaced."""
+        cli = installer.base_path / 'arduino-cli'
+        cli.write_bytes(contents)
+        assert ArduinoCLIInstaller._is_cli_built_for(installer, 'Linux_64bit')

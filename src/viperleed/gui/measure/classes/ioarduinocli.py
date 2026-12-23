@@ -78,6 +78,15 @@ _CLI_ARCH_TAGS = {
 # A 32-bit Linux may run on a 64-bit kernel, in which case
 # platform.machine() reports the 64-bit architecture of the kernel.
 _CLI_ARCH_TAGS_32BIT_LINUX = {'64bit': '32bit', 'ARM64': 'ARMv7'}
+# Processor architecture of the Arduino CLI executables for Linux, as
+# stored in the e_machine field of their header (ELF format).
+_CLI_ELF_MACHINES = {
+    'Linux_32bit': 3,    # EM_386
+    'Linux_64bit': 62,   # EM_X86_64
+    'Linux_ARM64': 183,  # EM_AARCH64
+    'Linux_ARMv6': 40,   # EM_ARM
+    'Linux_ARMv7': 40,   # EM_ARM
+    }
 
 
 # FirmwareVersionInfo represents the selected firmware that
@@ -378,8 +387,9 @@ class ArduinoCLIInstaller(ArduinoCLI):
         """Download newest version of Arduino CLI from github.
 
         Download newest version of the CLI for the OS if it doesn't
-        match the currently installed version. Downloading the CLI
-        is skipped if it is already installed.
+        match the currently installed version, or if the installed
+        CLI was built for another processor architecture. Downloading
+        the CLI is skipped if it is already installed.
 
         Parameters
         ----------
@@ -394,7 +404,8 @@ class ArduinoCLIInstaller(ArduinoCLI):
             data, and getting installed version. Last emit is either
             done immediately if installed version matches the newest
             available version, or after initiating download of newest
-            version if installed version is outdated.
+            version if installed version is outdated or was built for
+            another processor architecture.
         error_occurred(ViPErLEEDFirmwareError.ERROR_NO_SUITABLE_CLI)
             If there is no precompiled Arduino CLI for the
             operating system and processor architecture.
@@ -428,8 +439,10 @@ class ArduinoCLIInstaller(ArduinoCLI):
         self._archive_name = asset['name']
         self.progress_occurred.emit(15)
 
-        installed_ver = self.get_installed_cli_version()
-        if newest_version == installed_ver:
+        # Check the architecture first: a CLI built for
+        # another one may not even run to tell its version.
+        if (self._is_cli_built_for(platform_tag)
+                and newest_version == self.get_installed_cli_version()):
             self.progress_occurred.emit(60)
             self._install_and_upgrade_cores()
             return
@@ -526,6 +539,42 @@ class ArduinoCLIInstaller(ArduinoCLI):
                            capture_output=True, check=True)
         except subprocess.CalledProcessError as err:
             self.on_arduino_cli_failed(err)
+
+    def _is_cli_built_for(self, platform_tag):
+        """Return whether the CLI in self.base_path suits platform_tag.
+
+        Only the processor architecture of Linux executables is checked.
+        On Windows and macOS, the Arduino CLI installs the same AVR
+        tools, irrespective of the architecture it was built for.
+
+        An Arduino CLI that is available system-wide is not considered,
+        as downloading only replaces the one in self.base_path.
+
+        Parameters
+        ----------
+        platform_tag : str
+            The '<OS>_<architecture>' of this system, as returned by
+            _get_cli_platform_tag().
+
+        Returns
+        -------
+        built_for_platform : bool
+            False only if the CLI is known to be built for another
+            architecture. True also if there is no CLI, or if its
+            architecture cannot be determined.
+        """
+        expected_machine = _CLI_ELF_MACHINES.get(platform_tag)
+        if expected_machine is None:
+            return True
+        try:  # pylint: disable=too-many-try-statements  # OK with open
+            with (self.base_path / 'arduino-cli').open('rb') as cli:
+                header = cli.read(20)
+        except OSError:
+            return True
+        if not header.startswith(b'\x7fELF'):
+            return True
+        # All supported architectures are little endian
+        return int.from_bytes(header[18:20], 'little') == expected_machine
 
     @qtc.pyqtSlot()
     def _on_download_failed(self):
