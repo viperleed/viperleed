@@ -97,6 +97,43 @@ def has_prebuilt_executables(version):
     return Version(version) >= FIRST_TL_VERSION_PREBUILT
 
 
+def get_prebuilt_executable(tl_source, name):
+    """Return the path to a prebuilt executable of a TensErLEED tree.
+
+    Only for versions for which has_prebuilt_executables is True.
+    The executables are expected in the 'bin' folder of the tree.
+
+    Parameters
+    ----------
+    tl_source : TensErLEEDSource
+        The TensErLEED tree.
+    name : str
+        The name of the executable, e.g., 'ref-calc'. '.exe' is
+        appended on Windows.
+
+    Returns
+    -------
+    Path
+        The full path to the executable.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the executable does not exist, i.e., most likely
+        the tree was not built.
+    """
+    if os.name == 'nt':
+        name += '.exe'
+    executable = tl_source.path / 'bin' / name
+    if not executable.is_file():
+        raise FileNotFoundError(
+            f'TensErLEED {tl_source.version} at {tl_source.path} has no '
+            f'prebuilt {name} executable (expected {executable}). '
+            f"Run 'make' in {tl_source.path} to build it."
+            )
+    return executable
+
+
 def get_tensorleed_path(tensorleed_path=None):
     """Return the path to the TensErLEED source code.
 

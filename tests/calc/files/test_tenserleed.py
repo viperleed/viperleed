@@ -5,6 +5,8 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2024-06-18'
 __license__ = 'GPLv3+'
 
+import os
+
 import pytest
 
 from viperleed.calc.files import tenserleed
@@ -38,3 +40,34 @@ def test_detect_version_number_from_path(tmp_path, version_str):
 def test_has_prebuilt_executables(version, expect):
     """Check which TensErLEED versions have prebuilt ref-calc and rfactor."""
     assert tenserleed.has_prebuilt_executables(version) is expect
+
+
+class TestGetPrebuiltExecutable:
+    """Tests for get_prebuilt_executable."""
+
+    @staticmethod
+    def make_source(tmp_path):
+        """Return a TensErLEEDSource for an empty 3.0.0 tree."""
+        tree = tmp_path / 'TensErLEED-v3.0.0'
+        (tree / 'bin').mkdir(parents=True)
+        return tenserleed.TensErLEEDSource(tree)
+
+    def test_found(self, tmp_path):
+        """Check the path returned for an existing executable."""
+        source = self.make_source(tmp_path)
+        name = 'ref-calc.exe' if os.name == 'nt' else 'ref-calc'
+        expect = source.path / 'bin' / name
+        expect.touch()
+        assert tenserleed.get_prebuilt_executable(source, 'ref-calc') == expect
+
+    @pytest.mark.parametrize('make_directory', (False, True))
+    def test_missing(self, make_directory, tmp_path):
+        """Check the complaint for a missing executable."""
+        source = self.make_source(tmp_path)
+        if make_directory:  # Not a file
+            (source.path / 'bin' / 'ref-calc').mkdir()
+        with pytest.raises(FileNotFoundError) as exc_info:
+            tenserleed.get_prebuilt_executable(source, 'ref-calc')
+        message = str(exc_info.value)
+        assert f"Run 'make' in {source.path}" in message
+        assert 'TensErLEED 3.0.0' in message

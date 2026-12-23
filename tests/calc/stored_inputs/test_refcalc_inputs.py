@@ -129,6 +129,12 @@ def test_refcalc_input(written_and_reference, check_reference, tmp_path):
     check_reference(written, reference)
 
 
+def test_no_param_file_for_prebuilt(refcalc_folder):
+    """Check that no PARAM is written for prebuilt executables."""
+    folder = refcalc_folder('3.0.0', cases_stored_inputs.case_ag100(), None)
+    assert not (folder / PARAM_FILE).exists()
+
+
 # The PHASESHIFTS of the preset cases are written by the case set-up
 # itself, and have no stored input to compare with.
 _STORED_PHASESHIFTS = [
