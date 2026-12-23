@@ -70,7 +70,11 @@ def rfactor(sl, rp, index, for_error=False, only_vary=None):                    
     # Branch off for new R factor calculation
     if not rp.R_FACTOR_LEGACY and _HAS_NEW_R_FACTOR:                            # TODO: we may want to raise some errors if we want to use it but it's not there
         return run_new_rfactor(sl, rp, for_error, name, theobeams, expbeams)
-    return run_legacy_rfactor(sl, rp, for_error, name, theobeams, index, only_vary)
+    # newer TensErLEED versions need neither PARAM nor compilation
+    if has_prebuilt_executables(rp.TL_VERSION):
+        return run_prebuilt_rfactor(sl, rp, for_error, name, theobeams, index)
+    return run_legacy_rfactor(sl, rp, for_error, name, theobeams, index,
+                              only_vary)
 
 
 def _fetch_and_check_spectra(rp, index, name):
@@ -424,90 +428,121 @@ def run_new_rfactor(sl, rp, for_error, name, theobeams, expbeams):
 
 
 def run_legacy_rfactor(sl, rp, for_error, name, theobeams, index, only_vary):
-
-    if index == 11:
-        theospec = rp.refcalc_fdout
-    elif index == 12:
-        theospec = rp.superpos_specout
+    """Compile the TensErLEED rfactor program and run it."""
     # WEXPEL before PARAM, to make sure number of exp. beams is correct
+    _write_wexpel(sl, rp, theobeams, for_error)
     try:
-        iorfactor.writeWEXPEL(sl, rp, theobeams, for_error=for_error)
+        iorfactor.writeRfactPARAM(rp, theobeams,
+                                  for_error=for_error,
+                                  only_vary=only_vary)
     except Exception:
-        logger.error("Exception during writeWEXPEL: ")
+        logger.error("Exception during writeRfactPARAM: ")
         raise
-    # newer TensErLEED versions need neither PARAM nor compilation
-    prebuilt = has_prebuilt_executables(rp.TL_VERSION)
-    if not prebuilt:
-        try:
-            iorfactor.writeRfactPARAM(rp, theobeams,
-                                      for_error=for_error,
-                                      only_vary=only_vary)
-        except Exception:
-            logger.error("Exception during writeRfactPARAM: ")
-            raise
 
     # get fortran files and compile
     try:
-        tl_source = rp.get_tenserleed_directory()
-        if not prebuilt:
-            tl_path = tl_source.path
-            libpath = tl_path / "lib"
-            libname = next(libpath.glob("rfacsb*"))                                 # StopIteration??
-            srcpath = tl_path / "src"
-            srcname = next(srcpath.glob("rfactor.*"))                               # StopIteration??
-            shutil.copy2(libname, libname.name)  # Copy here from source
-            shutil.copy2(srcname, srcname.name)  # Copy here from source
+        tl_path = rp.get_tenserleed_directory().path
+        libpath = tl_path / "lib"
+        libname = next(libpath.glob("rfacsb*"))                                 # StopIteration??
+        srcpath = tl_path / "src"
+        srcname = next(srcpath.glob("rfactor.*"))                               # StopIteration??
+        shutil.copy2(libname, libname.name)  # Copy here from source
+        shutil.copy2(srcname, srcname.name)  # Copy here from source
     except Exception:
         logger.error(
             "Error getting TensErLEED files for r-factor calculation:"
             )
         raise
-    if rp.SUPPRESS_EXECUTION:
-        logger.warning("SUPPRESS_EXECUTION parameter is on. R-factor "
-                       "calculation will not proceed. Stopping...")
-        rp.setHaltingLevel(3)
+    if _rfactor_suppressed(rp):
         return []
     rfacname = f"rfactor-{rp.timestamp}"
-    if prebuilt:
-        executable = get_prebuilt_executable(tl_source, 'rfactor')
-    else:
-        # validate checksums
-        if not rp.TL_IGNORE_CHECKSUM:
-            files_to_check = (Path(libpath) / libname,
-                              Path(srcpath) / srcname)
-            validate_multiple_files(files_to_check, logger,
-                                    "R-factor", rp.TL_VERSION)
+    # validate checksums
+    if not rp.TL_IGNORE_CHECKSUM:
+        files_to_check = (Path(libpath) / libname,
+                          Path(srcpath) / srcname)
+        validate_multiple_files(files_to_check, logger,
+                                "R-factor", rp.TL_VERSION)
 
-        logger.info("Compiling fortran input files...")
-        if rp.FORTRAN_COMP[0] == "":
-            rp.getFortranComp()
-        # compile
-        _pre, _post = rp.FORTRAN_COMP
-        ctasks = [
-            (f"{_pre} -o rfacsb.o -c", libname.name, _post),
-            (f"{_pre} -o main.o -c", srcname.name, _post),
-            (f"{_pre} -o {rfacname}", "rfacsb.o main.o", _post)
-            ]
+    logger.info("Compiling fortran input files...")
+    if rp.FORTRAN_COMP[0] == "":
+        rp.getFortranComp()
+    # compile
+    _pre, _post = rp.FORTRAN_COMP
+    ctasks = [
+        (f"{_pre} -o rfacsb.o -c", libname.name, _post),
+        (f"{_pre} -o main.o -c", srcname.name, _post),
+        (f"{_pre} -o {rfacname}", "rfacsb.o main.o", _post)
+        ]
 
-        # Compile
-        compile_log = Path("compile-rfactor.log")
-        try:
-            leedbase.fortran_compile_batch(ctasks, logname=compile_log)
-        except Exception:
-            logger.error("Error compiling fortran files: ", exc_info=True)
-            # move compile log to compile_logs directory
-            leedbase.copy_compile_log(rp, compile_log, "rfactor-compile")
-            raise
+    # Compile
+    compile_log = Path("compile-rfactor.log")
+    try:
+        leedbase.fortran_compile_batch(ctasks, logname=compile_log)
+    except Exception:
+        logger.error("Error compiling fortran files: ", exc_info=True)
+        # move compile log to compile_logs directory
+        leedbase.copy_compile_log(rp, compile_log, "rfactor-compile")
+        raise
 
-        # move log file to supp
-        try:
-            fs_utils.move(compile_log, "compile_logs" / compile_log)
-        except OSError:
-            logger.warning(f"Could not move {compile_log} to {DEFAULT_SUPP}")
-        executable = Path(rfacname).resolve()
+    # move log file to supp
+    try:
+        fs_utils.move(compile_log, "compile_logs" / compile_log)
+    except OSError:
+        logger.warning(f"Could not move {compile_log} to {DEFAULT_SUPP}")
 
+    _execute_rfactor(rp, Path(rfacname).resolve(), index)
+    try:
+        os.rename("PARAM", "rfactor-PARAM")
+    except OSError:
+        logger.warning("Failed to rename R-factor input "
+                       "file PARAM to rfactor-PARAM")
+    return _read_rfactor_results(rp, for_error, name)
+
+
+def run_prebuilt_rfactor(sl, rp, for_error, name, theobeams, index):
+    """Run the rfactor program built in the TensErLEED tree."""
+    _write_wexpel(sl, rp, theobeams, for_error)
+    try:
+        tl_source = rp.get_tenserleed_directory()
+    except Exception:
+        logger.error(
+            "Error getting TensErLEED files for r-factor calculation:"
+            )
+        raise
+    if _rfactor_suppressed(rp):
+        return []
+    executable = get_prebuilt_executable(tl_source, 'rfactor')
+    _execute_rfactor(rp, executable, index)
+    return _read_rfactor_results(rp, for_error, name)
+
+
+def _write_wexpel(sl, rp, theobeams, for_error):
+    """Write the WEXPEL input file of the rfactor program."""
+    try:
+        iorfactor.writeWEXPEL(sl, rp, theobeams, for_error=for_error)
+    except Exception:
+        logger.error("Exception during writeWEXPEL: ")
+        raise
+
+
+def _rfactor_suppressed(rp):
+    """Return whether SUPPRESS_EXECUTION stops the R-factor calculation."""
+    if not rp.SUPPRESS_EXECUTION:
+        return False
+    logger.warning("SUPPRESS_EXECUTION parameter is on. R-factor "
+                   "calculation will not proceed. Stopping...")
+    rp.setHaltingLevel(3)
+    return True
+
+
+def _execute_rfactor(rp, executable, index):
+    """Feed the spectra to `executable`, then rename its WEXPEL input."""
+    if index == 11:
+        theospec = rp.refcalc_fdout
+    elif index == 12:
+        theospec = rp.superpos_specout
     # run
-    rfaclogname = Path(rfacname).with_suffix(".log")
+    rfaclogname = Path(f"rfactor-{rp.timestamp}.log")
     logger.info(
         "Starting R-factor calculation...\n"
         f"R-factor log will be written to file {rfaclogname}"
@@ -532,12 +567,10 @@ def run_legacy_rfactor(sl, rp, for_error, name, theobeams, index, only_vary):
     except OSError:
         logger.warning("Failed to rename R-factor input "
                        "file WEXPEL to rfactor-WEXPEL")
-    if not prebuilt:
-        try:
-            os.rename("PARAM", "rfactor-PARAM")
-        except OSError:
-            logger.warning("Failed to rename R-factor input "
-                           "file PARAM to rfactor-PARAM")
+
+
+def _read_rfactor_results(rp, for_error, name):
+    """Process ROUT and return the R factors per beam."""
     if not Path("ROUT").is_file():
         logger.error("No ROUT file was found after R-Factor calculation!")
         rp.setHaltingLevel(2)

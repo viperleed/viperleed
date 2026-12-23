@@ -1,9 +1,9 @@
 """Tests for viperleed.calc section rfactor, legacy R-factor.
 
 This module contains tests for run_legacy_rfactor, i.e., for how the
-TensErLEED rfactor program is built and run, or, for versions with
-prebuilt executables, run from the TensErLEED tree. Neither compilation
-nor R-factor calculation are truly executed.
+TensErLEED rfactor program is built and run, and for
+run_prebuilt_rfactor, which runs it from the TensErLEED tree. Neither
+compilation nor R-factor calculation are truly executed.
 """
 
 __authors__ = (
@@ -22,6 +22,7 @@ import pytest
 
 from viperleed.calc.files.tenserleed import TensErLEEDSource
 from viperleed.calc.sections.rfactor import run_legacy_rfactor
+from viperleed.calc.sections.rfactor import run_prebuilt_rfactor
 
 _MODULE = 'viperleed.calc.sections.rfactor'
 _FD_OUT = 'contents of fd.out\n'
@@ -102,17 +103,23 @@ def factory_rpars(mocker):
     return _make
 
 
-def _run_rfactor(rpars, mocker):
+def _run_legacy(rpars, mocker):
     """Execute run_legacy_rfactor for a reference calculation."""
     return run_legacy_rfactor(mocker.MagicMock(), rpars, False, 'refcalc',
                               mocker.MagicMock(), 11, None)
+
+
+def _run_prebuilt(rpars, mocker):
+    """Execute run_prebuilt_rfactor for a reference calculation."""
+    return run_prebuilt_rfactor(mocker.MagicMock(), rpars, False, 'refcalc',
+                                mocker.MagicMock(), 11)
 
 
 def test_legacy_compiles_and_runs(make_tree, make_rpars, mocks,
                                   work, mocker):
     """Check that older versions write PARAM, compile and run rfactor."""
     rpars = make_rpars(make_tree('2.1.1'))
-    assert _run_rfactor(rpars, mocker) == _R_PER_BEAM
+    assert _run_legacy(rpars, mocker) == _R_PER_BEAM
 
     mocks['iorfactor'].writeRfactPARAM.assert_called_once()
     assert (work / 'rfactor-PARAM').is_file()
@@ -141,7 +148,7 @@ def test_legacy_checksums(ignore, make_tree, make_rpars, mocks,
     source = make_tree('2.1.1')
     rpars = make_rpars(source)
     rpars.TL_IGNORE_CHECKSUM = ignore
-    _run_rfactor(rpars, mocker)
+    _run_legacy(rpars, mocker)
 
     if ignore:
         mocks['checksums'].assert_not_called()
@@ -157,7 +164,7 @@ def test_prebuilt_runs_tree_executable(make_tree, make_rpars, mocks,
     """Check that TL 3.0.0 runs <tree>/bin/rfactor without compiling."""
     source = make_tree('3.0.0', built=True)
     rpars = make_rpars(source)
-    assert _run_rfactor(rpars, mocker) == _R_PER_BEAM
+    assert _run_prebuilt(rpars, mocker) == _R_PER_BEAM
 
     mocks['iorfactor'].writeWEXPEL.assert_called_once()
     mocks['iorfactor'].writeRfactPARAM.assert_not_called()
@@ -186,7 +193,7 @@ def test_prebuilt_missing_executable(make_tree, make_rpars, mocks,
     source = make_tree('3.0.0')
     rpars = make_rpars(source)
     with pytest.raises(FileNotFoundError) as exc_info:
-        _run_rfactor(rpars, mocker)
+        _run_prebuilt(rpars, mocker)
     message = str(exc_info.value)
     assert str(source.path) in message
     assert "Run 'make'" in message
@@ -199,5 +206,5 @@ def test_prebuilt_suppressed_execution(make_tree, make_rpars, mocks,
     """Check that SUPPRESS_EXECUTION does not need the executable."""
     rpars = make_rpars(make_tree('3.0.0'))
     rpars.SUPPRESS_EXECUTION = True
-    assert not _run_rfactor(rpars, mocker)
+    assert not _run_prebuilt(rpars, mocker)
     mocks['run'].assert_not_called()
