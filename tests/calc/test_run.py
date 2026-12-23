@@ -7,6 +7,7 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-03-05'
 __license__ = 'GPLv3+'
 
+from contextlib import nullcontext
 import logging
 from pathlib import Path
 import subprocess
@@ -104,7 +105,6 @@ class TestRunCalc:
             'preserve': mocker.patch(f'{_MODULE}.preserve_original_inputs'),
             'section': mocker.patch(f'{_MODULE}.section_loop',
                                     return_value=(0, 'recorder')),
-            'handlers': mocker.patch(f'{_MODULE}.close_all_handlers'),
             'shutdown': mocker.patch(f'{_MODULE}.logging.shutdown'),
             }
         return mocks
@@ -148,7 +148,6 @@ class TestRunCalc:
             'prerun': mocker.call(rpars, log_name),
             'preserve': mocker.call(rpars),
             'section': mocker.call(rpars, slab),
-            'handlers': mocker.call(mocks['logger']),
             }
         not_called = (
             'finalize',  # Only in error cases
@@ -199,7 +198,6 @@ class TestRunCalc:
             'prerun',
             'preserve',
             'section',
-            'handlers',
             'shutdown',
             )
         self.check_calls(mocks, expect_calls, not_called, n_log_msgs=2)
@@ -236,7 +234,6 @@ class TestRunCalc:
             'prerun',
             'preserve',
             'section',
-            'handlers',
             'shutdown',
             )
         self.check_calls(mocks, expect_calls, not_called, n_log_msgs=3)
@@ -292,6 +289,46 @@ class TestRunCalcRestoresLogger:
                 run_logger.removeHandler(handler)
                 handler.close()
 
+    @fixture(name='caller_handler')
+    def fixture_caller_handler(self, tmp_path):
+        """Yield a handler attached to the logger before running calc."""
+        handler = logging.FileHandler(tmp_path/'caller.log', encoding='utf-8')
+        run_logger.addHandler(handler)
+        yield handler
+        run_logger.removeHandler(handler)
+        handler.close()
+
+    _outcomes = {  # Mock to modify, attribute, value, exception
+        'success': (None, None, None, None),
+        'read fails': ('make_rp_sl', 'side_effect', OSError, None),
+        'halt': ('rpars', 'halt', 1000, None),
+        'exception': ('section', 'side_effect', RuntimeError, RuntimeError),
+        }
+
+    @parametrize('mock_name,attr,value,exc', _outcomes.values(), ids=_outcomes)
+    # pylint: disable-next=too-many-arguments  # 2/7 fixtures
+    def test_caller_handler_survives(self, mock_name, attr, value, exc,
+                                     mocks, caller_handler):
+        """Check that only the handlers added by run_calc are removed."""
+        if mock_name:
+            setattr(mocks[mock_name], attr, value)
+        handlers_before = list(run_logger.handlers)
+        with pytest.raises(exc) if exc else nullcontext():
+            run_calc()
+        assert run_logger.handlers == handlers_before
+        assert caller_handler.stream is not None  # Still open
+
+        # The caller got the messages, and can continue logging
+        run_logger.error('after calc')
+        logged = Path(caller_handler.baseFilename).read_text(encoding='utf-8')
+        assert 'This is ViPErLEED version' in logged
+        assert 'after calc' in logged
+
+        # The log file of calc should instead be closed
+        (calc_log,) = Path.cwd().glob('viperleed-calc-*.log')
+        assert 'after calc' not in calc_log.read_text(encoding='utf-8')
+        calc_log.unlink()  # Fails on Windows if open
+
     def test_level_after_success(self, mocks, entry_level):
         """Check that the level is restored after a normal return."""
         run_calc()
@@ -332,14 +369,12 @@ class TestFinalizeOnEarlyExit:
         """Replace implementation details with mocks."""
         rpars = mocker.MagicMock()
         return {
-            'logger': mocker.patch(f'{_MODULE}.LOGGER'),
             'rpars': rpars,
             'get_rpars': mocker.patch(f'{_MODULE}.get_rpars_from_manifest',
                                       return_value=rpars),
             'prerun': mocker.patch(f'{_MODULE}.prerun_clean'),
             'preserve': mocker.patch(f'{_MODULE}.preserve_original_inputs'),
             'cleanup': mocker.patch(f'{_MODULE}.cleanup'),
-            'handlers': mocker.patch(f'{_MODULE}.close_all_handlers'),
             }
 
     def test_success(self, mocks, mocker):
@@ -352,7 +387,6 @@ class TestFinalizeOnEarlyExit:
             'prerun': mocker.call(rpars, log_name),
             'preserve': mocker.call(rpars),
             'cleanup': mocker.call(rpars),
-            'handlers': mocker.call(mocks['logger']),
             }
         _finalize_on_early_exit(rpars_or_manifest, log_name)
         for mock_name, call in expect_calls.items():

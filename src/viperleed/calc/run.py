@@ -26,8 +26,8 @@ from viperleed.calc.files import poscar
 from viperleed.calc.files.manifest import ManifestFile
 from viperleed.calc.files.tenserleed import TL_VERSIONS_WITH_WRONG_TENSORS
 from viperleed.calc.files.tenserleed import get_tensorleed_path
-from viperleed.calc.lib.log_utils import close_all_handlers
 from viperleed.calc.lib.log_utils import prepare_calc_logger
+from viperleed.calc.lib.log_utils import temporary_handlers
 from viperleed.calc.lib.string_utils import parent_name
 from viperleed.calc.lib.time_utils import DateTimeFormat
 from viperleed.calc.sections.cleanup import cleanup
@@ -59,7 +59,8 @@ def run_calc(
     By default, a PARAMETERS and a POSCAR file are expected, but can be
     replaced by passing the `slab` and/or `preset_params` kwargs.
     On return or exception, the level of the viperleed.calc logger is
-    restored and its handlers are closed.
+    restored, and the handlers added to it while running are removed
+    and closed. Handlers that were there before are not touched.
 
     Parameters
     ----------
@@ -106,8 +107,9 @@ def run_calc(
     """
     # The logger level is set while running, and should not leak
     # to whoever uses the calc logger after this function returns.
-    previous_level = LOGGER.level
-    try:
+    # The same is true for the handlers: other sub-loggers should
+    # not produce more messages for the main log file of calc.
+    with temporary_handlers(LOGGER):
         return _run_calc(
             system_name,
             console_output,
@@ -116,12 +118,6 @@ def run_calc(
             source,
             home,
             )
-    except BaseException:
-        # Do not leave handlers (and open files) behind
-        close_all_handlers(LOGGER)
-        raise
-    finally:
-        LOGGER.setLevel(previous_level)
 
 
 def _run_calc(
@@ -170,12 +166,7 @@ def _run_calc(
     _warn_if_wrong_tensors(rpars)
 
     _preprocess_work(rpars, log_name)  # Store inputs BEFORE any edit!
-    exit_code, state_recorder = section_loop(rpars, slab)
-
-    # Prevent other sub-loggers from producing more
-    # messages for the main log file of viperleed calc.
-    close_all_handlers(LOGGER)
-    return exit_code, state_recorder
+    return section_loop(rpars, slab)
 
 
 def _finalize_on_early_exit(rpars_or_manifest, log_name):
@@ -183,9 +174,6 @@ def _finalize_on_early_exit(rpars_or_manifest, log_name):
     rpars = get_rpars_from_manifest(rpars_or_manifest)
     _preprocess_work(rpars, log_name)
     cleanup(rpars)
-    # Prevent other sub-loggers from producing more
-    # messages for the main log file of viperleed calc.
-    close_all_handlers(LOGGER)
 
 
 def _make_rpars_and_slab(manifest, preset_params, slab, home):
