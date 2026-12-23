@@ -13,6 +13,7 @@ __created__ = '2022-10-17'
 __license__ = 'GPLv3+'
 
 import datetime
+from pathlib import Path
 
 import sphinx_rtd_theme
 
@@ -54,6 +55,14 @@ numfig = True # enumerate figures
 
 templates_path = ['_templates']
 exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store']
+
+# Do not import __main__ modules when generating the API docs: they
+# run the CLI, on purpose without an if __name__ == '__main__' guard
+_SRC = Path(viperleed.__file__).parent
+autosummary_mock_imports = [
+    '.'.join(('viperleed', *f.relative_to(_SRC).with_suffix('').parts))
+    for f in _SRC.rglob('__main__.py')
+    ]
 
 # Spell-checker options
 spelling_warning = True
