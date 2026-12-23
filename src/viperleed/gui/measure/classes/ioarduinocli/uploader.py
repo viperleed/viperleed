@@ -212,10 +212,9 @@ class FirmwareUploader(ArduinoCLI):
             self.cli_failed.emit()
             return []
         boards = json.loads(boards_json.stdout)
-        # Check if the version is at least 1.0.0, as older
-        # versions do not contain the boards in another dict.
-        version = self.get_installed_cli_version()
-        if version >= '1.0.0':
+        # Versions since 1.0.0 contain the boards in another dict. Do not
+        # rely on the version, as the CLI may fail when asked for it.
+        if isinstance(boards, dict):
             boards = boards['detected_ports']
         return [b for b in boards if 'matching_boards' in b]
 

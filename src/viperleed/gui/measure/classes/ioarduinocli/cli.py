@@ -198,10 +198,9 @@ class ArduinoCLI(QObjectWithError):
             raise
 
         cores = json.loads(cores_json.stdout)
-        # Check if the version is at least 1.0.0, as older
-        # versions do not contain the cores in another dict.
-        version = self.get_installed_cli_version()
-        if version >= '1.0.0':
+        # Versions since 1.0.0 contain the cores in another dict. Do not
+        # rely on the version, as the CLI may fail when asked for it.
+        if isinstance(cores, dict):
             cores = cores['platforms']
         return cores
 

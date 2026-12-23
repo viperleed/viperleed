@@ -7,9 +7,11 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2026-12-23'
 __license__ = 'GPLv3+'
 
+import json
 from pathlib import Path
 
 from pytest_cases import fixture
+from pytest_cases import parametrize
 
 from viperleed.gui.measure.classes.ioarduinocli import FirmwareUploader
 from viperleed.gui.measure.classes.ioarduinocli import FirmwareVersionInfo
@@ -42,3 +44,27 @@ class TestCompile:
         (command, *_), _ = run.call_args
         assert str(Path('firmware/folder/viper-ino')) in command
         assert all(isinstance(arg, str) for arg in command)
+
+
+class TestGetBoards:
+    """Tests for the FirmwareUploader._get_boards method."""
+
+    # pylint: disable=protected-access
+
+    _board = {'matching_boards': [{'name': 'Arduino Micro'}],
+              'port': {'address': 'COM3'}}
+    _ports = [_board, {'port': {'address': 'COM1'}}]
+    # {test id: output of the CLI}
+    _outputs = {
+        'before v1.0.0': _ports,
+        'since v1.0.0': {'detected_ports': _ports},
+        }
+
+    @parametrize(output=_outputs.values(), ids=_outputs)
+    def test_output_format(self, output, mocker):
+        """Check that boards are found also if the version is unknown."""
+        uploader = mocker.MagicMock()
+        uploader.get_installed_cli_version.return_value = '0.0.0'
+        run = mocker.patch(f'{MODULE}.subprocess.run')
+        run.return_value.stdout = json.dumps(output).encode('utf-8')
+        assert FirmwareUploader._get_boards(uploader) == [self._board]
