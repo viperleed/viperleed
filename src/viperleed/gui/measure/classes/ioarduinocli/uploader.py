@@ -34,6 +34,7 @@ from viperleed.gui.measure.classes.settings import DefaultSettingsError
 
 from .cli import ArduinoCLI
 from .cli import ViPErLEEDFirmwareError
+from .cli import run_arduino_cli
 
 NOT_SET = '\u2014'
 # Arduino cores that are required for operation. They can be
@@ -203,19 +204,16 @@ class FirmwareUploader(ArduinoCLI):
             return []
 
         try:
-            boards_json = subprocess.run(
-                [cli, 'board', 'list', '--format', 'json'],
-                capture_output=True, check=True
-                )
+            boards_json = run_arduino_cli(cli, 'board', 'list',
+                                          '--format', 'json')
         except subprocess.CalledProcessError as err:
             self.on_arduino_cli_failed(err)
             self.cli_failed.emit()
             return []
         boards = json.loads(boards_json.stdout)
-        # Check if the version is at least 1.0.0, as older
-        # versions do not contain the boards in another dict.
-        version = self.get_installed_cli_version()
-        if version >= '1.0.0':
+        # Versions since 1.0.0 contain the boards in another dict. Do not
+        # rely on the version, as the CLI may fail when asked for it.
+        if isinstance(boards, dict):
             boards = boards['detected_ports']
         return [b for b in boards if 'matching_boards' in b]
 
@@ -296,14 +294,14 @@ class FirmwareUploader(ArduinoCLI):
         argv = ('compile',
                 '--clean',  # Remove compiled binary when done
                 '--fqbn', selected_ctrl['fqbn'],
-                firmware_file,
+                str(firmware_file),  # Python 3.7 on Windows needs str
                 # Also upload to board after compilation
                 '--upload', '--port', selected_ctrl['port'],
                 '--library', str(lib_root))
 
-        # subprocess.run([cli, *argv, '--verbose'], capture_output=True, check=True) TODO: track upload progress and adjust progress bar accordingly
+        # run_arduino_cli(cli, *argv, '--verbose') TODO: track upload progress and adjust progress bar accordingly
         try:
-            subprocess.run([cli, *argv], capture_output=True, check=True)
+            run_arduino_cli(cli, *argv)
         except subprocess.CalledProcessError as err:
             self.on_arduino_cli_failed(err)
             # No return here to ensure that buttons are enabled and

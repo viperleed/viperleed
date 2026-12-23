@@ -244,7 +244,9 @@ class FirmwareUpgradeDialog(qtw.QDialog):
             self._on_controllers_detected
             )
         self._uploader.upload_finished.connect(self._on_upload_finished)
-        self._downloader.cli_installation_finished.connect(self._on_cli_done)
+        self._downloader.cli_installation_finished.connect(
+            self._on_installation_finished
+            )
         self._uploader.cli_failed.connect(self._on_cli_done)
         self._downloader.progress_occurred.connect(self._progress_bar.setValue)
         self._uploader.progress_occurred.connect(self._progress_bar.setValue)
@@ -330,6 +332,26 @@ class FirmwareUpgradeDialog(qtw.QDialog):
         """
         for button in self.buttons.values():
             button.setEnabled(enable)
+
+    @qtc.pyqtSlot(bool, bool)
+    def _enable_if_cli_usable(self, is_installed, is_outdated):
+        """Enable widgets after a failed installation if there is a CLI.
+
+        Parameters
+        ----------
+        is_installed : bool
+            True if the Arduino CLI is installed on the PC.
+        is_outdated : bool
+            True if the CLI needs to be updated to be compatible.
+
+        Returns
+        -------
+        None.
+        """
+        base.safe_disconnect(self._downloader.cli_found,
+                             self._enable_if_cli_usable)
+        if is_installed and not is_outdated:
+            self._on_cli_done(True)
 
     def _enable_upload_button(self):
         """Enable upload if controller and firmware are selected."""
@@ -545,6 +567,29 @@ class FirmwareUpgradeDialog(qtw.QDialog):
         self._enable_buttons(True)
         self._update_combo_box('controllers', data_dict)
 
+    @qtc.pyqtSlot(bool)
+    def _on_installation_finished(self, successful):
+        """Enable widgets if there is an Arduino CLI that can be used.
+
+        This may be the case also after a failed installation,
+        e.g., if upgrading a working Arduino CLI failed.
+
+        Parameters
+        ----------
+        successful : bool
+            Whether installation of the Arduino CLI was successful.
+
+        Returns
+        -------
+        None.
+        """
+        self._on_cli_done(successful)
+        if not successful:
+            base.safe_connect(self._downloader.cli_found,
+                              self._enable_if_cli_usable,
+                              type=qtc.Qt.UniqueConnection)
+            _INVOKE(self._downloader, 'is_cli_installed')
+
     @qtc.pyqtSlot()
     def _on_requests_module_not_found(self):
         """Notify user that requests must be installed."""
@@ -615,6 +660,9 @@ class FirmwareUpgradeDialog(qtw.QDialog):
     @qtc.pyqtSlot()
     def _upgrade_arduino_cli_and_cores(self):
         """Upgrade the Arduino CLI."""
+        # Stay disabled, even if still checking after an earlier failure
+        base.safe_disconnect(self._downloader.cli_found,
+                             self._enable_if_cli_usable)
         self._on_cli_done(False)
         _INVOKE(self._downloader, 'get_arduino_cli_from_git')
 

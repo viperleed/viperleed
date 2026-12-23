@@ -18,6 +18,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
+import zipfile
+import zlib
 
 from PyQt5 import QtCore as qtc
 
@@ -26,7 +29,18 @@ from viperleed.gui.measure.classes.downloader import NetworkHelper
 
 from .cli import ArduinoCLI
 from .cli import ViPErLEEDFirmwareError
+from .cli import run_arduino_cli
 
+# Exceptions that may be raised when storing and unpacking the archive
+# with the Arduino CLI, especially if its download was incomplete.
+_ARCHIVE_ERRORS = (
+    EOFError,      # Truncated .tar.gz
+    OSError,       # Includes shutil.ReadError
+    RuntimeError,  # .zip that seems encrypted or has unknown compression
+    tarfile.TarError,
+    zipfile.BadZipFile,
+    zlib.error,
+    )
 # Tags for the operating system and the processor architecture used
 # in the names of the Arduino CLI release archives on GitHub, e.g.,
 # arduino-cli_1.6.0_Linux_64bit.tar.gz. Keys are values of sys.platform
@@ -206,23 +220,33 @@ class ArduinoCLIInstaller(ArduinoCLI):
     def _install_and_upgrade_cores(self):
         """Download AVR core and upgrade existing cores and libraries.
 
+        Stop at the first step that fails.
+
         Emits
         -----
         progress_occurred
             Emitted after the Arduino cores have been installed and
             after the cores and libraries have been upgraded.
+        error_occurred
+            If any of the steps failed.
         cli_installation_finished(True)
             If the installation succeeded.
+        cli_installation_finished(False)
+            If any error_occurred.
         """
-        self._install_arduino_core('arduino:avr')
+        if not self._install_arduino_core('arduino:avr'):
+            return
         self.progress_occurred.emit(80)
-        self._upgrade_arduino_cores_and_libraries()
+        if not self._upgrade_arduino_cores_and_libraries():
+            return
         self.progress_occurred.emit(100)
         self.cli_installation_finished.emit(True)
 
     @qtc.pyqtSlot(bytes)
     def _install_arduino_cli(self, data):
         """Extract downloaded Arduino CLI from .zip archive.
+
+        The folder for the Arduino CLI is created if necessary.
 
         Parameters
         ----------
@@ -235,19 +259,20 @@ class ArduinoCLIInstaller(ArduinoCLI):
             Emitted after newest CLI version has been downloaded
             and after it has been installed.
         error_occurred(ViPErLEEDFirmwareError.ERROR_INSTALL_FAILED)
-            If unpacking the .zip archive failed.
+            If creating the folder for the Arduino CLI, or storing
+            or unpacking the .zip archive failed.
         cli_installation_finished(False)
             If any error_occurred.
         """
         base.safe_disconnect(self._downloader.download_finished,
                              self._install_arduino_cli)
         self.progress_occurred.emit(40)
-        with open(self.base_path / self._archive_name, 'wb') as archive:
-            archive.write(data)
-        try:
-            shutil.unpack_archive(self.base_path / self._archive_name,
-                                  self.base_path)
-        except shutil.ReadError:
+        archive = self.base_path / self._archive_name
+        try:  # pylint: disable=too-many-try-statements  # Same handling
+            self.base_path.mkdir(parents=True, exist_ok=True)
+            archive.write_bytes(data)
+            shutil.unpack_archive(archive, self.base_path)
+        except _ARCHIVE_ERRORS:
             self.emit_error(ViPErLEEDFirmwareError.ERROR_INSTALL_FAILED)
             return
 
@@ -263,6 +288,11 @@ class ArduinoCLIInstaller(ArduinoCLI):
         ----------
         core_name : str
             Should be one of the Arduino core names (e.g., arduino:avr).
+
+        Returns
+        -------
+        successful : bool
+            Whether the core was installed.
 
         Emits
         -----
@@ -281,13 +311,14 @@ class ArduinoCLIInstaller(ArduinoCLI):
                 ViPErLEEDFirmwareError.ERROR_ARDUINO_CLI_NOT_FOUND,
                 self.base_path
                 )
-            return
+            return False
 
         try:
-            subprocess.run([cli, 'core', 'install', core_name],
-                           capture_output=True, check=True)
+            run_arduino_cli(cli, 'core', 'install', core_name)
         except subprocess.CalledProcessError as err:
             self.on_arduino_cli_failed(err)
+            return False
+        return True
 
     def _is_cli_built_for(self, platform_tag):
         """Return whether the CLI in self.base_path suits platform_tag.
@@ -345,6 +376,11 @@ class ArduinoCLIInstaller(ArduinoCLI):
     def _upgrade_arduino_cores_and_libraries(self):
         """Upgrade the outdated cores and libraries.
 
+        Returns
+        -------
+        successful : bool
+            Whether the cores and libraries were upgraded.
+
         Emits
         -----
         progress_occurred
@@ -368,20 +404,22 @@ class ArduinoCLIInstaller(ArduinoCLI):
                 ViPErLEEDFirmwareError.ERROR_ARDUINO_CLI_NOT_FOUND,
                 self.base_path
                 )
-            return
+            return False
 
         try:
-            subprocess.run([cli, 'update'], capture_output=True, check=True)
+            run_arduino_cli(cli, 'update')
         except subprocess.CalledProcessError:
             self.emit_error(ViPErLEEDFirmwareError.ERROR_INSTALL_FAILED)
-            return
+            return False
 
         self.progress_occurred.emit(90)
 
         try:
-            subprocess.run([cli, 'upgrade'], capture_output=True, check=True)
+            run_arduino_cli(cli, 'upgrade')
         except subprocess.CalledProcessError as err:
             self.on_arduino_cli_failed(err)
+            return False
+        return True
 
 
 def _find_cli_archive(assets, platform_tag):

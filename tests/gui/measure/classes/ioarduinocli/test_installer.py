@@ -8,10 +8,16 @@ __created__ = '2026-12-06'
 __license__ = 'GPLv3+'
 
 from copy import deepcopy
+from functools import partial
+from io import BytesIO
 import json
+from subprocess import CalledProcessError
+import tarfile
+from zipfile import ZipFile
 
 from pytest_cases import fixture
 from pytest_cases import parametrize
+import pytest
 
 from viperleed.gui.measure.classes.ioarduinocli import ArduinoCLIInstaller
 from viperleed.gui.measure.classes.ioarduinocli import ViPErLEEDFirmwareError
@@ -221,6 +227,149 @@ class TestDownloadNewestCLI:
             ViPErLEEDFirmwareError.ERROR_NO_SUITABLE_CLI
             )
         installer._downloader.download.assert_not_called()
+
+
+class TestInstallAndUpgradeCores:
+    """Tests for the ArduinoCLIInstaller._install_and_upgrade_cores method."""
+
+    # pylint: disable=protected-access
+
+    _errors = {
+        'failed': CalledProcessError(1, 'arduino-cli', stderr=b''),
+        'not started': OSError('Not a valid Win32 application'),
+        }
+    # {test id: (command that fails, commands expected to be run)}
+    _failures = {
+        'core': ('core', ['core']),
+        'update': ('update', ['core', 'update']),
+        'upgrade': ('upgrade', ['core', 'update', 'upgrade']),
+        }
+
+    @fixture(name='installer')
+    def fixture_installer(self, mocker):
+        """Return a fake ArduinoCLIInstaller that runs the real steps."""
+        installer = mocker.MagicMock()
+        for name in ('_install_arduino_core',
+                     '_upgrade_arduino_cores_and_libraries'):
+            method = getattr(ArduinoCLIInstaller, name)
+            getattr(installer, name).side_effect = partial(method, installer)
+        return installer
+
+    @fixture(name='run_with_failure')
+    def fixture_run_with_failure(self, installer, mocker):
+        """Return a function that installs, but fails at one command."""
+        def _install(failing=None, error=None):
+            commands = []
+            def _run(args, **_):
+                commands.append(args[1])
+                if args[1] == failing:
+                    raise error
+            mocker.patch(f'{MODULE}.subprocess.run', side_effect=_run)
+            ArduinoCLIInstaller._install_and_upgrade_cores(installer)
+            return commands
+        return _install
+
+    def test_cli_not_found(self, installer, run_with_failure):
+        """Check that a missing CLI is not reported as a success."""
+        installer.get_arduino_cli.side_effect = FileNotFoundError
+        assert not run_with_failure()
+        installer.emit_error.assert_called_once()
+        installer.cli_installation_finished.emit.assert_not_called()
+
+    @parametrize(error=_errors.values(), ids=_errors)
+    @parametrize(failure=_failures.values(), ids=_failures)
+    def test_failure(self, failure, error, installer, run_with_failure):
+        """Check that a failure is final, and not reported as a success."""
+        failing, expect = failure
+        assert run_with_failure(failing, error) == expect
+        n_errors = (installer.emit_error.call_count
+                    + installer.on_arduino_cli_failed.call_count)
+        assert n_errors == 1
+        installer.cli_installation_finished.emit.assert_not_called()
+
+    def test_success(self, installer, run_with_failure):
+        """Check that a successful installation is reported."""
+        assert run_with_failure() == ['core', 'update', 'upgrade']
+        installer.cli_installation_finished.emit.assert_called_once_with(True)
+
+
+class TestInstallArduinoCLI:
+    """Tests for the ArduinoCLIInstaller._install_arduino_cli method."""
+
+    # pylint: disable=protected-access
+
+    _new_cli = b'new'
+
+    @fixture(name='archive')
+    def fixture_archive(self):
+        """Return the contents of a .zip archive with a fake CLI."""
+        contents = BytesIO()
+        with ZipFile(contents, 'w') as archive:
+            archive.writestr('arduino-cli', self._new_cli)
+        return contents.getvalue()
+
+    @fixture(name='installer')
+    def fixture_installer(self, mocker, tmp_path):
+        """Return a fake ArduinoCLIInstaller with a missing folder."""
+        return mocker.MagicMock(base_path=tmp_path / 'missing' / 'folder',
+                                _archive_name='archive.zip')
+
+    @staticmethod
+    def check_failed(installer):
+        """Check that installer has reported an error and has stopped."""
+        installer.emit_error.assert_called_once_with(
+            ViPErLEEDFirmwareError.ERROR_INSTALL_FAILED
+            )
+        installer._install_and_upgrade_cores.assert_not_called()
+
+    def test_creates_folder(self, installer, archive):
+        """Check that the folder is created, including its parents."""
+        ArduinoCLIInstaller._install_arduino_cli(installer, archive)
+        assert (installer.base_path / 'arduino-cli').is_file()
+        installer.emit_error.assert_not_called()
+        installer._install_and_upgrade_cores.assert_called_once_with()
+
+    def test_damaged_zip(self, installer, archive):
+        """Check that a .zip archive with wrong contents is reported."""
+        damaged = archive.replace(self._new_cli, b'bad')
+        ArduinoCLIInstaller._install_arduino_cli(installer, damaged)
+        self.check_failed(installer)
+
+    def test_folder_cannot_be_created(self, installer, archive):
+        """Check that an unusable folder is reported."""
+        installer.base_path.parent.touch()  # A file, not a folder
+        ArduinoCLIInstaller._install_arduino_cli(installer, archive)
+        self.check_failed(installer)
+
+    def test_folder_exists(self, installer, archive):
+        """Check that an existing CLI is replaced."""
+        installer.base_path.mkdir(parents=True)
+        cli = installer.base_path / 'arduino-cli'
+        cli.write_bytes(b'old')
+        ArduinoCLIInstaller._install_arduino_cli(installer, archive)
+        assert cli.read_bytes() == self._new_cli
+        installer._install_and_upgrade_cores.assert_called_once_with()
+
+    def test_not_an_archive(self, installer):
+        """Check that unreadable data are reported."""
+        ArduinoCLIInstaller._install_arduino_cli(installer, b'not a zip')
+        self.check_failed(installer)
+
+    # The filter argument that Python 3.12+ recommends for
+    # extracting .tar archives is not available in Python 3.7
+    @pytest.mark.filterwarnings('ignore:Python 3.14:DeprecationWarning')
+    def test_truncated_tar(self, installer):
+        """Check that an incomplete .tar.gz archive is reported."""
+        installer._archive_name = 'archive.tar.gz'
+        cli = tarfile.TarInfo('arduino-cli')
+        cli.size = 20_000
+        contents = BytesIO()
+        with tarfile.open(fileobj=contents, mode='w:gz',
+                          compresslevel=0) as archive:
+            archive.addfile(cli, BytesIO(bytes(cli.size)))
+        truncated = contents.getvalue()[:cli.size // 2]
+        ArduinoCLIInstaller._install_arduino_cli(installer, truncated)
+        self.check_failed(installer)
 
 
 class TestIsCLIBuiltFor:
