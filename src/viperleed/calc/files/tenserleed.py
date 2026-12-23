@@ -120,15 +120,17 @@ def get_prebuilt_executable(tl_source, name):
     ------
     FileNotFoundError
         If the executable does not exist, i.e., most likely
-        the tree was not built.
+        the tree was not built, or if it lacks the permission
+        to be executed (not checked on Windows).
     """
     if os.name == 'nt':
         name += '.exe'
     executable = tl_source.path / 'bin' / name
-    if not executable.is_file():
+    if (not executable.is_file()
+            or (os.name != 'nt' and not os.access(executable, os.X_OK))):
         raise FileNotFoundError(
             f'TensErLEED {tl_source.version} at {tl_source.path} has no '
-            f'prebuilt {name} executable (expected {executable}). '
+            f'prebuilt {name} that can be executed (expected {executable}). '
             f"Run 'make' in {tl_source.path} to build it."
             )
     return executable

@@ -42,6 +42,7 @@ def factory_tree(tmp_path):
         if built:
             (tree / 'bin').mkdir()
             (tree / 'bin' / _EXE).touch()
+            (tree / 'bin' / _EXE).chmod(0o755)
         return TensErLEEDSource(tree)
     return _make
 

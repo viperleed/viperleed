@@ -58,6 +58,7 @@ class TestGetPrebuiltExecutable:
         name = 'ref-calc.exe' if os.name == 'nt' else 'ref-calc'
         expect = source.path / 'bin' / name
         expect.touch()
+        expect.chmod(0o755)
         assert tenserleed.get_prebuilt_executable(source, 'ref-calc') == expect
 
     @pytest.mark.parametrize('make_directory', (False, True))
@@ -71,3 +72,14 @@ class TestGetPrebuiltExecutable:
         message = str(exc_info.value)
         assert f"Run 'make' in {source.path}" in message
         assert 'TensErLEED 3.0.0' in message
+
+    @pytest.mark.skipif(os.name == 'nt', reason='No execute permission')
+    def test_not_executable(self, tmp_path):
+        """Check the complaint for a file that cannot be executed."""
+        source = self.make_source(tmp_path)
+        executable = source.path / 'bin' / 'ref-calc'
+        executable.touch()
+        executable.chmod(0o644)
+        with pytest.raises(FileNotFoundError) as exc_info:
+            tenserleed.get_prebuilt_executable(source, 'ref-calc')
+        assert f"Run 'make' in {source.path}" in str(exc_info.value)
