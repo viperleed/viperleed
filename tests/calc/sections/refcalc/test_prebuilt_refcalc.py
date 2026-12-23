@@ -2,7 +2,8 @@
 
 This module contains tests for the choice between compiling ref-calc
 (older TensErLEED versions) and running the prebuilt executable of
-the TensErLEED tree. No reference calculation is truly executed.
+the TensErLEED tree, and for editing the FIN input of the latter. No
+reference calculation is truly executed.
 """
 
 __authors__ = (
@@ -15,6 +16,7 @@ __license__ = 'GPLv3+'
 import os
 from pathlib import Path
 import pickle
+from types import SimpleNamespace
 
 from pytest_cases import fixture
 from pytest_cases import parametrize
@@ -23,7 +25,10 @@ import pytest
 from viperleed.calc.files.tenserleed import TensErLEEDSource
 from viperleed.calc.lib.context import execute_in_dir
 from viperleed.calc.lib.version import Version
+from viperleed.calc.sections.refcalc import edit_fin_energy_lmax
 from viperleed.calc.sections.refcalc import refcalc
+
+from ....helpers import TEST_DATA
 
 _MODULE = 'viperleed.calc.sections.refcalc'
 _FIN = 'comment\nenergies\nsomething\n 12   LMAX\nrest\n'
@@ -172,6 +177,28 @@ def test_prebuilt_domains_need_no_compiler(mocker):
     refcalc(mocker.MagicMock(), rpars)
     run_one.assert_called_once_with(domain)
     rpars.getFortranComp.assert_not_called()
+
+
+@parametrize(case=('ag100', 'ptrh_100_1x3_o'))
+def test_edit_fin_energy_lmax(case):
+    """Check that only the energy and LMAX lines of a FIN are edited."""
+    fin_path = TEST_DATA / f'stored_inputs/refcalc/{case}/3.0.0/refcalc-FIN'
+    fin = fin_path.read_text()
+    task = SimpleNamespace(fin=fin,
+                           tl_version=Version('3.0.0'),
+                           energy=123.0,
+                           comptask=SimpleNamespace(lmax=9))
+    original = fin.split('\n')
+    edited = edit_fin_energy_lmax(task).split('\n')
+
+    assert len(edited) == len(original)
+    changed = [new for old, new in zip(original, edited) if old != new]
+    energy, lmax = changed
+    assert edited[1] == energy
+    assert energy.split() == ['123.00', '123.01', '1.00', 'EI,EF,DE']
+    assert lmax.split() == ['9', 'LMAX']
+    # The records that only TensErLEED >= 3.0.0 reads are untouched
+    assert sum(line.endswith('(TL >= 3.0.0)') for line in edited) == 3
 
 
 @parametrize(n_cores=(1, 4))
