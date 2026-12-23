@@ -21,6 +21,7 @@ import numpy as np
 
 from viperleed.calc.classes.beam import Beam
 from viperleed.calc.files.beams import writeAUXBEAMS
+from viperleed.calc.files.tenserleed import has_prebuilt_executables
 from viperleed.calc.lib import leedbase
 from viperleed.calc.lib.fortran_utils import wrap_fortran_line
 from viperleed.calc.lib.string_utils import rsplit_once
@@ -370,6 +371,12 @@ def writePARAM(sl, rp, lmax=-1):
     return output
 
 
+def _fin_sizes_record(values, comment):
+    """Return a FIN record with the array sizes `values` (I5 each)."""
+    numbers = ''.join(f'{value:5d}' for value in values)
+    return f'{numbers.ljust(45)}{comment} (TL >= 3.0.0)\n'
+
+
 def collectFIN(version=0.):
     """Combines AUXLATGEO, BEAMLIST, AUXNONSTRUCT, PHASESHIFTS, AUXBEAMS
     and AUXGEO into one string (input for refcalc), which it returns. Pass
@@ -433,6 +440,10 @@ def writeAUXLATGEO(sl, rp):
         output += (formatter['x_ase_wf'].write([rp.V0_IMAG, rp.V0_Z_ONSET,
                                                 rp.FILAMENT_WF]).ljust(lj)
                    + 'V0i,ASE,WORKFN\n')
+    if has_prebuilt_executables(rp.TL_VERSION):
+        sizes = refcalc_sizes(sl, rp)
+        output += _fin_sizes_record((sizes.ideg, sizes.nl1, sizes.nl2),
+                                    'IDEG NL1 NL2')
     try:
         with open('AUXLATGEO', 'w') as wf:
             wf.write(output)
@@ -471,6 +482,9 @@ def writeAUXNONSTRUCT(sl, rp):
 
     output += (formatter['tst'].write([rp.ATTENUATION_EPS]).ljust(18)
                + '>>>>> ! <<<<<              TST\n')
+    if has_prebuilt_executables(rp.TL_VERSION):
+        sizes = refcalc_sizes(sl, rp, beam_numbers=beamnums)
+        output += _fin_sizes_record((sizes.npun,), 'NPUN')
     output += formatter['beamnums'].write(beamnums)+'\n'
     output += (formatter['incidence'].write(list(rp.BEAM_INCIDENCE)).ljust(45)
                + 'THETA FI\n')
@@ -485,6 +499,8 @@ def writeAUXNONSTRUCT(sl, rp):
     if rp.TL_VERSION >= Version('1.7.3'):
         output += (formatter['ints'].write([1]).ljust(45)
                    + 'IFORM - formatted input and output\n')
+    if has_prebuilt_executables(rp.TL_VERSION):
+        output += _fin_sizes_record((sizes.npsi,), 'NPSI')
     try:
         with open('AUXNONSTRUCT', 'w') as wf:
             wf.write(output)
