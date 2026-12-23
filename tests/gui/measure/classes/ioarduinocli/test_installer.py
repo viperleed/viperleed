@@ -12,10 +12,12 @@ from functools import partial
 from io import BytesIO
 import json
 from subprocess import CalledProcessError
+import tarfile
 from zipfile import ZipFile
 
 from pytest_cases import fixture
 from pytest_cases import parametrize
+import pytest
 
 from viperleed.gui.measure.classes.ioarduinocli import ArduinoCLIInstaller
 from viperleed.gui.measure.classes.ioarduinocli import ViPErLEEDFirmwareError
@@ -327,6 +329,12 @@ class TestInstallArduinoCLI:
         installer.emit_error.assert_not_called()
         installer._install_and_upgrade_cores.assert_called_once_with()
 
+    def test_damaged_zip(self, installer, archive):
+        """Check that a .zip archive with wrong contents is reported."""
+        damaged = archive.replace(self._new_cli, b'bad')
+        ArduinoCLIInstaller._install_arduino_cli(installer, damaged)
+        self.check_failed(installer)
+
     def test_folder_cannot_be_created(self, installer, archive):
         """Check that an unusable folder is reported."""
         installer.base_path.parent.touch()  # A file, not a folder
@@ -345,6 +353,22 @@ class TestInstallArduinoCLI:
     def test_not_an_archive(self, installer):
         """Check that unreadable data are reported."""
         ArduinoCLIInstaller._install_arduino_cli(installer, b'not a zip')
+        self.check_failed(installer)
+
+    # The filter argument that Python 3.12+ recommends for
+    # extracting .tar archives is not available in Python 3.7
+    @pytest.mark.filterwarnings('ignore:Python 3.14:DeprecationWarning')
+    def test_truncated_tar(self, installer):
+        """Check that an incomplete .tar.gz archive is reported."""
+        installer._archive_name = 'archive.tar.gz'
+        cli = tarfile.TarInfo('arduino-cli')
+        cli.size = 20_000
+        contents = BytesIO()
+        with tarfile.open(fileobj=contents, mode='w:gz',
+                          compresslevel=0) as archive:
+            archive.addfile(cli, BytesIO(bytes(cli.size)))
+        truncated = contents.getvalue()[:cli.size // 2]
+        ArduinoCLIInstaller._install_arduino_cli(installer, truncated)
         self.check_failed(installer)
 
 

@@ -18,6 +18,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
+import zipfile
+import zlib
 
 from PyQt5 import QtCore as qtc
 
@@ -28,6 +31,16 @@ from .cli import ArduinoCLI
 from .cli import ViPErLEEDFirmwareError
 from .cli import run_arduino_cli
 
+# Exceptions that may be raised when storing and unpacking the archive
+# with the Arduino CLI, especially if its download was incomplete.
+_ARCHIVE_ERRORS = (
+    EOFError,      # Truncated .tar.gz
+    OSError,       # Includes shutil.ReadError
+    RuntimeError,  # .zip that seems encrypted or has unknown compression
+    tarfile.TarError,
+    zipfile.BadZipFile,
+    zlib.error,
+    )
 # Tags for the operating system and the processor architecture used
 # in the names of the Arduino CLI release archives on GitHub, e.g.,
 # arduino-cli_1.6.0_Linux_64bit.tar.gz. Keys are values of sys.platform
@@ -259,7 +272,7 @@ class ArduinoCLIInstaller(ArduinoCLI):
             self.base_path.mkdir(parents=True, exist_ok=True)
             archive.write_bytes(data)
             shutil.unpack_archive(archive, self.base_path)
-        except OSError:  # Includes shutil.ReadError
+        except _ARCHIVE_ERRORS:
             self.emit_error(ViPErLEEDFirmwareError.ERROR_INSTALL_FAILED)
             return
 
