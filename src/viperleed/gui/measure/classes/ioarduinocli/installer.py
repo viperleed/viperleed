@@ -233,6 +233,8 @@ class ArduinoCLIInstaller(ArduinoCLI):
     def _install_arduino_cli(self, data):
         """Extract downloaded Arduino CLI from .zip archive.
 
+        The folder for the Arduino CLI is created if necessary.
+
         Parameters
         ----------
         data : bytes
@@ -244,19 +246,20 @@ class ArduinoCLIInstaller(ArduinoCLI):
             Emitted after newest CLI version has been downloaded
             and after it has been installed.
         error_occurred(ViPErLEEDFirmwareError.ERROR_INSTALL_FAILED)
-            If unpacking the .zip archive failed.
+            If creating the folder for the Arduino CLI, or storing
+            or unpacking the .zip archive failed.
         cli_installation_finished(False)
             If any error_occurred.
         """
         base.safe_disconnect(self._downloader.download_finished,
                              self._install_arduino_cli)
         self.progress_occurred.emit(40)
-        with open(self.base_path / self._archive_name, 'wb') as archive:
-            archive.write(data)
-        try:
-            shutil.unpack_archive(self.base_path / self._archive_name,
-                                  self.base_path)
-        except shutil.ReadError:
+        archive = self.base_path / self._archive_name
+        try:  # pylint: disable=too-many-try-statements  # Same handling
+            self.base_path.mkdir(parents=True, exist_ok=True)
+            archive.write_bytes(data)
+            shutil.unpack_archive(archive, self.base_path)
+        except OSError:  # Includes shutil.ReadError
             self.emit_error(ViPErLEEDFirmwareError.ERROR_INSTALL_FAILED)
             return
 

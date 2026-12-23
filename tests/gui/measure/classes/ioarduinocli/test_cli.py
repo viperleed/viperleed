@@ -56,6 +56,23 @@ class TestCLIDoesNotRun:
         assert cli_path == cli.base_path / 'arduino-cli.exe'
 
 
+class TestGetArduinoCLI:
+    """Tests for selecting an executable in ArduinoCLI.get_arduino_cli."""
+
+    @fixture(name='cli')
+    def fixture_cli(self, mocker, tmp_path):
+        """Return a fake ArduinoCLI for Linux with a missing folder."""
+        mocker.patch(f'{MODULE}.sys', platform='linux')
+        return mocker.MagicMock(base_path=tmp_path / 'missing' / 'folder')
+
+    def test_none_available(self, cli, mocker):
+        """Check that looking for a CLI does not create its folder."""
+        mocker.patch(f'{MODULE}.subprocess.run', side_effect=FileNotFoundError)
+        with pytest.raises(FileNotFoundError):
+            ArduinoCLI.get_arduino_cli(cli)
+        assert not cli.base_path.parent.exists()
+
+
 class TestGetInstalledCores:
     """Tests for the ArduinoCLI.get_installed_cores method."""
 

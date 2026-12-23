@@ -43,7 +43,8 @@ class ViPErLEEDFirmwareError(base.ViPErLEEDErrorEnum):
     ERROR_INSTALL_FAILED = (
         502,
         'Failed to download and install the latest Arduino CLI. Make sure the '
-        'PC is connected to the internet.'
+        'PC is connected to the internet, and that you have permission to '
+        'write to the folder of the Arduino CLI.'
         )
     ERROR_NO_SUITABLE_CLI = (
         503,
@@ -100,15 +101,6 @@ class ArduinoCLI(QObjectWithError):
             pass
         else:
             return Path('arduino-cli')
-
-        # Look for the executable in the arduino-cli subfolder
-        try:
-            self.base_path.mkdir()
-        except FileExistsError:
-            # folder is there, it may contain the executable
-            pass
-        else:
-            raise FileNotFoundError('Arduino CLI not found')
 
         # See if there is the correct executable in arduino-cli
         arduino_cli = self.base_path / 'arduino-cli'
