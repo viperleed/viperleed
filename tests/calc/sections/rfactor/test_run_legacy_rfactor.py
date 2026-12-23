@@ -1,8 +1,9 @@
 """Tests for viperleed.calc section rfactor, legacy R-factor.
 
 This module contains tests for run_legacy_rfactor, i.e., for how the
-TensErLEED rfactor program is built and run. Neither compilation nor
-R-factor calculation are truly executed.
+TensErLEED rfactor program is built and run, or, for versions with
+prebuilt executables, run from the TensErLEED tree. Neither compilation
+nor R-factor calculation are truly executed.
 """
 
 __authors__ = (
@@ -12,10 +13,12 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2026-12-23'
 __license__ = 'GPLv3+'
 
+import os
 from pathlib import Path
 
 from pytest_cases import fixture
 from pytest_cases import parametrize
+import pytest
 
 from viperleed.calc.files.tenserleed import TensErLEEDSource
 from viperleed.calc.sections.rfactor import run_legacy_rfactor
@@ -23,17 +26,21 @@ from viperleed.calc.sections.rfactor import run_legacy_rfactor
 _MODULE = 'viperleed.calc.sections.rfactor'
 _FD_OUT = 'contents of fd.out\n'
 _R_PER_BEAM = [0.1, 0.2]
+_EXE = 'rfactor.exe' if os.name == 'nt' else 'rfactor'
 
 
 @fixture(name='make_tree')
 def factory_tree(tmp_path):
     """Return a function that makes a fake TensErLEED tree."""
-    def _make(version):
+    def _make(version, built=False):
         tree = tmp_path / f'TensErLEED-v{version}'
         for file in ('lib/rfacsb.f90', 'src/rfactor.f90'):
             path = tree / file
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f'! {file}\n')
+        if built:
+            (tree / 'bin').mkdir()
+            (tree / 'bin' / _EXE).touch()
         return TensErLEEDSource(tree)
     return _make
 
@@ -143,3 +150,54 @@ def test_legacy_checksums(ignore, make_tree, make_rpars, mocks,
     files, *_ = mocks['checksums'].call_args.args
     assert files == (source.path / 'lib' / 'rfacsb.f90',
                      source.path / 'src' / 'rfactor.f90')
+
+
+def test_prebuilt_runs_tree_executable(make_tree, make_rpars, mocks,
+                                       work, mocker, caplog):
+    """Check that TL 3.0.0 runs <tree>/bin/rfactor without compiling."""
+    source = make_tree('3.0.0', built=True)
+    rpars = make_rpars(source)
+    assert _run_rfactor(rpars, mocker) == _R_PER_BEAM
+
+    mocks['iorfactor'].writeWEXPEL.assert_called_once()
+    mocks['iorfactor'].writeRfactPARAM.assert_not_called()
+    rpars.getFortranComp.assert_not_called()
+    mocks['compile_batch'].assert_not_called()
+    mocks['compile_log'].assert_not_called()
+    mocks['checksums'].assert_not_called()
+    assert 'PARAM' not in caplog.text
+
+    mocks['run'].assert_called_once()
+    args, kwargs = mocks['run'].call_args
+    assert args == (str(source.path / 'bin' / _EXE),)
+    assert kwargs['input'] == _FD_OUT
+    assert kwargs['encoding'] == 'ascii'
+    assert Path(kwargs['stdout'].name) == Path('rfactor-now.log')
+    assert kwargs['stderr'] is kwargs['stdout']
+    # Neither PARAM nor sources in the work folder
+    assert (work / 'rfactor-WEXPEL').is_file()
+    assert not list(work.glob('*PARAM'))
+    assert not list(work.glob('*.f90'))
+
+
+def test_prebuilt_missing_executable(make_tree, make_rpars, mocks,
+                                     work, mocker):
+    """Check that a tree that was not built stops before any run."""
+    source = make_tree('3.0.0')
+    rpars = make_rpars(source)
+    with pytest.raises(FileNotFoundError) as exc_info:
+        _run_rfactor(rpars, mocker)
+    message = str(exc_info.value)
+    assert str(source.path) in message
+    assert "Run 'make'" in message
+    mocks['run'].assert_not_called()
+    assert not list(work.glob('rfactor-*.log'))
+
+
+def test_prebuilt_suppressed_execution(make_tree, make_rpars, mocks,
+                                       work, mocker):
+    """Check that SUPPRESS_EXECUTION does not need the executable."""
+    rpars = make_rpars(make_tree('3.0.0'))
+    rpars.SUPPRESS_EXECUTION = True
+    assert not _run_rfactor(rpars, mocker)
+    mocks['run'].assert_not_called()
