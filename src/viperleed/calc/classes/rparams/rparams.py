@@ -363,6 +363,15 @@ class Rparams:
             Whether the copy should be unconditional, irrespective
             of whether the user gave some values for any attribute.
 
+        Returns
+        -------
+        overridden : dict
+            The attributes that the user gave with a value different
+            from the one of `other`, and that were replaced (i.e.,
+            only if `override` is True). Keys are attribute names,
+            values are tuples (given_value, inherited_value). Callers
+            can use this to tell users that their values are ignored.
+
         Raises
         ------
         TypeError
@@ -371,10 +380,16 @@ class Rparams:
         if not isinstance(other, Rparams):
             raise TypeError(f'{type(self).__name__}.inherit_from requires an '
                             f'Rparams object. Found {type(other).__name__!r}.')
+        overridden = {}
         for attr in attributes:
-            if attr in self.readParams and not override:
+            user_given = attr in self.readParams
+            if user_given and not override:
                 continue
-            setattr(self, attr, copy.deepcopy(getattr(other, attr)))
+            own_value, other_value = getattr(self, attr), getattr(other, attr)
+            if user_given and own_value != other_value:
+                overridden[attr] = own_value, other_value
+            setattr(self, attr, copy.deepcopy(other_value))
+        return overridden
 
     def total_energy_range(self):
         """Return the total overlapping energy range of experiment and
