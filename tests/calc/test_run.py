@@ -9,6 +9,8 @@ __license__ = 'GPLv3+'
 
 import logging
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 from pytest_cases import fixture
@@ -32,6 +34,30 @@ from viperleed.calc.run import run_calc
 
 _MODULE = 'viperleed.calc.run'
 _BELOW_DEBUG = logging.DEBUG - 5
+
+
+@pytest.mark.slow
+@pytest.mark.xfail(raises=ModuleNotFoundError,
+                   reason='gui.base, used by calc, imports matplotlib')
+def test_import_without_matplotlib(repo_root):
+    """Check that calc.run can be imported if matplotlib is missing.
+
+    The check runs in a fresh process: in this one, matplotlib may
+    have been loaded already.
+    """
+    check = ('import sys; '
+             'sys.modules["matplotlib"] = None; '  # Importing it raises
+             'import viperleed.calc.run')
+    result = subprocess.run((sys.executable, '-c', check),  # noqa: S603
+                            capture_output=True,
+                            check=False,
+                            cwd=repo_root,
+                            text=True)
+    *_, error = result.stderr.splitlines() or ('',)
+    # Only this error is expected. Others should fail the test.
+    if error.startswith('ModuleNotFoundError: import of matplotlib'):
+        raise ModuleNotFoundError(error)
+    assert not result.returncode, result.stderr
 
 
 class TestRunCalc:
