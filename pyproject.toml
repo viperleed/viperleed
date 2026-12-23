@@ -77,8 +77,8 @@ classifiers = [
     ]
 
     [project.urls]
-    Homepage = 'https://viperleed.org'
-    Documentation = 'https://viperleed.org'
+    Homepage = 'https://www.viperleed.org'
+    Documentation = 'https://www.viperleed.org'
     Download = 'https://github.com/viperleed/viperleed/releases'
     Source = 'https://github.com/viperleed/viperleed'
     Issues = 'https://github.com/viperleed/viperleed/issues'
@@ -101,7 +101,9 @@ classifiers = [
 
     [project.optional-dependencies]
     GUI = [
-        'PyQt5>=5.15',  # As MIN_VERSIONS in gui.qt_compat.binding
+        # Minimum version as MIN_VERSIONS in gui.qt_compat.binding.
+        # 5.15.12 crashes when a QApplication is created.
+        'PyQt5>=5.15,!=5.15.12',
         'mplcairo; python_version<"3.14"',  # v0.6 supports up to 3.13
         ]
     hardware = [
