@@ -296,7 +296,7 @@ class FirmwareUploader(ArduinoCLI):
         argv = ('compile',
                 '--clean',  # Remove compiled binary when done
                 '--fqbn', selected_ctrl['fqbn'],
-                firmware_file,
+                str(firmware_file),  # Python 3.7 on Windows needs str
                 # Also upload to board after compilation
                 '--upload', '--port', selected_ctrl['port'],
                 '--library', str(lib_root))
