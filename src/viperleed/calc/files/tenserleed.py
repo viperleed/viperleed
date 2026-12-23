@@ -65,12 +65,37 @@ TL_VERSIONS_WITH_WRONG_TENSORS = (
     '2.0.0',
     )
 
+# First version whose ref-calc and rfactor are built once with the
+# Makefile of the TensErLEED tree (no PARAM, no run-time compilation)
+FIRST_TL_VERSION_PREBUILT = Version('3.0.0')
+
 VERSION_FILE_NAME = 'version'
 
 _KNOWN_TENSORLEED_TOP_FOLDERS = {
     'viperleed-tensorleed',
     'tensorleed',  # For backwards compatibility
     }
+
+def has_prebuilt_executables(version):
+    """Return whether TensErLEED `version` has prebuilt ref-calc and rfactor.
+
+    From FIRST_TL_VERSION_PREBUILT on, ref-calc and rfactor read
+    their array sizes from the input rather than from a PARAM file.
+    They are compiled once, with the Makefile of the TensErLEED tree,
+    instead of at each run.
+
+    Parameters
+    ----------
+    version : Version or str
+        The TensErLEED version, e.g., Rparams.TL_VERSION.
+
+    Returns
+    -------
+    bool
+        True if `version` is FIRST_TL_VERSION_PREBUILT or later.
+    """
+    return Version(version) >= FIRST_TL_VERSION_PREBUILT
+
 
 def get_tensorleed_path(tensorleed_path=None):
     """Return the path to the TensErLEED source code.
