@@ -1,4 +1,4 @@
-"""Tests for module ioarduinocli of viperleed.gui.measure.classes."""
+"""Tests for module installer of viperleed.gui.measure.classes.ioarduinocli."""
 
 __authors__ = (
     'Florian Dörr (@FlorianDoerr)',
@@ -15,11 +15,15 @@ from pytest_cases import parametrize
 
 from viperleed.gui.measure.classes.ioarduinocli import ArduinoCLIInstaller
 from viperleed.gui.measure.classes.ioarduinocli import ViPErLEEDFirmwareError
-from viperleed.gui.measure.classes.ioarduinocli import _find_cli_archive
-from viperleed.gui.measure.classes.ioarduinocli import _get_cli_platform_tag
+from viperleed.gui.measure.classes.ioarduinocli.installer import (
+    _find_cli_archive,
+    )
+from viperleed.gui.measure.classes.ioarduinocli.installer import (
+    _get_cli_platform_tag,
+    )
 
 
-MODULE = 'viperleed.gui.measure.classes.ioarduinocli'
+MODULE = 'viperleed.gui.measure.classes.ioarduinocli.installer'
 
 # Asset names of the Arduino CLI v1.6.0 release, in
 # the order in which the GitHub API returns them.
