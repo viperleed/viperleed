@@ -38,6 +38,7 @@ from viperleed.calc.bookkeeper.utils import make_property
 from viperleed.calc.constants import DEFAULT_OUT
 from viperleed.calc.constants import DEFAULT_SUPP
 from viperleed.calc.lib.log_utils import logging_silent
+from viperleed.calc.lib.log_utils import temporary_handlers
 from viperleed.calc.lib.string_utils import harvard_commas
 from viperleed.calc.lib.time_utils import DateTimeFormat
 from viperleed.calc.sections.calc_section import ALL_INPUT_FILES
@@ -85,7 +86,7 @@ class Bookkeeper:
         self._mode = None                        # Set in run
         self._requires_user_confirmation = None  # Set in run
         self._state_info = {
-            'logger_prepared': False,
+            'header_logged': False,  # 'Bookkeeper running at' message
             # The next ones are set in update_from_cwd
             'tensor_number': None,  # int
             'timestamp': None,      # str
@@ -116,8 +117,14 @@ class Bookkeeper:
         return (tensor_number if tensor_number is not None
                 else self._root.tensors.most_recent)
 
+    @temporary_handlers(log.LOGGER)
     def run(self, mode, requires_user_confirmation=True, domains=None):
         """Run the bookkeeper in the given mode.
+
+        Messages are logged to the terminal and to the log file in
+        the history folder only while this method runs: on return
+        or exception, the handlers and the level of the bookkeeper
+        logger are the same as before the call.
 
         Parameters
         ----------
@@ -459,7 +466,7 @@ class Bookkeeper:
         -------
         None.
         """
-        logger_prepared = self._state_info['logger_prepared']
+        header_logged = self._state_info['header_logged']
 
         # Note on the disable: while it is indeed not very elegant to
         # call __init__ again, it is the simplest way to (i) make it
@@ -470,7 +477,7 @@ class Bookkeeper:
         # complication just to reset (almost) everything to None.
         # pylint: disable-next=unnecessary-dunder-call
         self.__init__(cwd=self.cwd)
-        self._state_info['logger_prepared'] = logger_prepared
+        self._state_info['header_logged'] = header_logged
 
     def _do_prerun_archiving_and_mark_edited(self):
         """If needed, archive files from root to history.
@@ -590,10 +597,9 @@ class Bookkeeper:
 
     def _make_history_and_prepare_logger(self):
         """Make history folder and add handlers to the bookkeeper logger."""
-        if self._state_info['logger_prepared']:
-            return
-
-        # Attach a stream handler to the logger if not already present
+        # Attach a stream handler to the logger if not already present.
+        # NB: do this also if this instance has already logged before:
+        # the handlers are removed at the end of each call to .run.
         log.ensure_has_stream_handler()
 
         try:  # Make the top-level 'history' folder if not there yet
@@ -604,11 +610,13 @@ class Bookkeeper:
 
         # Attach file handler for history/bookkeeper.log
         log.add_bookkeeper_logfile(self.history.path)
+        if self._state_info['header_logged']:
+            return
         LOGGER.info(  # Log only once per instance
             '### Bookkeeper running at '
             f'{DateTimeFormat.LOG_CONTENTS.now()} ###'
             )
-        self._state_info['logger_prepared'] = True
+        self._state_info['header_logged'] = True
 
     def _print_discard_info(self):
         """Emit logging messages with files/folders/entry to be deleted."""
@@ -1039,7 +1047,7 @@ class DomainBookkeeper(Bookkeeper):
         -------
         None.
         """
-        logger_prepared = self._state_info['logger_prepared']
+        header_logged = self._state_info['header_logged']
 
         # Note on the disable: while it is indeed not very elegant to
         # call __init__ again, it is the simplest way to (i) make it
@@ -1050,7 +1058,7 @@ class DomainBookkeeper(Bookkeeper):
         # complication just to reset (almost) everything to None.
         # pylint: disable-next=unnecessary-dunder-call
         self.__init__(self._main_root, cwd=self.cwd)
-        self._state_info['logger_prepared'] = logger_prepared
+        self._state_info['header_logged'] = header_logged
 
 
 def _check_newer(older, newer):

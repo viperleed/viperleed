@@ -3,7 +3,7 @@
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-04-11'
 __license__ = 'GPLv3+'
 
@@ -49,12 +49,12 @@ class TestDomainBookkeeper:
         """Test the _clean_state private method."""
         domain_bookie, main_root, mock_domain_root_cls = make_domain_bookie()
         # pylint: disable=protected-access                # OK in tests
-        domain_bookie._state_info['logger_prepared'] = log = mocker.MagicMock()
+        domain_bookie._state_info['header_logged'] = log = mocker.MagicMock()
         domain_bookie._clean_state()
 
         # Check unchanged attributes
         assert domain_bookie._main_root is main_root
-        assert domain_bookie._state_info['logger_prepared'] is log
+        assert domain_bookie._state_info['header_logged'] is log
         # DomainRootExplorer should have been called twice, once
         # at creation of the domain_bookie instance above, once
         # as part of the _clean_state call.

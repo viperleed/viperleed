@@ -35,6 +35,8 @@ from viperleed.calc.bookkeeper.domain_finder import MainPathNotFoundError
 from viperleed.calc.bookkeeper.errors import NotAnInteractiveShellError
 from viperleed.calc.bookkeeper.exit_code import BookkeeperExitCode
 from viperleed.calc.bookkeeper.history.errors import MetadataError
+from viperleed.calc.bookkeeper.log import BOOKIE_LOGFILE
+from viperleed.calc.bookkeeper.log import LOGGER as BOOKIE_LOGGER
 from viperleed.calc.bookkeeper.mode import BookkeeperMode as Mode
 from viperleed.calc.bookkeeper.utils import ask_user_confirmation
 from viperleed.calc.constants import DEFAULT_DELTAS
@@ -374,6 +376,109 @@ class TestBookkeeperDomains:
             not_there = [line for line in expect_lines[log_file]
                          if line not in expect]
             assert not any(line in contents for line in not_there)
+
+
+class TestBookkeeperLogHandlers:
+    """Tests for the handlers of the bookkeeper logger around .run()."""
+
+    _header = '### Bookkeeper running at'
+    _level = logging.ERROR  # Not the one set by bookkeeper
+
+    @fixture(name='caller_handler')
+    def fixture_caller_handler(self, mocker, tmp_path):
+        """Yield the only handler of the logger, added before running."""
+        old_level = BOOKIE_LOGGER.level
+        handler = logging.FileHandler(tmp_path/'caller.log', encoding='utf-8')
+        mocker.patch.object(BOOKIE_LOGGER, 'handlers', [handler])
+        mocker.patch.object(BOOKIE_LOGGER, 'propagate', False)
+        BOOKIE_LOGGER.setLevel(self._level)
+        yield handler
+        BOOKIE_LOGGER.setLevel(old_level)
+        handler.close()
+
+    @fixture(name='make_folder')
+    def fixture_make_folder(self, tmp_path):
+        """Return a factory of empty folders."""
+        def _make(name):
+            folder = tmp_path/name
+            folder.mkdir()
+            return folder
+        return _make
+
+    def check_logger_restored(self, caller_handler):
+        """Check that the logger is the same as before running."""
+        assert BOOKIE_LOGGER.handlers == [caller_handler]
+        assert caller_handler.stream is not None  # Still open
+        assert BOOKIE_LOGGER.level == self._level
+        assert not BOOKIE_LOGGER.propagate
+
+    @staticmethod
+    def read_log(folder):
+        """Return the contents of the bookkeeper log file in `folder`."""
+        log_file = folder/DEFAULT_HISTORY/BOOKIE_LOGFILE
+        return log_file.read_text(encoding='utf-8')
+
+    @pytest.mark.usefixtures('caller_handler')
+    def test_first_folder_can_be_deleted(self, make_folder):
+        """Check that no file is left open in the folder of a past run."""
+        first, second = make_folder('first'), make_folder('second')
+        for folder in (first, second):
+            Bookkeeper(folder).run(Mode.ARCHIVE)
+        shutil.rmtree(first)  # Fails on Windows if a file is open
+        assert not first.exists()
+
+    @parametrize(domains=(None, ('domain',)))
+    def test_logger_restored(self, domains, caller_handler, make_folder):
+        """Check the state of the logger after running."""
+        main = make_folder('main')
+        if domains:
+            domains = [main/d for d in domains]
+            for path in domains:
+                path.mkdir()
+        Bookkeeper(main).run(Mode.ARCHIVE, domains=domains)
+        self.check_logger_restored(caller_handler)
+
+    def test_logger_restored_after_exception(self, caller_handler,
+                                             make_folder, mocker):
+        """Check the state of the logger when running fails."""
+        folder = make_folder('fails')
+        mocker.patch.object(Bookkeeper,
+                            '_run_archive_mode',
+                            side_effect=KeyboardInterrupt)
+        with pytest.raises(KeyboardInterrupt):
+            Bookkeeper(folder).run(Mode.ARCHIVE)
+        assert self._header in self.read_log(folder)
+        self.check_logger_restored(caller_handler)
+
+    @pytest.mark.usefixtures('caller_handler')
+    def test_messages_not_mixed(self, make_folder):
+        """Check that each log file is only about its own folder."""
+        folders = make_folder('first'), make_folder('second')
+        for folder in folders:
+            Bookkeeper(folder).run(Mode.ARCHIVE)
+        for folder, other in zip(folders, reversed(folders)):
+            contents = self.read_log(folder)
+            assert contents.count(self._header) == 1
+            assert str(folder) in contents
+            assert str(other) not in contents
+
+    @pytest.mark.usefixtures('caller_handler')
+    def test_run_twice(self, make_folder, capsys, monkeypatch):
+        """Check messages when the same bookkeeper runs repeatedly."""
+        folder = make_folder('twice')
+        bookkeeper = Bookkeeper(folder)
+        with monkeypatch.context() as patch:
+            # Like for the command line: no other handler, thus
+            # the bookkeeper should add the one for the terminal.
+            patch.setattr(BOOKIE_LOGGER, 'handlers', [])
+            bookkeeper.run(Mode.CLEAR)
+            bookkeeper.run(Mode.ARCHIVE)
+        contents = self.read_log(folder)
+        assert contents.count(self._header) == 1
+        for mode in (Mode.CLEAR, Mode.ARCHIVE):
+            message = f'Running bookkeeper in {mode.name} mode'
+            assert contents.count(message) == 1
+        assert capsys.readouterr().err == contents
 
 
 class TestWarnsInOldCalcTree:
