@@ -9,7 +9,7 @@ myst-parser>1.0
 
 # Sphinx, and our theme
 sphinx>6.1
-sphinx-rtd-theme
+sphinx-rtd-theme>=3.0
 
 # Sphinx plugins
 #   For now take the sphinx-argparse fork by @michele-riva, till
