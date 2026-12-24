@@ -521,10 +521,12 @@ def writeIVBEAMS(sl, rp, filename="IVBEAMS", domains=False):
     if not domains:
         d = [leedbase.getLEEDdict(sl, rp)]
     else:
+        sl = rp.domainParams[0].slab  # Same bulk for all domains
         d = [leedbase.getLEEDdict(dp.slab, dp.rpars) for dp in rp.domainParams]
     if any([v is None for v in d]):
         logger.error("Failed to write IVBEAMS")
         return []
+    leedbase.include_calculated_beams(d, sl.bulkslab, rp)
     output = ("  h         k          Beams to calculate, automatically "
               "generated from EXPBEAMS\n")
     if rp.AVERAGE_BEAMS is not False:
