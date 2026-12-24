@@ -400,7 +400,7 @@ def regenerate(case_id, real_tree, store=None):
         store = mocked.stored
     store.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp_dir:
-        tmp_path = Path(tmp_dir)
+        tmp_path = Path(tmp_dir).resolve()  # A symlink on macOS
         tree = copy_real_tree(tmp_path, real_tree)
         # Replace the subprocess module seen by psgen, not its run
         # function, which _store_raw_outputs calls
