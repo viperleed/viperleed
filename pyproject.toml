@@ -147,8 +147,10 @@ classifiers = [
 
     [tool.coverage.report]
     exclude_also = [  # Added to coverage's defaults (coverage >= 7.2)
-        # Script entry points: run as processes, not by unit tests
-        '^if __name__ == .__main__.:',
+        # Trivial calls in the __main__ guards of the utilities. The
+        # run_as_script method is tested on its own. Do not exclude
+        # the whole guards, as some contain code worth reporting.
+        '^    \w+\.run_as_script\(\)$',
         ]
     show_missing = true
     skip_empty = true
