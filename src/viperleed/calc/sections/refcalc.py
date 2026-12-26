@@ -1037,10 +1037,11 @@ def _warn_if_wrong_partial_tensors(slab, rpars):
     """Warn if tensors below a layer without tensor output are wrong.
 
     TensErLEED versions from v1.7.2 up to v2.1.1 compute wrong tensors
-    for every layer with tensor output that lies below a layer without tensor
-    output, unless the latter is the topmost layer. Hence, only
-    computing tensors for all layers, for none, or for all layers
-    down to some depth (e.g., TENSOR_OUTPUT = 1 1 1 0 0) is safe.
+    for every layer with tensor output that lies below a layer without
+    tensor output, unless the latter is the topmost layer. Hence, it is
+    safe to compute tensors for all layers, for none, or to switch them
+    off only for the topmost and/or the lowest layers (e.g.,
+    TENSOR_OUTPUT = 1 1 1 0 0).
 
     Parameters
     ----------
