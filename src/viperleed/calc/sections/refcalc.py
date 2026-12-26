@@ -1078,7 +1078,8 @@ def _warn_if_wrong_partial_tensors(slab, rpars):
         f'topmost layer). Tensors of layer(s) {layers} are affected, '
         'hence also delta amplitudes, structure searches and error curves '
         'that displace atoms of these layers. Reference-calculation I(V) '
-        'curves are not. Compute tensors for all layers or for none '
+        'curves are not. Compute tensors for all layers, for none, or '
+        'switch them off only for the lowest layers '
         '(see TENSOR_OUTPUT). This affects TensErLEED v1.7.2 up to '
         'v2.1.1, and is fixed from v2.1.2 on.'
         )
