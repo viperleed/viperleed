@@ -14,7 +14,6 @@ __license__ = 'GPLv3+'
 
 import logging
 import os
-import sys
 from pathlib import Path
 
 import pytest
@@ -419,10 +418,12 @@ class TestRefcalcWarnsWrongTensors:
 
         The warnings need TENSOR_OUTPUT as completed by writeAUXGEO.
         """
-        module = sys.modules[_MODULE]
-        calls = mocker.MagicMock()
-        calls.attach_mock(module.iorefcalc.writeAUXGEO, 'writeAUXGEO')
-        calls.attach_mock(getattr(module, name), 'warn')
+        calls = mocker.MagicMock()  # Records the order of calls
+        calls.attach_mock(
+            mocker.patch(f'{_MODULE}.iorefcalc.writeAUXGEO'),
+            'writeAUXGEO',
+            )
+        calls.attach_mock(mocker.patch(f'{_MODULE}.{name}'), 'warn')
         with pytest.raises(_StopBeforeCompileError):
             call_refcalc()
         assert calls.mock_calls == [mocker.call.writeAUXGEO(slab, rpars),
