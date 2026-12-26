@@ -340,8 +340,14 @@ def fixture_rpars(mocker):
         )
 
 
+@fixture(name='slab')
+def fixture_slab(mocker):
+    """Return a fake slab."""
+    return mocker.MagicMock()
+
+
 @fixture(name='call_refcalc')
-def fixture_call_refcalc(rpars, mocker, tmp_path, caplog):
+def fixture_call_refcalc(slab, rpars, mocker, tmp_path, caplog):
     """Call refcalc in tmp_path, stopping before compiling."""
     caplog.set_level(logging.DEBUG)
     for name in ('RefcalcCompileTask', 'RefcalcRunTask',
@@ -356,9 +362,7 @@ def fixture_call_refcalc(rpars, mocker, tmp_path, caplog):
                  side_effect=_StopBeforeCompileError)
     mocker.patch(f'{_MODULE}.leedbase.copy_compile_log')
 
-    def _call(slab=None, **kwargs):
-        if slab is None:
-            slab = mocker.MagicMock()
+    def _call(**kwargs):
         with execute_in_dir(tmp_path):
             refcalc(slab, rpars, **kwargs)
     return _call
@@ -408,8 +412,9 @@ class TestRefcalcWarnsWrongTensors:
 
     @parametrize(name=('_warn_if_wrong_bravais_tensors',
                        '_warn_if_wrong_partial_tensors'))
-    def test_called_after_writeauxgeo(self, name, rpars, call_refcalc,
-                                      mocker):
+    # pylint: disable-next=too-many-arguments  # 4/6 are fixtures
+    def test_called_after_writeauxgeo(self, name, slab, rpars,
+                                      call_refcalc, mocker):
         """Check a call with the slab and rpars, after writeAUXGEO.
 
         The warnings need TENSOR_OUTPUT as completed by writeAUXGEO.
@@ -418,8 +423,7 @@ class TestRefcalcWarnsWrongTensors:
         calls = mocker.MagicMock()
         calls.attach_mock(module.iorefcalc.writeAUXGEO, 'writeAUXGEO')
         calls.attach_mock(getattr(module, name), 'warn')
-        slab = mocker.MagicMock()
         with pytest.raises(_StopBeforeCompileError):
-            call_refcalc(slab=slab)
+            call_refcalc()
         assert calls.mock_calls == [mocker.call.writeAUXGEO(slab, rpars),
                                     mocker.call.warn(slab, rpars)]
