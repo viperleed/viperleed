@@ -1,7 +1,8 @@
 """Tests for viperleed.calc section refcalc.
 
 This module contains tests for the implementation of the run_refcalc
-function. No reference calculation is truly executed.
+function and of the refcalc section function up to compilation. No
+reference calculation is truly executed.
 """
 
 __authors__ = (
@@ -324,43 +325,52 @@ class _StopBeforeCompileError(Exception):
     """Raised to stop refcalc where executables would be compiled."""
 
 
+@fixture(name='rpars')
+def fixture_rpars(mocker):
+    """Return fake Rparams for a single-domain, serial refcalc."""
+    return mocker.MagicMock(
+        domainParams=[],
+        FORTRAN_COMP=['compiler', ''],
+        N_CORES=1,
+        SUPPRESS_EXECUTION=False,
+        THEO_ENERGIES=mocker.MagicMock(start=10, stop=12, step=1),
+        TL_IGNORE_CHECKSUM=True,
+        TL_VERSION=Version('2.0.0'),
+        )
+
+
+@fixture(name='slab')
+def fixture_slab(mocker):
+    """Return a fake slab."""
+    return mocker.MagicMock()
+
+
+@fixture(name='call_refcalc')
+def fixture_call_refcalc(slab, rpars, mocker, tmp_path, caplog):
+    """Call refcalc in tmp_path, stopping before compiling."""
+    caplog.set_level(logging.DEBUG)
+    for name in ('RefcalcCompileTask', 'RefcalcRunTask',
+                 '_warn_if_wrong_bravais_tensors',
+                 '_warn_if_wrong_partial_tensors'):
+        mocker.patch(f'{_MODULE}.{name}')
+    iorefcalc = mocker.patch(f'{_MODULE}.iorefcalc')
+    iorefcalc.collectFIN.return_value = 'FIN contents'
+    iorefcalc.writePARAM.return_value = 'PARAM contents'
+    mocker.patch(f'{_MODULE}._select_lmax', return_value={10: 8})
+    mocker.patch(f'{_MODULE}.compile_refcalc',
+                 side_effect=_StopBeforeCompileError)
+    mocker.patch(f'{_MODULE}.leedbase.copy_compile_log')
+
+    def _call(**kwargs):
+        with execute_in_dir(tmp_path):
+            refcalc(slab, rpars, **kwargs)
+    return _call
+
+
 class TestRefcalcLogsBlasThreadLimit:
     """Tests for logging the BLAS thread limit in section refcalc."""
 
     _expect_log = 'BLAS thread limit for reference calculations'
-
-    @fixture(name='rpars')
-    def fixture_rpars(self, mocker):
-        """Return fake Rparams for a single-domain, serial refcalc."""
-        return mocker.MagicMock(
-            domainParams=[],
-            FORTRAN_COMP=['compiler', ''],
-            N_CORES=1,
-            SUPPRESS_EXECUTION=False,
-            THEO_ENERGIES=mocker.MagicMock(start=10, stop=12, step=1),
-            TL_IGNORE_CHECKSUM=True,
-            TL_VERSION=Version('2.0.0'),
-            )
-
-    @fixture(name='call_refcalc')
-    def fixture_call_refcalc(self, rpars, mocker, tmp_path, caplog):
-        """Call refcalc in tmp_path, stopping before compiling."""
-        caplog.set_level(logging.DEBUG)
-        for name in ('RefcalcCompileTask', 'RefcalcRunTask',
-                     '_warn_if_wrong_bravais_tensors'):
-            mocker.patch(f'{_MODULE}.{name}')
-        iorefcalc = mocker.patch(f'{_MODULE}.iorefcalc')
-        iorefcalc.collectFIN.return_value = 'FIN contents'
-        iorefcalc.writePARAM.return_value = 'PARAM contents'
-        mocker.patch(f'{_MODULE}._select_lmax', return_value={10: 8})
-        mocker.patch(f'{_MODULE}.compile_refcalc',
-                     side_effect=_StopBeforeCompileError)
-        mocker.patch(f'{_MODULE}.leedbase.copy_compile_log')
-
-        def _call(**kwargs):
-            with execute_in_dir(tmp_path):
-                refcalc(mocker.MagicMock(), rpars, **kwargs)
-        return _call
 
     def test_logs_before_run(self, call_refcalc, caplog):
         """Check that the limit is logged before running."""
@@ -394,3 +404,27 @@ class TestRefcalcLogsBlasThreadLimit:
         n_logged = caplog.text.count(self._expect_log)
         assert n_logged == (1 if run_one.called else 0)
         assert run_one.called == any(required)
+
+
+class TestRefcalcWarnsWrongTensors:
+    """Tests for the warnings about wrong tensors in section refcalc."""
+
+    @parametrize(name=('_warn_if_wrong_bravais_tensors',
+                       '_warn_if_wrong_partial_tensors'))
+    # pylint: disable-next=too-many-arguments  # 4/6 are fixtures
+    def test_called_after_writeauxgeo(self, name, slab, rpars,
+                                      call_refcalc, mocker):
+        """Check a call with the slab and rpars, after writeAUXGEO.
+
+        The warnings need TENSOR_OUTPUT as completed by writeAUXGEO.
+        """
+        calls = mocker.MagicMock()  # Records the order of calls
+        calls.attach_mock(
+            mocker.patch(f'{_MODULE}.iorefcalc.writeAUXGEO'),
+            'writeAUXGEO',
+            )
+        calls.attach_mock(mocker.patch(f'{_MODULE}.{name}'), 'warn')
+        with pytest.raises(_StopBeforeCompileError):
+            call_refcalc()
+        assert calls.mock_calls == [mocker.call.writeAUXGEO(slab, rpars),
+                                    mocker.call.warn(slab, rpars)]
