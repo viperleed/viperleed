@@ -148,6 +148,12 @@ classifiers = [
         ]
 
     [tool.coverage.report]
+    exclude_also = [  # Added to coverage's defaults (coverage >= 7.2)
+        # Trivial calls in the __main__ guards of the utilities. The
+        # run_as_script method is tested on its own. Do not exclude
+        # the whole guards, as some contain code worth reporting.
+        '^    \w+\.run_as_script\(\)$',
+        ]
     show_missing = true
     skip_empty = true
     precision = 2
