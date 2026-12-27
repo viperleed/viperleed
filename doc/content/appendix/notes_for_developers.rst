@@ -283,19 +283,20 @@ The tests also run on GitHub Actions:
 
 - The workflow ``Tests`` (:file:`.github/workflows/unit_tests.yml`) runs the
   default tier with ``-n auto`` and ``--require-all`` on every pull request
-  and on every push to the ``master`` branch, in three jobs: on Linux with the
-  newest stable Python 3, and on Windows with Python 3.7 and with the same
-  Python as on Linux (see the workflow file). The Windows jobs install no
+  and on every push to the ``master`` branch, in four jobs: on Linux with the
+  newest stable Python 3, on Windows with Python 3.7 and with the same
+  Python as on Linux, and on macOS (ARM processor) also with the same Python
+  as on Linux (see the workflow file). The Windows and macOS jobs install no
   Fortran compilers and add ``--allow-missing=mpifort,gfortran``, so the
-  tests that need a compiler run on Linux in any case, and on Windows only
-  where the runner image has the compiler (at present :program:`gfortran`,
-  but not :program:`mpifort`). The check ``Tests`` fails unless all
-  three jobs succeed. The coverage of the Linux job is uploaded to
-  `Codecov <https://codecov.io/gh/viperleed/viperleed>`__. After every push
-  to ``master``, the job ``Tests (serial)`` also runs the default tier
-  without :program:`pytest-xdist` (on Linux), to catch tests that fail only
-  when run serially. It is not part of the check ``Tests``: a pull request
-  that breaks the serial run is noticed only after it is merged.
+  tests that need a compiler run on Linux in any case, and on the other
+  systems only where the runner image has the compiler (on Windows, at present
+  :program:`gfortran`, but not :program:`mpifort`). The check ``Tests`` fails
+  unless all four jobs succeed. The coverage of all jobs is uploaded to
+  `Codecov <https://codecov.io/gh/viperleed/viperleed>`__. After every push to
+  ``master``, the job ``Tests (serial)`` also runs the default tier without
+  :program:`pytest-xdist` (on Linux), to catch tests that fail only when run
+  serially. It is not part of the check ``Tests``: a pull request that breaks
+  the serial run is noticed only after it is merged.
 - The *TensErLEED tests* (:file:`.github/workflows/tensorleed_tests.yml`)
   run the TensErLEED tier on every pull request into ``master``, against a
   tree assembled with :file:`build/scripts/assemble_tensorleed_tree.py`.

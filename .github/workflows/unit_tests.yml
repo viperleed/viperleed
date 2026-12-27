@@ -3,21 +3,22 @@
 # on every push to master. The TensErLEED-dependent tests run in
 # tensorleed_tests.yml instead.
 #
-# - Three jobs: Linux with the newest Python, Windows with Python 3.7
+# - Four jobs: Linux with the newest Python, Windows with Python 3.7
 #   (the oldest supported; actions/setup-python has no 3.7 for
-#   ubuntu-latest), and Windows with the same Python as Linux.
+#   ubuntu-latest, nor for macos-latest), and Windows and macOS (with
+#   an ARM processor) with the same Python as Linux.
 #   "Newest" is python-version '3.x': the newest stable Python 3
 #   (check-latest: true, not the newest in the runner image), also in
 #   "Tests (serial)" and in tensorleed_tests.yml. A new Python release
 #   can therefore turn these jobs red until viperleed is fixed for it.
 # - The tests run with pytest-xdist and --require-all, so a test that
 #   would skip for lack of an optional dependency fails instead. On
-#   Linux, gfortran and mpifort are installed. The Windows jobs do
-#   not install them: they exempt exactly these two dependencies with
-#   --allow-missing=mpifort,gfortran, so the tests that need them run
-#   on Linux in any case, and on Windows where the runner image has
-#   the compiler (today gfortran, not mpifort). Any other missing
-#   dependency still fails.
+#   Linux, gfortran and mpifort are installed. The Windows and macOS
+#   jobs do not install them: they exempt exactly these two
+#   dependencies with --allow-missing=mpifort,gfortran, so the tests
+#   that need them run on Linux in any case, and on the others where
+#   the runner image has the compiler (on Windows, today gfortran, not
+#   mpifort). Any other missing dependency still fails.
 #   PyQt5 is installed too (the [GUI] extra), as the GUI tests need
 #   it. They run without a display (QT_QPA_PLATFORM).
 # - Hence, GUI tests marked needs_display (see tests/harness/qt.py)
@@ -27,12 +28,11 @@
 #   ones would need a virtual X server (e.g., xvfb-run) and the X
 #   libraries of Qt's xcb platform.
 # - Coverage is uploaded to Codecov from the jobs with coverage: true
-#   (today, all of them), so that code that runs only on Windows (or
-#   only on Linux) is covered too. Codecov merges the uploads of a
-#   commit; each carries the platform as a flag (Linux, Windows), to
-#   see the coverage of one platform alone. This needs the Codecov app
-#   and the CODECOV_TOKEN secret. A failed upload does not fail the
-#   job.
+#   (today, all of them), so that code that runs only on one platform
+#   is covered too. Codecov merges the uploads of a commit; each
+#   carries the platform as a flag (Linux, macOS, Windows), to see the
+#   coverage of one platform alone. This needs the Codecov app and the
+#   CODECOV_TOKEN secret. A failed upload does not fail the job.
 # - Require the check "Tests" (job all-tests) in the
 #   rulesets: it fails unless every job of the matrix succeeded, and
 #   its name does not change with the operating systems or the Python
@@ -89,6 +89,11 @@ jobs:
             coverage: true
           - platform: Windows
             os: windows-latest
+            python-version: '3.x'
+            allow-missing: mpifort,gfortran
+            coverage: true
+          - platform: macOS
+            os: macos-latest
             python-version: '3.x'
             allow-missing: mpifort,gfortran
             coverage: true
