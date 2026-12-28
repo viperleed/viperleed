@@ -44,6 +44,9 @@ with_known_group = parametrize_with_cases(
         CasePOSCARSlabs.case_poscar_tio2_supercell,
     ),
 )
+
+# Select the infoless cases to test each regular POSCAR file once,
+# without the specialized cases that reuse or modify those same inputs.
 all_poscars = parametrize_with_cases(
     'test_case', cases=poscar_slabs, has_tag=Tag.NO_INFO
 )
