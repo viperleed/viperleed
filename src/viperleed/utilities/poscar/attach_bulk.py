@@ -129,10 +129,11 @@ def _attach_bulk(slab, bulk):
     combined.poscar_scaling = slab.poscar_scaling
     # Keep the declared element order even for z-sorted input atoms.
     combined.n_per_elem = dict.fromkeys((*slab.elements, *bulk.elements), 0)
-    for num, (atom, pos) in enumerate(
-        zip(chain(slab, bulk), fractional), start=1
-    ):
-        combined.atlist.append(Atom(atom.el, pos.copy(), num, combined))
+    atoms = zip(chain(slab, bulk), fractional)
+    combined.atlist.extend(
+        Atom(atom.el, pos.copy(), num, combined)
+        for num, (atom, pos) in enumerate(atoms, start=1)
+    )
     combined.update_element_count()
     combined.update_atom_numbers()
     combined.update_cartesian_from_fractional(update_origin=True)
