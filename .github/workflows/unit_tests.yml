@@ -34,9 +34,14 @@
 #   coverage of one platform alone. This needs the Codecov app and the
 #   CODECOV_TOKEN secret. A failed upload does not fail the job.
 # - Require the check "Tests" (job all-tests) in the
-#   rulesets: it fails unless every job of the matrix succeeded, and
-#   its name does not change with the operating systems or the Python
-#   versions.
+#   rulesets: it fails unless every job of the matrix of job pytest
+#   succeeded, and its name does not change with the operating systems
+#   or the Python versions.
+# - The macOS job runs on every pull request too, but is not part of
+#   the check "Tests", which neither waits for it nor fails with it:
+#   GitHub has few macOS runners, and cancels a job that gets none.
+#   Look at its result before merging. To require it, move its entry
+#   to the matrix of job pytest.
 # - On push to master, the job "Tests (serial)" also runs the
 #   default tier without pytest-xdist (Linux), for tests that fail
 #   only when run serially. It is not part of the check on pull
@@ -92,12 +97,7 @@ jobs:
             python-version: '3.x'
             allow-missing: mpifort,gfortran
             coverage: true
-          - platform: macOS
-            os: macos-latest
-            python-version: '3.x'
-            allow-missing: mpifort,gfortran
-            coverage: true
-    steps:
+    steps: &pytest-steps
       - uses: actions/checkout@v7
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v7
@@ -139,6 +139,22 @@ jobs:
           flags: ${{ matrix.platform }}
           name: ${{ matrix.platform }}, Python ${{ matrix.python-version }}
           token: ${{ secrets.CODECOV_TOKEN }}
+
+  pytest-macos:
+    # Not required: see the comments at the top
+    name: Tests (${{ matrix.platform }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS
+            os: macos-latest
+            python-version: '3.x'
+            allow-missing: mpifort,gfortran
+            coverage: true
+    steps: *pytest-steps
 
   pytest-serial:
     name: Tests (serial)

@@ -291,7 +291,10 @@ The tests also run on GitHub Actions:
   tests that need a compiler run on Linux in any case, and on the other
   systems only where the runner image has the compiler (on Windows, at present
   :program:`gfortran`, but not :program:`mpifort`). The check ``Tests`` fails
-  unless all four jobs succeed. The coverage of all jobs is uploaded to
+  unless the Linux and Windows jobs succeed. The macOS job is not part of it,
+  as GitHub sometimes has no macOS runner available, and then cancels the job:
+  look at its result before merging, and run it again if it was cancelled.
+  The coverage of all jobs is uploaded to
   `Codecov <https://codecov.io/gh/viperleed/viperleed>`__. After every push to
   ``master``, the job ``Tests (serial)`` also runs the default tier without
   :program:`pytest-xdist` (on Linux), to catch tests that fail only when run
