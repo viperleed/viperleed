@@ -80,8 +80,8 @@ def merge_slabs(slabs, check_collisions=True, eps=1e-5):
             )
             merged_slab.atlist.append(new_atom)
 
-    merged_slab.update_element_count()
     merged_slab.update_atom_numbers()
+    merged_slab.update_element_count()
     merged_slab.update_cartesian_from_fractional()
     return merged_slab
 
