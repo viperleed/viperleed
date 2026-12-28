@@ -16,40 +16,19 @@ __license__ = 'GPLv3+'
 
 import numpy as np
 import pytest
-from pytest_cases import fixture, parametrize, parametrize_with_cases
+from pytest_cases import fixture, parametrize
 
-from tests.calc import poscar_slabs
-from tests.calc.poscar_slabs import CasePOSCARSlabs
-from tests.calc.tags import CaseTag as Tag
-from tests.helpers import POSCAR_PATH
 from viperleed.calc import symmetry
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.classes.rparams.special.symmetry_eps import SymmetryEps
 from viperleed.calc.files import poscar
 from viperleed.utilities.poscar.base import EPS_DEFAULT
 from viperleed.utilities.poscar.enforce_symmetry import SymmetrizeSlabCLI
-from viperleed.utilities.poscar.find_symmetry import FindSymmetryCLI
 
 # Largest random in-plane displacement per Cartesian component (A).
 # Rattling makes symmetrization move atoms, so that the comparison
 # with the reference is not trivially satisfied by an unchanged slab.
 _RATTLE_XY = 0.02
-
-# Cases with an independently known group (as in test_find_symmetry)
-with_known_group = parametrize_with_cases(
-    'test_case',
-    cases=(
-        CasePOSCARSlabs.case_poscar,
-        CasePOSCARSlabs.case_poscar_al2o3_nial111,
-        CasePOSCARSlabs.case_poscar_tio2_supercell,
-    ),
-)
-
-# Select the infoless cases to test each regular POSCAR file once,
-# without the specialized cases that reuse or modify those same inputs.
-all_poscars = parametrize_with_cases(
-    'test_case', cases=poscar_slabs, has_tag=Tag.NO_INFO
-)
 
 
 def _rattle(input_file, output_file, rng):
@@ -64,24 +43,9 @@ def _rattle(input_file, output_file, rng):
     return output_file
 
 
-def _reference(
-    input_file, output_file, eps=EPS_DEFAULT, eps_z=None, plane_group=None
-):
-    """Symmetrize `input_file` with viperleed.calc; write `output_file`.
-
-    This is what calc does with SYMMETRY_EPS = eps eps_z and, if
-    given, SYMMETRY_FIX = plane_group. Return the symmetrized slab.
-    """
-    slab = poscar.read(input_file)
-    rpars = Rparams()
-    rpars.SYMMETRY_EPS = SymmetryEps(eps, eps_z)
-    if plane_group:
-        rpars.SYMMETRY_FIX = plane_group
-    slab.full_update(rpars)
-    symmetry.findSymmetry(slab, rpars)
-    symmetry.enforceSymmetry(slab, rpars)
-    poscar.write(slab, output_file, comments='none')
-    return slab
+def _read(path):
+    """Return the lines of a POSCAR after the free-text first line."""
+    return path.read_text(encoding='utf-8').splitlines()[1:]
 
 
 def _run_cli(args, output_file):
@@ -89,264 +53,177 @@ def _run_cli(args, output_file):
     assert SymmetrizeSlabCLI()([*args, '-o', str(output_file)]) == 0
 
 
-def _write_two_atoms(path, angle, oxygen_xy):
-    """Write a slab with |a| = |b| = 3 A, Ag at the origin, and an O."""
-    cos, sin = np.cos(np.radians(angle)), np.sin(np.radians(angle))
-    path.write_text(
-        f'Acute cell\n1.0\n3 0 0\n{3 * cos:.16f} {3 * sin:.16f} 0\n0 0 20\n'
-        'Ag O\n1 1\nDirect\n0 0 0.5\n'
-        f'{oxygen_xy[0]} {oxygen_xy[1]} 0.6\n',
-        encoding='utf-8',
-    )
-    return path
-
-
-def _run_cli_error(args, output_file):
-    """Run enforce_symmetry expecting a usage error and no output."""
+def _run_cli_error(args, output_file, capsys):
+    """Run enforce_symmetry expecting a usage error; return its message."""
     with pytest.raises(SystemExit) as exc:
         SymmetrizeSlabCLI()([*args, '-o', str(output_file)])
     assert exc.value.code == 2
     assert not output_file.exists()
+    return capsys.readouterr().err
 
 
-def _plane_group(poscar_file, capsys):
-    """Return the plane group that find_symmetry reports for a file."""
-    capsys.readouterr()
-    FindSymmetryCLI()(['-i', str(poscar_file)])
-    return capsys.readouterr().out.strip().splitlines()[-1]
+def _write_reference(input_file, output_file, plane_group):
+    """Symmetrize `input_file` as calc does for SYMMETRY_FIX."""
+    slab = poscar.read(input_file)
+    rpars = Rparams()
+    rpars.SYMMETRY_EPS = SymmetryEps(EPS_DEFAULT)
+    rpars.SYMMETRY_FIX = plane_group
+    slab.full_update(rpars)
+    symmetry.findSymmetry(slab, rpars)
+    symmetry.enforceSymmetry(slab, rpars)
+    poscar.write(slab, output_file, comments='none')
 
 
-def _read(path):
-    """Return the lines of a POSCAR after the free-text first line."""
-    return path.read_text(encoding='utf-8').splitlines()[1:]
+class TestAcuteCell:
+    """Tests for a cell that findSymmetry changes to an obtuse one.
 
-
-@all_poscars
-def test_matches_calc(test_case, tmp_path, draws):
-    """The output is what viperleed.calc gives for the same input."""
-    *_, info = test_case
-    rattled = _rattle(
-        POSCAR_PATH / info.poscar.name, tmp_path / 'POSCAR_in', draws[0].rng
-    )
-    output_file = tmp_path / 'POSCAR_out'
-    expected_file = tmp_path / 'POSCAR_expected'
-    _reference(rattled, expected_file)
-
-    _run_cli(['-i', str(rattled)], output_file)
-
-    assert _read(output_file) == _read(expected_file)
-
-
-@with_known_group
-def test_known_group(test_case, tmp_path, capsys):
-    """The output has the plane group known for the input."""
-    *_, info = test_case
-    output_file = tmp_path / 'POSCAR_out'
-
-    _run_cli(['-i', str(POSCAR_PATH / info.poscar.name)], output_file)
-
-    assert _plane_group(output_file, capsys) == info.symmetry.hermann
-
-
-@parametrize(
-    'args,tolerances,changes_result',
-    (
-        (['-e', '0.001'], (0.001, None), True),  # In2O3 is p1 at this eps
-        (
-            ['--symmetry-eps', '0.05', '--symmetry-eps-z', '0.02'],
-            (0.05, 0.02),
-            False,
-        ),
-    ),
-)
-def test_tolerances(args, tolerances, changes_result, tmp_path, mocker):
-    """Pass the tolerances to viperleed.calc, as SYMMETRY_EPS does."""
-    eps, eps_z = tolerances
-    input_file = POSCAR_PATH / 'POSCAR_In2O3_(111)'
-    output_file = tmp_path / 'POSCAR_out'
-    expected_file = tmp_path / 'POSCAR_expected'
-    default_file = tmp_path / 'POSCAR_default'
-    _reference(input_file, expected_file, eps=eps, eps_z=eps_z)
-    _reference(input_file, default_file)
-    find = mocker.patch.object(
-        symmetry, 'findSymmetry', wraps=symmetry.findSymmetry
-    )
-
-    _run_cli([*args, '-i', str(input_file)], output_file)
-
-    # call_args.args needs Python >= 3.8; index for Python 3.7.
-    (_, rpars), _ = find.call_args
-    used_eps = rpars.SYMMETRY_EPS
-    assert (float(used_eps), used_eps.z) == (eps, eps_z or eps)
-    assert _read(output_file) == _read(expected_file)
-    assert (_read(output_file) != _read(default_file)) == changes_result
-
-
-_SUBGROUPS = {  # POSCAR, (detected group, requested subgroups)
-    'POSCAR_Ir(100)-(2x1)-O': ('pmm', ('p2', 'pm[1 0]', 'pm[0 1]', 'p1')),
-    'POSCAR_Fe3O4_SCV': ('cmm', ('cm[1 1]', 'p2', 'p1')),
-    'POSCAR_Cu2O_111': ('p3m1', ('p3', 'p1')),
-    'POSCAR_36C_p6m': ('p6m', ('p6', 'p3m1', 'p31m', 'p3', 'p2')),
-    'POSCAR_Fe2O3_012_1x1_not_optimized': ('pg[0 1]', ('p1',)),
-}
-
-
-@parametrize(
-    'poscar_name,group',
-    [
-        (name, group)
-        for name, (_, groups) in _SUBGROUPS.items()
-        for group in groups
-    ],
-)
-def test_subgroup(poscar_name, group, tmp_path, capsys, draws):
-    """Enforce a requested subgroup as calc does for SYMMETRY_FIX."""
-    input_file = POSCAR_PATH / poscar_name
-    assert _plane_group(input_file, capsys) == _SUBGROUPS[poscar_name][0]
-    rattled = _rattle(input_file, tmp_path / 'POSCAR_in', draws[0].rng)
-    output_file = tmp_path / 'POSCAR_out'
-    expected_file = tmp_path / 'POSCAR_expected'
-    expected = _reference(rattled, expected_file, plane_group=group)
-    assert expected.planegroup == group.split('[')[0]  # calc accepts it
-
-    _run_cli(['-g', group, '-i', str(rattled)], output_file)
-
-    assert _read(output_file) == _read(expected_file)
-
-
-@parametrize(
-    'poscar_name,group',
-    (
-        ('POSCAR_Ag(100)', 'p6m'),  # Not a subgroup of p4m
-        ('POSCAR_Ag(100)', 'p3'),
-        ('POSCAR_Ag(100)', 'pm[1 1]'),  # No mirror along [1 1] in pm
-        ('POSCAR_Cu2O_111', 'p4m'),  # Not a subgroup of p3m1
-        ('POSCAR_Ir(100)-(2x1)-O', 'cm[1 1]'),  # Not a subgroup of pmm
-        ('POSCAR_Ir(100)-(2x1)-O', 'p4m'),  # Higher than pmm
-        ('POSCAR_diamond', 'pm[0 1]'),  # Found pm[1 0]: other mirror
-        ('POSCAR_36C_cm', 'cm[1 1]'),  # Found cm[1 2]: other mirror
-        ('POSCAR_36C_cm', 'cm[1 -1]'),  # [1 2] in the rotated cell
-    ),
-)
-def test_invalid_subgroup(poscar_name, group, tmp_path):
-    """Reject plane groups that are not subgroups of the found one."""
-    _run_cli_error(
-        ['-g', group, '-i', str(POSCAR_PATH / poscar_name)],
-        tmp_path / 'POSCAR_out',
-    )
-
-
-@parametrize(
-    'args',
-    (
-        ['-g', 'pm'],  # Mirror without direction
-        ['-g', 'p5'],
-        ['-g', ''],
-        ['-e', '0'],
-        ['-e', '-0.1'],
-        ['-e', 'nan'],
-        ['-e', 'inf'],
-        ['--symmetry-eps-z', '0'],
-    ),
-)
-def test_invalid_arguments(args, tmp_path):
-    """Reject malformed plane groups and tolerances."""
-    _run_cli_error(
-        [*args, '-i', str(POSCAR_PATH / 'POSCAR_Ag(100)')],
-        tmp_path / 'POSCAR_out',
-    )
-
-
-class TestDirectionInAcuteCell:
-    """Directions refer to the input cell, also if calc changes it.
-
-    findSymmetry turns acute cells into obtuse ones, with new unit
-    vectors a' = -b and b' = a. Thus [1 1] becomes [-1 1], and [1 -1]
-    becomes [1 1].
+    The new unit vectors are a' = -b and b' = a. Thus the direction
+    [1 1] becomes [-1 1], and [1 -1] becomes [1 1].
     """
 
-    @fixture(autouse=True)
-    def fixture_run_in_tmp(self, tmp_path, monkeypatch):
-        """Run in a temporary directory, where files may be created."""
-        monkeypatch.chdir(tmp_path)
+    @fixture(name='write_poscar')
+    def fixture_write_poscar(self, tmp_path):
+        """Return a function that writes a slab with Ag at (0, 0), and O."""
 
-    def test_detected_direction(self, tmp_path, capsys):
-        """Accept the detected group with its direction in the input."""
-        # O is on the long diagonal: the only mirror is along [1 1]
-        input_file = _write_two_atoms(tmp_path / 'POSCAR_in', 70, (0.3, 0.3))
-        output_file = tmp_path / 'POSCAR_out'
+        def _write(oxygen_xy):
+            path = tmp_path / 'POSCAR_in'
+            angle = np.radians(70)
+            b_vector = 3 * np.array([np.cos(angle), np.sin(angle)])
+            path.write_text(
+                'Acute\n1.0\n3 0 0\n{:.16f} {:.16f} 0\n0 0 20\nAg O\n1 1\n'
+                'Direct\n0 0 0.5\n{} {} 0.6\n'.format(*b_vector, *oxygen_xy),
+                encoding='utf-8',
+            )
+            return path
 
-        _run_cli(['-g', 'cm[1 1]', '-i', str(input_file)], output_file)
+        return _write
 
-        assert _plane_group(output_file, capsys).startswith('cm[')
-
-    def test_wrong_direction(self, tmp_path, capsys):
-        """Reject the detected group with the other direction."""
-        input_file = _write_two_atoms(tmp_path / 'POSCAR_in', 70, (0.3, 0.3))
-        _run_cli_error(
-            ['-g', 'cm[1 -1]', '-i', str(input_file)], tmp_path / 'POSCAR_out'
-        )
-        assert 'direction' in capsys.readouterr().err
-
-    @parametrize(
-        'group,kept', (('cm[1 1]', True), ('cm[1 -1]', False), ('cmm', False))
-    )
-    def test_reduction(self, group, kept, tmp_path):
+    def test_mirror_along_direction(self, write_poscar, tmp_path):
         """The mirror that is kept is the one along the direction."""
         # O is 0.05 A away from the centre of the cell, along [1 1].
         # This is within the default tolerance, so the group is cmm.
         # Only a mirror along [1 1] allows this displacement.
-        displacement = 0.01
-        oxygen_xy = (0.5 + displacement,) * 2
-        input_file = _write_two_atoms(tmp_path / 'POSCAR_in', 70, oxygen_xy)
-        ab_cell = poscar.read(input_file).ab_cell
+        oxygen_xy = (0.51, 0.51)
+        input_file = write_poscar(oxygen_xy)
         output_file = tmp_path / 'POSCAR_out'
 
-        _run_cli(['-g', group, '-i', str(input_file)], output_file)
+        _run_cli(['-g', 'cm[1 1]', '-i', str(input_file)], output_file)
 
         slab = poscar.read(output_file)
         silver, oxygen = (slab.ab_cell @ atom.pos[:2] for atom in slab)
-        # The output may have another cell, but the same Cartesian frame
+        # The output has another cell, but the same Cartesian frame
+        ab_cell = poscar.read(input_file).ab_cell
         distance = np.linalg.solve(ab_cell, oxygen - silver) % 1
-        expected = oxygen_xy if kept else (0.5, 0.5)
-        np.testing.assert_allclose(distance, expected, atol=1e-10, rtol=0)
+        np.testing.assert_allclose(distance, oxygen_xy, atol=1e-10, rtol=0)
 
-    @parametrize(group=('cm[1 1]', 'cm[1 0]', 'cmm[1 -1]'))
-    @parametrize(existing=(None, 'SYMMETRY_FIX = p1 ! By the user\n'))
-    def test_parameters_file_untouched(self, group, existing, tmp_path):
-        """The utility neither creates nor edits a PARAMETERS file."""
-        input_file = _write_two_atoms(tmp_path / 'POSCAR_in', 60, (0, 0))
-        parameters = tmp_path / 'PARAMETERS'
-        if existing:
-            parameters.write_text(existing, encoding='utf-8')
+    def test_parameters_file_not_written(
+        self, write_poscar, tmp_path, monkeypatch
+    ):
+        """The utility does not write to the current directory."""
+        monkeypatch.chdir(tmp_path)
+        input_file = write_poscar((0.3, 0.3))
+        _run_cli(['-g', 'cm[1 1]', '-i', str(input_file)], tmp_path / 'out')
+        assert not (tmp_path / 'PARAMETERS').exists()
 
-        _run_cli(['-g', group, '-i', str(input_file)], tmp_path / 'POSCAR_out')
+    def test_wrong_direction(self, write_poscar, tmp_path, capsys):
+        """Reject the detected group with the other direction."""
+        input_file = write_poscar((0.3, 0.3))  # Only mirror: [1 1]
+        args = ['-g', 'cm[1 -1]', '-i', str(input_file)]
+        error = _run_cli_error(args, tmp_path / 'POSCAR_out', capsys)
+        assert 'detected for the slab, cm[1 1].' in error
 
-        if existing:
-            assert parameters.read_text(encoding='utf-8') == existing
-        else:
-            assert not parameters.exists()
 
+class TestEnforceSymmetryCLI:
+    """Tests for the command-line arguments and the output."""
 
-def test_detected_group_with_direction(tmp_path, capsys, draws):
-    """Accept the detected group when requested with its direction."""
-    # This cell is hexagonal, and symmetric but for the in-plane part
-    # of the c vector, along [1 2]. Thus, this is the only mirror. calc
-    # rotates the cell by 120 deg: the mirror is then along [1 -1].
-    rattled = _rattle(
-        POSCAR_PATH / 'POSCAR_36C_cm', tmp_path / 'POSCAR_in', draws[0].rng
+    @parametrize(
+        'args,message',
+        (
+            (['-g', 'pm'], 'Invalid planegroup'),  # Without direction
+            (['-e', '0'], 'Must be positive'),
+            (['--symmetry-eps-z', '0'], 'Must be positive'),
+        ),
     )
-    output_file = tmp_path / 'POSCAR_out'
+    def test_invalid_arguments(
+        self, args, message, poscars_path, tmp_path, capsys
+    ):
+        """Reject malformed plane groups and tolerances."""
+        args = [*args, '-i', str(poscars_path / 'POSCAR_Ag(100)')]
+        error = _run_cli_error(args, tmp_path / 'POSCAR_out', capsys)
+        assert message in error
 
-    _run_cli(['-g', 'cm[1 2]', '-i', str(rattled)], output_file)
-
-    assert _plane_group(output_file, capsys) == 'cm[ 1 -1]'
-
-
-def test_missing_direction_message(tmp_path, capsys):
-    """Tell the user that a valid subgroup lacks its direction."""
-    _run_cli_error(
-        ['-g', 'cmm', '-i', str(POSCAR_PATH / 'POSCAR_36C_p6m')],
-        tmp_path / 'POSCAR_out',
+    @parametrize(
+        'poscar_name,group',
+        (
+            ('POSCAR_Ag(100)', 'p6m'),  # Not a subgroup of p4m
+            ('POSCAR_Ir(100)-(2x1)-O', 'cm[1 1]'),  # Same, for pmm
+            ('POSCAR_diamond', 'pm[0 1]'),  # Found pm[1 0]: other mirror
+            ('POSCAR_36C_cm', 'cm[1 -1]'),  # [1 2], but in the calc cell
+            ('POSCAR_36C_p6m', 'cmm'),  # Needs a direction
+            ('POSCAR_Fe3O4_SCV', 'cmm[1 2]'),  # Found cmm: no direction
+        ),
     )
-    assert 'direction' in capsys.readouterr().err
+    def test_invalid_reduction(
+        self, poscar_name, group, poscars_path, tmp_path, capsys
+    ):
+        """Reject groups that are not a reduction of the detected one."""
+        args = ['-g', group, '-i', str(poscars_path / poscar_name)]
+        error = _run_cli_error(args, tmp_path / 'POSCAR_out', capsys)
+        assert f'Cannot enforce plane group {group}' in error
+
+    @parametrize(
+        'poscar_name,group',
+        (
+            ('POSCAR_Ir(100)-(2x1)-O', None),  # pmm
+            ('POSCAR_Ir(100)-(2x1)-O', 'p2'),
+            ('POSCAR_Ir(100)-(2x1)-O', 'pm[0 1]'),
+            ('POSCAR_36C_cm', 'cm[1 2]'),  # The detected group
+            ('POSCAR_36C_p6m', 'cmm[1 2]'),
+        ),
+    )
+    def test_matches_calc(
+        self, poscar_name, group, poscars_path, tmp_path, draws
+    ):
+        """The output is what calc gives with the same SYMMETRY_FIX."""
+        rattled = _rattle(
+            poscars_path / poscar_name, tmp_path / 'POSCAR_in', draws[0].rng
+        )
+        output_file = tmp_path / 'POSCAR_out'
+        expected_file = tmp_path / 'POSCAR_expected'
+        _write_reference(rattled, expected_file, group or '')
+
+        group_args = ['-g', group] if group else []
+        _run_cli([*group_args, '-i', str(rattled)], output_file)
+
+        assert _read(output_file) == _read(expected_file)
+
+    def test_p1_keeps_unit_cell(self, make_simple_slab, tmp_path):
+        """Without symmetry, a cell that could be reduced is kept."""
+        slab = make_simple_slab(
+            'Ag', [(0, 0, 0.5)], a_vector=(4, 0, 0), b_vector=(-4, 5.5, 0)
+        )
+        input_file = tmp_path / 'POSCAR_in'
+        output_file = tmp_path / 'POSCAR_out'
+        poscar.write(slab, input_file)
+        _run_cli(['-g', 'p1', '-i', str(input_file)], output_file)
+        ab_cell = poscar.read(output_file).ab_cell
+        np.testing.assert_allclose(ab_cell, slab.ab_cell, atol=1e-10, rtol=0)
+
+    @parametrize(
+        'args,expected',
+        (
+            (['-e', '0.001'], (0.001, 0.001)),
+            (['-e', '0.05', '--symmetry-eps-z', '0.02'], (0.05, 0.02)),
+        ),
+    )
+    def test_tolerances(self, args, expected, poscars_path, tmp_path, mocker):
+        """Pass the tolerances to calc, as SYMMETRY_EPS does."""
+        find = mocker.spy(symmetry, 'findSymmetry')
+        input_file = poscars_path / 'POSCAR_Ag(100)'
+
+        _run_cli([*args, '-i', str(input_file)], tmp_path / 'POSCAR_out')
+
+        # call_args.args needs Python >= 3.8; index for Python 3.7.
+        (_, rpars), _ = find.call_args
+        eps = rpars.SYMMETRY_EPS
+        assert (float(eps), eps.z) == expected

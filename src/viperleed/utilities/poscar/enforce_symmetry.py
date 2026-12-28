@@ -44,17 +44,15 @@ class SymmetrizeSlabCLI(_PoscarSymmetryCLI, cli_name='enforce_symmetry'):
     def process_slab(self, slab, args):
         """Find slab symmetry and symmetrize it according to `args`."""
         rpars = self.prepare_rpars(slab, args)
-        requested = args.plane_group or ''
-        has_direction = '[' in requested
-        if not has_direction:
-            # As in PARAMETERS: findSymmetry then lowers the symmetry
-            rpars.SYMMETRY_FIX = requested
+        requested = args.plane_group
+        if requested == 'p1':
+            rpars.SYMMETRY_FIX = requested  # Do not reduce the unit cell
         symmetry.findSymmetry(slab, rpars)
-        if has_direction:
-            # Do not use SYMMETRY_FIX: if findSymmetry changes the cell,
-            # it converts the direction and writes it to PARAMETERS
-            symmetry.setSymmetry(slab, rpars, requested)
         if requested:
+            # Use symmetry.setSymmetry rather than rpars.SYMMETRY_FIX.
+            # With the latter, findSymmetry writes a PARAMETERS file if
+            # the cell is changed.
+            symmetry.setSymmetry(slab, rpars, requested)
             self._check_reduction(slab, requested)
         symmetry.enforceSymmetry(slab, rpars)
         return slab
@@ -62,9 +60,8 @@ class SymmetrizeSlabCLI(_PoscarSymmetryCLI, cli_name='enforce_symmetry'):
     def _check_reduction(self, slab, requested):
         """Exit with an error if `slab` is not reduced to `requested`.
 
-        findSymmetry keeps the detected group, with a warning, if the
-        requested one is not a valid reduction of it. Also, it does not
-        always complain if only the direction is wrong.
+        setSymmetry only gives a warning if this is not possible, and
+        not always if only the direction is wrong.
         """
         found = _group_in_input_cell(slab)
         hermann, *direction = requested.split('[')
@@ -72,13 +69,12 @@ class SymmetrizeSlabCLI(_PoscarSymmetryCLI, cli_name='enforce_symmetry'):
         unchecked = direction and slab.foundplanegroup == hermann
         if found in (requested, hermann) and not unchecked:
             return
-        error = (f'Cannot enforce plane group {requested}: it is not a valid '
-                 'reduction of the plane group detected for the slab, '
-                 f'{found}.')
-        if any(group.startswith(f'{hermann}[') for group in _KNOWN_GROUPS):
-            error += (' The direction may be missing or wrong. Directions '
-                      'refer to the unit cell of the input POSCAR.')
-        self.parser.error(error)
+        self.parser.error(
+            f'Cannot enforce plane group {requested}: it is not a valid '
+            f'reduction of the one detected for the slab, {found}. If it '
+            'needs a direction, this may be missing or wrong. Directions '
+            'refer to the unit cell of the input POSCAR.'
+            )
 
 
 def _group_in_input_cell(slab):
