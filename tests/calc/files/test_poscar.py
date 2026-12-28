@@ -28,10 +28,10 @@ _WITH_INFO = {'cases': CasePOSCARSlabs,
               'filter': exclude_tags(CaseTag.NO_INFO)}
 
 
-def _read_one_atom(scaling, coordinates='Direct\n0 0 0', c_z=10):
+def _read_one_atom(scaling, coordinates='Direct\n0 0 0', c_vec='0.5 1 10'):
     """Return a slab with a left-handed cell of 60 A^3, before scaling."""
     return poscar.read(io.StringIO(
-        f'One atom\n{scaling}\n0 2 0\n3 1 0\n0.5 1 {c_z}\n'
+        f'One atom\n{scaling}\n0 2 0\n3 1 0\n{c_vec}\n'
         f'Ag\n1\n{coordinates}\n'
         ))
 
@@ -91,10 +91,11 @@ class TestPOSCARRead:
         with pytest.raises(poscar.POSCARSyntaxError, match='scaling'):
             _read_one_atom(scaling)
 
-    def test_volume_of_flat_cell(self):
+    @parametrize(c_vec=('0.5 1 0', '0.3 0.1 1e-17'))
+    def test_volume_of_flat_cell(self, c_vec):
         """Check complaints when scaling a flat cell to a volume."""
         with pytest.raises(poscar.POSCARSyntaxError, match='volume'):
-            _read_one_atom('-480', c_z=0)
+            _read_one_atom('-480', c_vec=c_vec)
 
 
 class TestPOSCARWrite:
