@@ -8,11 +8,12 @@ __license__ = 'GPLv3+'
 import numpy as np
 from numpy.testing import assert_allclose
 import pytest
-from pytest_cases import parametrize, parametrize_with_cases
+from pytest_cases import fixture, parametrize, parametrize_with_cases
 
 from tests.calc.poscar_slabs import CasePOSCARSlabs
 from tests.calc.tags import CaseTag as Tag
 from tests.helpers import POSCAR_PATH
+from viperleed.calc.classes.slab import AtomsTooCloseError
 from viperleed.calc.files import poscar
 from viperleed.utilities.poscar.delete_above import DeleteAboveCLI
 from viperleed.utilities.poscar.delete_below import DeleteBelowCLI
@@ -62,7 +63,7 @@ class TestMergeSlabs:
 
         # The bottom atoms coincide at (0.4, 0.6, 2) A, although the
         # top atoms are at different heights and in-plane positions.
-        with pytest.raises(RuntimeError, match='Distance between atoms'):
+        with pytest.raises(AtomsTooCloseError):
             merge_slabs([low, high], eps=0.1)
 
     def test_merge_different_elements(self, make_simple_slab):
@@ -133,7 +134,7 @@ class TestMergeSlabs:
 
         # The input cells may differ slightly, but the merged cell will
         # have both atoms at exactly the same fractional coordinates.
-        with pytest.raises(RuntimeError, match='Distance between atoms'):
+        with pytest.raises(AtomsTooCloseError):
             merge_slabs([first, second], eps=0.0001)
 
     def test_collision_between_later_slabs(self, make_simple_slab):
@@ -142,7 +143,7 @@ class TestMergeSlabs:
         second = make_simple_slab('O', [(0.7, 0.3, 0.8)])
         third = make_simple_slab('Ag', [(0.7, 0.3, 0.8)])
 
-        with pytest.raises(RuntimeError, match='Distance between atoms'):
+        with pytest.raises(AtomsTooCloseError):
             merge_slabs([first, second, third], eps=0.1)
 
     @parametrize(
@@ -162,7 +163,7 @@ class TestMergeSlabs:
         first = make_simple_slab('Ag', [first_pos])
         second = make_simple_slab('Ag', [second_pos])
 
-        with pytest.raises(RuntimeError, match='Distance between atoms'):
+        with pytest.raises(AtomsTooCloseError):
             merge_slabs([first, second], eps=0.06)
 
     def test_periodic_collision_in_skew_cell(self, make_simple_slab):
@@ -176,7 +177,7 @@ class TestMergeSlabs:
             'Ag', [(0.2, 0.7, 0.5)], b_vector=(8.1, 0.5, 0)
         )
 
-        with pytest.raises(RuntimeError, match='Distance between atoms'):
+        with pytest.raises(AtomsTooCloseError):
             merge_slabs([first, second], eps=0.3)
 
     def test_no_out_of_plane_periodicity(self, make_simple_slab):
@@ -189,13 +190,21 @@ class TestMergeSlabs:
         assert merged.n_per_elem == {'Ag': 2}
 
     def test_collision_tolerance_boundary(self, make_simple_slab):
-        """A pair exactly at the tolerance is allowed."""
+        """A pair exactly at the tolerance is a collision."""
         first = make_simple_slab('Ag', [(0, 0.3, 0.5)])
         second = make_simple_slab('Ag', [(0.0625, 0.3, 0.5)])
 
-        assert merge_slabs([first, second], eps=0.125).n_atoms == 2
-        with pytest.raises(RuntimeError, match='Distance between atoms'):
-            merge_slabs([first, second], eps=0.126)
+        assert merge_slabs([first, second], eps=0.124).n_atoms == 2
+        with pytest.raises(AtomsTooCloseError):
+            merge_slabs([first, second], eps=0.125)
+
+    def test_collision_within_one_slab(self, make_simple_slab):
+        """Also atoms of the same input slab must not be too close."""
+        first = make_simple_slab('Ag', [(0.2, 0.3, 0.2), (0.21, 0.3, 0.2)])
+        second = make_simple_slab('Ag', [(0.7, 0.3, 0.8)])
+
+        with pytest.raises(AtomsTooCloseError):
+            merge_slabs([first, second], eps=0.1)
 
     @parametrize(eps=(float('nan'), float('inf'), 0, -0.1))
     def test_invalid_collision_tolerance(self, make_simple_slab, eps):
@@ -353,3 +362,68 @@ def test_merge_cli_rejects_cell_outside_absolute_tolerance(
             [str(first_file), str(second_file), '--eps-cell', '0.001']
         )
     assert exc.value.code == 2
+
+
+class TestMergeCLIOptions:
+    """Check the tolerances given on the command line."""
+
+    @fixture(name='write')
+    def fixture_write(self, make_simple_slab, tmp_path):
+        """Return a function that writes one-atom POSCAR files."""
+
+        def _write(*atoms_and_heights):
+            files = []
+            for i, (pos, height) in enumerate(atoms_and_heights):
+                slab = make_simple_slab('Ag', [pos], (0, 0, height))
+                files.append(str(tmp_path / f'POSCAR_{i}'))
+                poscar.write(slab, filename=files[-1])
+            return files
+
+        return _write
+
+    def _run_error(self, args, output_file, capsys):
+        """Run merge expecting a usage error; return its message."""
+        with pytest.raises(SystemExit) as exc:
+            MergePoscarsCLI()([*args, '-o', str(output_file)])
+        assert exc.value.code == 2
+        assert not output_file.exists()
+        return capsys.readouterr().err
+
+    def test_collision(self, write, tmp_path, capsys):
+        """A collision gives an error message, and no output file."""
+        # The atoms are 0.08 A apart: closer than the default 0.1 A
+        files = write(((0.2, 0.3, 0.5), 10), ((0.24, 0.3, 0.5), 10))
+        error = self._run_error(files, tmp_path / 'POSCAR_merged', capsys)
+        assert 'closer than 0.1 angstrom' in error
+
+    def test_eps_collision(self, write, tmp_path):
+        """The same atoms can be merged with a smaller tolerance."""
+        files = write(((0.2, 0.3, 0.5), 10), ((0.24, 0.3, 0.5), 10))
+        output_file = tmp_path / 'POSCAR_merged'
+        args = [*files, '--eps-collision', '0.05', '-o', str(output_file)]
+        assert MergePoscarsCLI()(args) == 0
+        assert poscar.read(output_file).n_atoms == 2
+
+    def test_eps_cell(self, write, tmp_path):
+        """Merge cells that differ by less than --eps-cell."""
+        files = write(((0.2, 0.3, 0.2), 10), ((0.2, 0.3, 0.8), 10.05))
+        output_file = tmp_path / 'POSCAR_merged'
+        args = [*files, '--eps-cell', '0.1', '-o', str(output_file)]
+        assert MergePoscarsCLI()(args) == 0
+        assert_allclose(
+            poscar.read(output_file).ucell,
+            np.diag([2, 2, 10]),
+            atol=GEOMETRY_ATOL,
+            rtol=0,
+        )
+
+    @parametrize(
+        heights=((10, 10, 10.05), (10, 10.0008, 9.9995)),
+        ids=('last-differs', 'only-later-pair-differs'),
+    )
+    def test_all_cells_compared(self, heights, write, tmp_path, capsys):
+        """Every pair of cells must agree within the tolerance."""
+        positions = ((0.2, 0.3, 0.2), (0.2, 0.3, 0.5), (0.2, 0.3, 0.8))
+        files = write(*zip(positions, heights))
+        error = self._run_error(files, tmp_path / 'POSCAR_merged', capsys)
+        assert 'same unit cell' in error

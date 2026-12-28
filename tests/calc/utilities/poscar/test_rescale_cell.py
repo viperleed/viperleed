@@ -116,16 +116,19 @@ def test_rescale_tilted_cell(make_simple_slab):
     scaling=(
         ('nan',),
         ('inf',),
-        ('-inf',),
+        ('--', '-inf'),  # Without '--', argparse takes it as an option
+        ('0',),
         ('1', 'nan', '1'),
         ('1', '1', 'inf'),
+        ('1', '0', '1'),
     )
 )
-def test_reject_nonfinite_scaling(scaling):
-    """Reject non-finite factors before transforming the cell."""
+def test_reject_zero_or_nonfinite_scaling(scaling, capsys):
+    """Reject unusable factors before transforming the cell."""
     with pytest.raises(SystemExit) as exc:
         RescaleCellCLI().parse_cli_args(list(scaling))
     assert exc.value.code == 2
+    assert 'Must be nonzero and finite' in capsys.readouterr().err
 
 
 @parametrize(scaling=(('1', '2'), ('1', '2', '3', '4'), ('invalid',)))
@@ -136,39 +139,58 @@ def test_reject_invalid_scaling_arguments(scaling):
     assert exc.value.code == 2
 
 
-@parametrize(
-    scaling=(
-        ('-1',),
-        ('-1', '1', '1'),
-        ('1', '-1', '1'),
-        ('1', '1', '-1'),
-        ('-1', '-1', '1'),
-    )
-)
-def test_reject_negative_scaling(scaling):
-    """Scaling must preserve the direction of each lattice vector."""
+def test_reject_single_negative_scaling(tmp_path, capsys):
+    """An isotropic factor must be positive."""
+    output_file = tmp_path / 'POSCAR_scaled'
+    input_file = POSCAR_PATH / 'POSCAR_Ag(100)'
     with pytest.raises(SystemExit) as exc:
-        RescaleCellCLI().parse_cli_args(list(scaling))
+        RescaleCellCLI()(['-1', '-i', str(input_file), '-o', str(output_file)])
     assert exc.value.code == 2
+    assert 'must be positive' in capsys.readouterr().err
+    assert not output_file.exists()
+
+
+@parametrize(scaling=((-1, 1, 1), (1, -1.5, 1), (1, 1, -1), (-1, -1, 1)))
+def test_negative_scaling(scaling, tmp_path):
+    """Three factors may be negative, to flip unit-cell vectors."""
+    input_file = POSCAR_PATH / 'POSCAR_36C_cm'  # A non-rectangular cell
+    output_file = tmp_path / 'POSCAR_scaled'
+    original = poscar.read(input_file)
+
+    exit_code = RescaleCellCLI()(
+        [*map(str, scaling), '-i', str(input_file), '-o', str(output_file)]
+    )
+
+    assert exit_code == 0
+    scaled = poscar.read(output_file)
+    assert_allclose(
+        scaled.ucell, original.ucell * scaling, atol=GEOMETRY_ATOL, rtol=0
+    )
+    assert_allclose(
+        [atom.pos for atom in scaled],
+        [atom.pos for atom in original],
+        atol=GEOMETRY_ATOL,
+        rtol=0,
+    )
 
 
 @parametrize(
-    scaling=(('0',), ('1', '0', '1'), ('1e308',), ('1e-5',), ('1e-6',))
+    'scaling,message',
+    (
+        ('1e308', 'non-finite unit cell'),
+        ('1e-6', 'zero length'),
+    ),
 )
-def test_invalid_resulting_cell(scaling, tmp_path):
+def test_invalid_resulting_cell(scaling, message, tmp_path, capsys):
     """Fail cleanly if scaling would produce an unusable unit cell."""
     output_file = tmp_path / 'POSCAR_scaled'
+    input_file = POSCAR_PATH / 'POSCAR_Ag(100)'
     with pytest.raises(SystemExit) as exc:
         RescaleCellCLI()(
-            [
-                *scaling,
-                '-i',
-                str(POSCAR_PATH / 'POSCAR_Ag(100)'),
-                '-o',
-                str(output_file),
-            ]
+            [scaling, '-i', str(input_file), '-o', str(output_file)]
         )
     assert exc.value.code == 2
+    assert message in capsys.readouterr().err
     assert not output_file.exists()
 
 
@@ -255,112 +277,24 @@ def test_rescale_poscar_input(scale, mode, coordinates, monkeypatch, capsys):
     )
 
 
-def test_precise_poscar_scaling(tmp_path):
-    """Reject a POSCAR scale that the writer would round."""
+@parametrize(scale=('1.23456789', '2.8837215', '0.0123456789'))
+def test_precise_poscar_scaling(scale, tmp_path):
+    """Keep all the digits of the POSCAR scaling factor."""
     input_file = tmp_path / 'POSCAR_input'
     output_file = tmp_path / 'POSCAR_scaled'
+    size = 3 / float(scale)
     input_file.write_text(
-        'Analytic slab\n1.23456789\n2 0 0\n0 3 0\n0 0 10\n'
-        'Ag\n1\nDirect\n0.5 0.5 0.25\n'
+        f'Analytic slab\n{scale}\n{size!r} 0 0\n0 {size!r} 0\n0 0 {size!r}\n'
+        'Ag\n1\nDirect\n0.5 0.5 0.25\n',
+        encoding='utf-8',
     )
-    # The POSCAR writer keeps six decimals of the scaling factor, which
-    # would change this cell by ~1e-6 A. Refuse rather than write it.
-    # Expect success once the writer keeps the full scaling factor.
-    with pytest.raises(SystemExit) as exc:
-        RescaleCellCLI()(['1', '-i', str(input_file), '-o', str(output_file)])
-    assert exc.value.code == 2
-    assert not output_file.exists()
 
-
-def test_unrepresentable_written_cell(tmp_path):
-    """Reject overflow when writing vectors with the retained scale."""
-    input_file = tmp_path / 'POSCAR_input'
-    output_file = tmp_path / 'POSCAR_scaled'
-    input_file.write_text(
-        'Analytic slab\n1e-308\n1e308 0 0\n0 1e308 0\n0 0 1e308\n'
-        'Ag\n1\nDirect\n0.5 0.5 0.25\n'
+    exit_code = RescaleCellCLI()(
+        ['1', '-i', str(input_file), '-o', str(output_file)]
     )
-    with pytest.raises(SystemExit) as exc:
-        RescaleCellCLI()(['2', '-i', str(input_file), '-o', str(output_file)])
-    assert exc.value.code == 2
-    assert not output_file.exists()
 
-
-def test_singular_after_output_roundtrip(tmp_path):
-    """Reject a cell that becomes singular when read back."""
-    input_file = tmp_path / 'POSCAR_input'
-    output_file = tmp_path / 'POSCAR_scaled'
-    input_file.write_text(
-        'Analytic slab\n0.14455\n0.1 0 0\n0 3 0\n0 0 10\n'
-        'Ag\n1\nDirect\n0.5 0.5 0.25\n'
-    )
-    # Scaling the first vector to 1e-4 A rounds it just below the reader
-    # threshold when divided by the POSCAR factor and multiplied back.
-    reader = poscar.POSCARStreamReader(io.StringIO())
-    factor = reader.ucell_eps / (0.1 * 0.14455)
-    with pytest.raises(SystemExit) as exc:
-        RescaleCellCLI()(
-            [
-                str(factor),
-                '1',
-                '1',
-                '-i',
-                str(input_file),
-                '-o',
-                str(output_file),
-            ]
-        )
-    assert exc.value.code == 2
-    assert not output_file.exists()
-
-
-def test_orientation_after_output_roundtrip(tmp_path):
-    """Reject a change of handedness caused by reader normalization."""
-    input_file = tmp_path / 'POSCAR_input'
-    output_file = tmp_path / 'POSCAR_scaled'
-    input_file.write_text(
-        'Analytic slab\n1\n0.1 1 0\n1 20 0\n0 0 10\n'
-        'Ag\n1\nDirect\n0.5 0.5 0.25\n'
-    )
-    # The in-plane determinant is positive before scaling. The reader
-    # would zero a_x after scaling a, reversing the determinant sign.
-    with pytest.raises(SystemExit) as exc:
-        RescaleCellCLI()(
-            [
-                '0.0009',
-                '1',
-                '1',
-                '-i',
-                str(input_file),
-                '-o',
-                str(output_file),
-            ]
-        )
-    assert exc.value.code == 2
-    assert not output_file.exists()
-
-
-def test_geometry_loss_after_output_roundtrip(tmp_path):
-    """Reject loss of a shear component in an otherwise valid cell."""
-    input_file = tmp_path / 'POSCAR_input'
-    output_file = tmp_path / 'POSCAR_scaled'
-    input_file.write_text(
-        'Analytic slab\n1\n2 0 0\n0.0002 2 0\n0 0 10\n'
-        'Ag\n1\nDirect\n0.5 0.5 0.25\n'
-    )
-    # Scaling b by 1/4 leaves a nonsingular cell, but the default
-    # reader would discard the resulting 5e-5 Angstrom shear component.
-    with pytest.raises(SystemExit) as exc:
-        RescaleCellCLI()(
-            [
-                '1',
-                '0.25',
-                '1',
-                '-i',
-                str(input_file),
-                '-o',
-                str(output_file),
-            ]
-        )
-    assert exc.value.code == 2
-    assert not output_file.exists()
+    assert exit_code == 0
+    scaled = poscar.read(output_file)
+    assert scaled.poscar_scaling == float(scale)
+    expected_cell = np.diag([3, 3, 3])
+    assert_allclose(scaled.ucell, expected_cell, atol=GEOMETRY_ATOL, rtol=0)

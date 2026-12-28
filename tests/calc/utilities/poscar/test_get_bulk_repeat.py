@@ -97,7 +97,7 @@ def test_write_poscar_min_transforms_layer_cuts(
 
     # One 2 A bulk repeat below the cut at z=4 A sets the new origin
     # to z=2 A. The 8 A high cell therefore needs a cut at c=0.25.
-    write_poscar_min(slab, rpars, cut=0.45, bulk_cuts=[0.4])
+    write_poscar_min(slab, rpars, cut=0.45)
 
     minimal = poscar.read(tmp_path / 'POSCAR_min')
     assert minimal.n_per_elem == {'Ag': 3}
@@ -351,3 +351,83 @@ class TestDetectBulkCLI:
         )
         assert_allclose(cut_heights[1], 3, atol=GEOMETRY_ATOL, rtol=0)
         assert coordinates[1][2] < cut_heights[1] < coordinates[2][2]
+
+    @parametrize(
+        'poscar_name,cut,n_bulk',
+        (
+            # 2 atoms per primitive bulk cell; 8 cells in plane. Do not
+            # compare with POSCAR_bulk: detect_bulk gives 3 atoms at 0.2
+            ('POSCAR_diamond', 0.2, 16),
+            ('POSCAR_diamond', 0.25, 16),
+            ('POSCAR_diamond', 0.5, 16),
+            ('POSCAR_Cu2O_111', 0.19, 6),
+            ('POSCAR_Cu2O_111', 0.21, 6),
+            ('POSCAR_Cu2O_111', 0.25, 6),
+        ),
+    )
+    def test_cut_in_any_gap(
+        self, poscar_name, cut, n_bulk, tmp_path, monkeypatch, mocker, capsys
+    ):  # pylint: disable=too-many-arguments
+        """Keep one full repeat wherever the user cuts the bulk."""
+        original = poscar.read(POSCAR_PATH / poscar_name)
+        monkeypatch.chdir(tmp_path)
+        mocker.patch(
+            'builtins.input',
+            side_effect=[str(POSCAR_PATH / poscar_name), str(cut), '', '', ''],
+        )
+
+        assert DetectBulkCLI()([]) == 0
+
+        parameters = _reported_parameters(capsys.readouterr().out)
+        minimal = poscar.read(tmp_path / 'POSCAR_min')
+        n_surface = sum(atom.pos[2] > cut for atom in original)
+        rpars = Rparams()
+        rpars.LAYER_CUTS = LayerCuts.from_string(parameters['LAYER_CUTS'])
+        rpars.N_BULK_LAYERS = int(parameters['N_BULK_LAYERS'])
+        minimal.create_layers(rpars)
+        assert minimal.n_layers == len(rpars.LAYER_CUTS) + 1  # None empty
+        assert len(minimal.bulk_layers) == rpars.N_BULK_LAYERS
+        assert len(minimal.bulk_atoms) == n_bulk
+        assert minimal.n_atoms == n_bulk + n_surface
+
+    @parametrize(
+        'heights,cut,reply,expected',
+        (
+            # Repeat of 5 A, with gaps of 1.5, 1.5, and 2 A. Cut in the
+            # widest gap available. Two gaps of 1.5 A: use either one
+            ((1, 2.5, 4, 6, 7.5, 9, 11, 12.5, 14), 10, '', ([1, 2], [2, 1])),
+            # The user cuts at 1.5 A: use the gap of 2 A
+            ((1, 2.5, 4, 6, 7.5, 9, 11, 12.5, 14, 16), 13.25, '', ([2, 1],)),
+            # Repeat of 3.5 A, with gaps of 1.5, 0.9, and 1.1 A. The
+            # utility asks whether to cut at 1.1 A
+            ((1, 2.5, 3.4, 4.5, 6, 6.9, 8, 9.5, 10.4), 8.75, 'y', ([1, 2],)),
+            ((1, 2.5, 3.4, 4.5, 6, 6.9, 8, 9.5, 10.4), 8.75, 'n', ([3],)),
+        ),
+        ids=('widest', 'same-as-inner', 'accept', 'decline'),
+    )
+    def test_inner_cut(
+        self, heights, cut, reply, expected, make_simple_slab, tmp_path,
+        monkeypatch, mocker, capsys
+    ):  # pylint: disable=too-many-arguments
+        """Top and inner cuts are in different gaps of the repeat."""
+        slab = make_simple_slab(
+            'Ag', [(0.2, 0.3, z / 20) for z in heights], (0, 0, 20)
+        )
+        monkeypatch.chdir(tmp_path)
+        poscar.write(slab, filename='POSCAR')
+        replies = ['', str(cut / 20), '0.01', *reply, '']
+        mocker.patch('builtins.input', side_effect=replies)
+
+        assert DetectBulkCLI()([]) == 0
+
+        parameters = _reported_parameters(capsys.readouterr().out)
+        rpars = Rparams()
+        rpars.LAYER_CUTS = LayerCuts.from_string(parameters['LAYER_CUTS'])
+        rpars.N_BULK_LAYERS = int(parameters['N_BULK_LAYERS'])
+        minimal = poscar.read(tmp_path / 'POSCAR_min')
+        minimal.create_layers(rpars)
+        # Layers are sorted from top to bottom
+        n_atoms = [layer.n_atoms for layer in minimal.bulk_layers]
+        assert n_atoms in expected
+        assert minimal.n_layers == len(n_atoms) + 1
+        assert minimal.n_atoms == sum(n_atoms) + sum(z > cut for z in heights)
