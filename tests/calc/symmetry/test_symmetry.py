@@ -692,8 +692,6 @@ class TestSymmetryReduction:
 
         check_draws(draws, _check)
 
-    @pytest.mark.xfail(reason='BUG: symmetry L724--789, missing [] at arrays',
-                       raises=(ValueError, RuntimeWarning))
     def test_successful_reduction_pmg(self, slab_pmg, subtests):
         """Test that pmg can be reduced without giving a direction."""
         # Normally pm and pg require a direction. However we can
@@ -705,7 +703,7 @@ class TestSymmetryReduction:
         symmetry.setSymmetry(slab, param, 'pm')
         with subtests.test('pm'):
             assert hermann(slab.planegroup) == 'pm'
-            assert all(slab.orisymplane.perp == oriplane_pmg.par)
+            assert slab.orisymplane.par @ oriplane_pmg.par == 0
         with subtests.test('pg'):
             symmetry.setSymmetry(slab, param, 'pg')
             assert hermann(slab.planegroup) == 'pg'
@@ -737,6 +735,28 @@ class TestSymmetryReduction:
                                  'and symmetry reduction. Angles differ by '
                                  '180 degrees')
                 assert angle(a_before, a_after) == info.symmetry.rotation
+
+    @parametrize('group,target', (
+        ('pgg', 'pg[1 0]'), ('pgg', 'pg[0 1]'),
+        ('rcmm', 'pg[1 0]'), ('rcmm', 'pg[0 1]'),
+        ('p4g', 'pg[1 0]'), ('p4g', 'pg[0 1]'),
+        ('rcm', 'pg[1 0]'),  # The slab is rcm[1 0]
+        ('pmg', 'pm[0 1]'),  # The slab is pmg[1 0]
+        ))
+    def test_successful_reduction_shifts_origin(self, group, target):
+        """Check that the origin is moved onto the new glide/mirror plane."""
+        make_slab = getattr(simple_slabs.CaseSimpleSlabs(), f'case_{group}')
+        ucell = () if group == 'p4g' else ('rectangular',)
+        slab, param, *_ = make_slab(*ucell)
+        param.SYMMETRY_FIX = target
+        symmetry.findSymmetry(slab, param)
+        plane = slab.orisymplane
+        assert slab.foundplanegroup.startswith(group)
+        assert f'{slab.planegroup}{plane.par}' == target
+        assert plane.is_glide == target.startswith('pg')
+        assert plane.pos == approx(0)
+        slab.create_sublayers(param.SYMMETRY_EPS.z)
+        assert slab.is_mirror_symmetric(plane, param.SYMMETRY_EPS)
 
 
 class TestRotateUnitCell:
