@@ -71,14 +71,11 @@ def merge_slabs(slabs, check_collisions=True, eps=1e-5):
         (el for slab in slabs for el in slab.elements), 0
     )
 
-    for slab in slabs:
-        if check_collisions and merged_slab.n_atoms and slab.n_atoms:
-            _check_collisions(merged_slab, slab, eps)
-        for atom in slab:
-            new_atom = Atom(
-                atom.el, atom.pos.copy(), merged_slab.n_atoms + 1, merged_slab
-            )
-            merged_slab.atlist.append(new_atom)
+    atoms = (atom for slab in slabs for atom in slab)
+    merged_slab.atlist.extend(
+        Atom(atom.el, atom.pos.copy(), num, merged_slab)
+        for num, atom in enumerate(atoms, start=1)
+    )
 
     merged_slab.update_atom_numbers()
     merged_slab.update_element_count()
