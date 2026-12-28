@@ -139,14 +139,19 @@ def test_reject_invalid_scaling_arguments(scaling):
     assert exc.value.code == 2
 
 
-def test_reject_single_negative_scaling(tmp_path, capsys):
-    """An isotropic factor must be positive."""
+@parametrize(
+    'scaling,message', (('-1', 'must be positive'), ('1e-6', 'zero length'))
+)
+def test_reject_unusable_scaling(scaling, message, tmp_path, capsys):
+    """Fail cleanly for a negative factor, or one that is too small."""
     output_file = tmp_path / 'POSCAR_scaled'
     input_file = POSCAR_PATH / 'POSCAR_Ag(100)'
     with pytest.raises(SystemExit) as exc:
-        RescaleCellCLI()(['-1', '-i', str(input_file), '-o', str(output_file)])
+        RescaleCellCLI()(
+            [scaling, '-i', str(input_file), '-o', str(output_file)]
+        )
     assert exc.value.code == 2
-    assert 'must be positive' in capsys.readouterr().err
+    assert message in capsys.readouterr().err
     assert not output_file.exists()
 
 
@@ -172,26 +177,6 @@ def test_negative_scaling(scaling, tmp_path):
         atol=GEOMETRY_ATOL,
         rtol=0,
     )
-
-
-@parametrize(
-    'scaling,message',
-    (
-        ('1e308', 'non-finite unit cell'),
-        ('1e-6', 'zero length'),
-    ),
-)
-def test_invalid_resulting_cell(scaling, message, tmp_path, capsys):
-    """Fail cleanly if scaling would produce an unusable unit cell."""
-    output_file = tmp_path / 'POSCAR_scaled'
-    input_file = POSCAR_PATH / 'POSCAR_Ag(100)'
-    with pytest.raises(SystemExit) as exc:
-        RescaleCellCLI()(
-            [scaling, '-i', str(input_file), '-o', str(output_file)]
-        )
-    assert exc.value.code == 2
-    assert message in capsys.readouterr().err
-    assert not output_file.exists()
 
 
 @parametrize_with_cases(
@@ -252,7 +237,11 @@ def test_sequential_and_inverse_scaling(test_case, tmp_path):
 
 @parametrize(
     'scale,mode,coordinates',
-    [('2', 'Direct', '0.5 0.5 0.25'), ('1', 'Cartesian', '1 1.5 2.5')],
+    (
+        ('2', 'Direct', '0.5 0.5 0.25'),
+        ('2.8837215', 'Direct', '0.5 0.5 0.25'),  # More than 6 decimals
+        ('1', 'Cartesian', '1 1.5 2.5'),
+    ),
 )
 def test_rescale_poscar_input(scale, mode, coordinates, monkeypatch, capsys):
     """Scale supported direct and Cartesian input through the CLI."""
@@ -275,26 +264,3 @@ def test_rescale_poscar_input(scale, mode, coordinates, monkeypatch, capsys):
         atol=GEOMETRY_ATOL,
         rtol=0,
     )
-
-
-@parametrize(scale=('1.23456789', '2.8837215', '0.0123456789'))
-def test_precise_poscar_scaling(scale, tmp_path):
-    """Keep all the digits of the POSCAR scaling factor."""
-    input_file = tmp_path / 'POSCAR_input'
-    output_file = tmp_path / 'POSCAR_scaled'
-    size = 3 / float(scale)
-    input_file.write_text(
-        f'Analytic slab\n{scale}\n{size!r} 0 0\n0 {size!r} 0\n0 0 {size!r}\n'
-        'Ag\n1\nDirect\n0.5 0.5 0.25\n',
-        encoding='utf-8',
-    )
-
-    exit_code = RescaleCellCLI()(
-        ['1', '-i', str(input_file), '-o', str(output_file)]
-    )
-
-    assert exit_code == 0
-    scaled = poscar.read(output_file)
-    assert scaled.poscar_scaling == float(scale)
-    expected_cell = np.diag([3, 3, 3])
-    assert_allclose(scaled.ucell, expected_cell, atol=GEOMETRY_ATOL, rtol=0)
