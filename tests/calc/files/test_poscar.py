@@ -10,8 +10,9 @@ __license__ = 'GPLv3+'
 
 import io
 
+from numpy.testing import assert_allclose
 import pytest
-from pytest_cases import fixture, parametrize_with_cases
+from pytest_cases import fixture, parametrize, parametrize_with_cases
 
 from viperleed.calc import symmetry
 from viperleed.calc.files import poscar
@@ -25,6 +26,14 @@ from . import case_poscar_files
 
 _WITH_INFO = {'cases': CasePOSCARSlabs,
               'filter': exclude_tags(CaseTag.NO_INFO)}
+
+
+def _read_one_atom(scaling, coordinates='Direct\n0 0 0', c_z=10):
+    """Return a slab with a left-handed cell of 60 A^3, before scaling."""
+    return poscar.read(io.StringIO(
+        f'One atom\n{scaling}\n0 2 0\n3 1 0\n0.5 1 {c_z}\n'
+        f'Ag\n1\n{coordinates}\n'
+        ))
 
 
 class TestPOSCARRead:
@@ -49,6 +58,43 @@ class TestPOSCARRead:
         if not info.poscar.n_atoms_by_elem:
             pytest.skip('No element-resolved atom counts available')
         assert slab.n_per_elem == info.poscar.n_atoms_by_elem
+
+    # Expected cells have one vector per row. A volume of 480 A^3
+    # is eight times the one in the file, i.e., a factor of two.
+    _twice = (0, 4, 0), (6, 2, 0), (1, 2, 20)
+    _x2_y3_z4 = (0, 6, 0), (6, 3, 0), (1, 3, 40)
+
+    @parametrize(coordinates=('Direct\n0.5 0.5 0.25',
+                              'Cartesian\n1.625 1.75 2.5'))
+    @parametrize('scaling,expect_cell,expect_factor',
+                 (('2', _twice, 2),
+                  # Numbers after the first word are not factors
+                  ('2 comment 3 4', _twice, 2),
+                  ('-480', _twice, 1),
+                  ('2 3 4', _x2_y3_z4, 1)))
+    def test_scaling(self, scaling, expect_cell, expect_factor, coordinates):
+        """Check scaling of unit cell and positions as done in VASP."""
+        slab = _read_one_atom(scaling, coordinates)
+        atom, = slab
+        # Allow only round-off (~1e-14) from volume and matrix inverse
+        assert_allclose(slab.ucell.T, expect_cell, atol=1e-12, rtol=0)
+        # The copy of the original cell must be scaled too: symmetry
+        # directions are relative to it if the cell is transformed
+        assert_allclose(slab.ucell_ori.T, expect_cell, atol=1e-12, rtol=0)
+        assert_allclose(atom.pos, (0.5, 0.5, 0.25), atol=1e-12, rtol=0)
+        assert slab.poscar_scaling == expect_factor
+
+    @parametrize(scaling=('', 'text', '0', 'nan', 'inf', '-inf', '1 2',
+                          '1 2 3 4', '1 -2 3', '1 0 3', '1 nan 3'))
+    def test_invalid_scaling(self, scaling):
+        """Check complaints when the scaling line is not acceptable."""
+        with pytest.raises(poscar.POSCARSyntaxError, match='scaling'):
+            _read_one_atom(scaling)
+
+    def test_volume_of_flat_cell(self):
+        """Check complaints when scaling a flat cell to a volume."""
+        with pytest.raises(poscar.POSCARSyntaxError, match='volume'):
+            _read_one_atom('-480', c_z=0)
 
 
 class TestPOSCARWrite:
