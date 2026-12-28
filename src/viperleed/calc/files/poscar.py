@@ -58,6 +58,10 @@ def read(filename='POSCAR'):
     FileNotFoundError
         If filename is not the path to a valid file.
     POSCARSyntaxError
+        If the scaling line does not contain either one non-zero
+        number or three positive ones, or if it requests a volume
+        for a unit cell that has none.
+    POSCARSyntaxError
         If unit cell vectors have invalid shape (not enough
         vectors or not enough components).
     POSCARSyntaxError
@@ -150,12 +154,10 @@ class POSCARReader:
         slab = calc_slab.Slab()
 
         next(self.stream, None)  # Skip first line: comment
-        slab.poscar_scaling = float(next(self.stream, '1').split()[0])          # TODO: POSCAR wiki says it's more complex!
-
-        self._read_unit_cell(slab)    # Three lines of unit cell
+        scaling = self._read_unit_cell(slab)  # Scaling, then three vectors
         element_info = self._read_elements(slab)
         cartesian, _ = self._read_cartesian_and_group(slab)
-        positions = self._read_atom_coordinates(slab, cartesian)
+        positions = self._read_atom_coordinates(slab, cartesian, scaling)
         self._make_atoms(slab, positions, *element_info)
         return slab
 
@@ -217,7 +219,7 @@ class POSCARReader:
         slab.update_element_count()
         slab.update_cartesian_from_fractional()
 
-    def _read_atom_coordinates(self, slab, cartesian):
+    def _read_atom_coordinates(self, slab, cartesian, scaling):
         """Return an array of fractional atomic coordinates read from file_."""
         n_atoms = sum(slab.n_per_elem.values())
         positions = []
@@ -249,7 +251,7 @@ class POSCARReader:
         positions = np.array(positions)
         if cartesian:
             uc_inv = np.linalg.inv(slab.ucell.T)
-            positions = positions.dot(uc_inv)
+            positions = (positions * scaling).dot(uc_inv)
         positions[:, :2] %= 1.0  # Collapse coordinates in a and b
         return positions
 
@@ -335,8 +337,43 @@ class POSCARReader:
             plane_group = plane_group_str
         return cartesian, plane_group
 
+    def _read_scaling(self):
+        """Return the number(s) in the scaling line as an array."""
+        line = next(self.stream, '')
+        scaling = []
+        for item in line.split():
+            try:
+                scaling.append(float(item))
+            except ValueError:  # A comment after the numbers
+                break
+        valid = ((len(scaling) == 1 and scaling[0] != 0)
+                 or (len(scaling) == 3 and min(scaling) > 0))
+        if not valid or not np.isfinite(scaling).all():
+            raise POSCARSyntaxError(
+                f'POSCAR: Invalid scaling line {line.strip()!r}. Expected '
+                'either one non-zero number or three positive ones.'
+                )
+        return np.array(scaling)
+
     def _read_unit_cell(self, slab):
-        """Read unit-cell vectors into slab from the next three lines."""
+        """Read scaling and unit-cell vectors into slab.
+
+        See https://www.vasp.at/wiki/index.php/POSCAR for the meaning
+        of the scaling line.
+
+        Parameters
+        ----------
+        slab : Slab
+            The slab object in which information is to be stored.
+
+        Returns
+        -------
+        scaling : numpy.ndarray
+            The positive factors by which Cartesian coordinates in
+            the file should be multiplied. Either one element, or
+            three, for the x, y, and z components.
+        """
+        scaling = self._read_scaling()
         ucell = []
         for line in self.stream:
             try:
@@ -345,7 +382,7 @@ class POSCARReader:
                 break
             if len(ucell) == 3:
                 break
-        slab.ucell = np.array(ucell).T * slab.poscar_scaling
+        slab.ucell = np.array(ucell).T
         if slab.ucell.shape != (3, 3):
             try:
                 n_vec, n_comp = slab.ucell.shape
@@ -359,8 +396,19 @@ class POSCARReader:
             _LOGGER.error(_err)
             raise POSCARSyntaxError(_err)
 
+        if scaling[0] < 0:  # Minus the volume of the scaled cell
+            volume = abs(np.linalg.det(slab.ucell))
+            if not volume:
+                raise POSCARSyntaxError('POSCAR: Cannot scale a unit cell '
+                                        'without volume to a given volume.')
+            scaling = np.cbrt(-scaling / volume)
+        elif len(scaling) == 1:
+            slab.poscar_scaling = float(scaling[0])
+        slab.ucell *= scaling[:, None]  # Vectors are columns
+
         slab.ucell_ori = slab.ucell.copy()
         slab.ucell[abs(slab.ucell) < self.ucell_eps] = 0.                       # TODO: was done only in x,y. OK to do all?
+        return scaling
 
 
 class POSCARFileReader(AbstractContextManager, POSCARReader):
