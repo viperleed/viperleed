@@ -10,8 +10,9 @@ __license__ = 'GPLv3+'
 
 import io
 
+from numpy.testing import assert_allclose
 import pytest
-from pytest_cases import fixture, parametrize_with_cases
+from pytest_cases import fixture, parametrize, parametrize_with_cases
 
 from viperleed.calc import symmetry
 from viperleed.calc.files import poscar
@@ -122,6 +123,16 @@ class TestPOSCARWrite:
         assert all(a1.pos[2] <= a2.pos[2] or a1.el != a2.el
                    for a1, a2 in pairwise(written_slab))
         assert all(a1.el == a2.el for a1, a2 in zip(slab, written_slab))
+
+    @parametrize(scaling=(1.0, 2.8837215, 0.529177210903, 0.0123456789, 1/3))
+    def test_scaling_preserved(self, scaling, ag100, write_and_read):
+        """The scaling factor is not rounded, and the cell is the same."""
+        slab, *_ = ag100
+        slab.poscar_scaling = scaling
+        written = write_and_read(slab)
+        assert written.poscar_scaling == scaling
+        # The vectors are written with 16 decimals: allow round-off only
+        assert_allclose(written.ucell, slab.ucell, atol=1e-12, rtol=0)
 
 
 @fixture(name='poscar_stream')
