@@ -12,17 +12,16 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2019-06-14'
 __license__ = 'GPLv3+'
 
-from itertools import chain
 import logging
 
 import numpy as np
 
-from viperleed.calc.classes.atom import Atom
 from viperleed.calc.files import poscar
 from viperleed.calc.lib.log_utils import close_all_handlers
 from viperleed.calc.lib.time_utils import DateTimeFormat
 from viperleed.calc.lib.time_utils import ExecutionTimer
 from viperleed.cli_base import ViPErLEEDCLI
+from viperleed.utilities.poscar.base import combine_slabs
 
 
 _LOG_FORMAT = '%(levelname)s - %(message)s'
@@ -97,8 +96,8 @@ def _attach_bulk(slab, bulk):
     Returns
     -------
     combined : Slab
-        A new slab of the same type as `slab`. Its c vector is the sum
-        of the c vectors of `slab` and `bulk`. The bulk atoms keep their
+        A new slab. Its c vector is the sum of the c vectors of `slab`
+        and `bulk`. The bulk atoms keep their
         Cartesian positions; the slab atoms are translated by the full
         bulk c vector. Atoms are new objects numbered from 1. Layer,
         site and symmetry information is not carried over.
@@ -122,22 +121,7 @@ def _attach_bulk(slab, bulk):
     cartesian = np.concatenate((slab_cart, bulk_cart))
     fractional = np.linalg.solve(new_ucell, cartesian.T).T
 
-    # A fresh slab carries no layers, sites or other derived state.
-    combined = type(slab)()
-    combined.ucell = new_ucell
-    combined.ucell_ori = new_ucell.copy()
-    combined.poscar_scaling = slab.poscar_scaling
-    # Keep the declared element order even for z-sorted input atoms.
-    combined.n_per_elem = dict.fromkeys((*slab.elements, *bulk.elements), 0)
-    atoms = zip(chain(slab, bulk), fractional)
-    combined.atlist.extend(
-        Atom(atom.el, pos.copy(), num, combined)
-        for num, (atom, pos) in enumerate(atoms, start=1)
-    )
-    combined.update_element_count()
-    combined.update_atom_numbers()
-    combined.update_cartesian_from_fractional(update_origin=True)
-    return combined
+    return combine_slabs((slab, bulk), new_ucell, fractional)
 
 
 def _check_ab_consistent(slab, bulk):

@@ -15,10 +15,10 @@ from math import ceil, isfinite
 import numpy as np
 from scipy.spatial import KDTree
 
-from viperleed.calc.classes.atom import Atom
 from viperleed.calc.files import poscar
 from viperleed.cli_base import minimum_length, positive_float
 from viperleed.utilities.poscar.base import _PoscarStreamCLI
+from viperleed.utilities.poscar.base import combine_slabs
 
 
 def merge_slabs(slabs, check_collisions=True, eps=1e-5):
@@ -60,26 +60,7 @@ def merge_slabs(slabs, check_collisions=True, eps=1e-5):
     if check_collisions and (not isfinite(eps) or eps <= 0):
         raise ValueError('Collision tolerance must be positive and finite.')
 
-    first_slab = slabs[0]
-    merged_slab = type(first_slab)()
-    merged_slab.ucell = first_slab.ucell.copy()
-    merged_slab.ucell_ori = merged_slab.ucell.copy()
-    merged_slab.poscar_scaling = first_slab.poscar_scaling
-    # Keep the declared element order of the input POSCARs,
-    # independently of any sorting of their atom lists.
-    merged_slab.n_per_elem = dict.fromkeys(
-        (el for slab in slabs for el in slab.elements), 0
-    )
-
-    atoms = (atom for slab in slabs for atom in slab)
-    merged_slab.atlist.extend(
-        Atom(atom.el, atom.pos.copy(), num, merged_slab)
-        for num, atom in enumerate(atoms, start=1)
-    )
-
-    merged_slab.update_atom_numbers()
-    merged_slab.update_element_count()
-    merged_slab.update_cartesian_from_fractional()
+    merged_slab = combine_slabs(slabs)
     return merged_slab
 
 
