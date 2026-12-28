@@ -27,6 +27,7 @@ from viperleed.cli_base import float_in_zero_one
 from viperleed.cli_base import length_choices
 from viperleed.cli_base import maximum_length
 from viperleed.cli_base import minimum_length
+from viperleed.cli_base import nonzero_float
 from viperleed.cli_base import positive_float
 from viperleed.cli_base import required_length
 from viperleed.cli_base import strip_cli_module
@@ -147,6 +148,21 @@ class TestMinimumLength:
         values = ['1']*2
         with pytest.raises(SystemExit):
             parser.parse_args(['--values', *values])
+
+
+class TestNonzeroFloat:
+    """Tests for the nonzero_float function."""
+
+    @parametrize(value=(10.5, -10.5))
+    def test_nonzero_value(self, value):
+        """Check the conversion of positive and negative floats."""
+        assert nonzero_float(str(value)) == value
+
+    @parametrize(str_value=('0', '-0.0', 'nan', 'inf', '-inf'))
+    def test_raises(self, str_value):
+        """Check complaints for an unacceptable `str_value`."""
+        with pytest.raises(ArgumentTypeError):
+            nonzero_float(str_value)
 
 
 class TestPositiveFloat:

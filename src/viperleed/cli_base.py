@@ -85,6 +85,27 @@ def length_choices(*choices):
     return _LengthChoices
 
 
+def nonzero_float(value_str):
+    """Raise ArgumentTypeError unless the value is nonzero and finite.
+
+    This can be used as a type checker for parser.add_argument.
+
+    Parameters
+    ----------
+    value_str : str
+        The raw value supplied via the command-line.
+
+    Raises
+    ------
+    ArgumentTypeError
+        If `value_str` cannot be converted to a finite float != 0.
+    """
+    value = _to_float(value_str)
+    if not isfinite(value) or not value:
+        raise argparse.ArgumentTypeError('Must be nonzero and finite.')
+    return value
+
+
 def positive_float(value_str):
     """Raise ArgumentTypeError unless the value is positive and finite.
 
