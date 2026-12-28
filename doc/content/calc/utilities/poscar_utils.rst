@@ -226,9 +226,17 @@ and preserves the input fractional coordinates.
 The resultant POSCAR file will contain all atoms from all input files. This
 can be used to stitch together superstructures and a bulk cell, for example.
 
-The utility raises an error if any two atoms from different input slabs
-are closer than ``--eps-collision``, including periodic images along the
-|a| and |b| vectors. The |c| direction is treated as nonperiodic.
+The utility exits with an error, without writing a POSCAR, if any two atoms
+in the merged slab are closer than ``--eps-collision``, including periodic
+images along the |a| and |b| vectors. The atoms may come from the same input
+file or from different ones. The |c| direction is treated as nonperiodic.
+
+.. versionchanged:: 0.15.1
+   Collisions are also detected across the edges of the unit cell
+   along |a| and |b|, and are correct for slabs with topmost atoms at
+   different heights. ``--eps-cell`` is a purely absolute tolerance.
+   Atoms that are too close within one of the input files are also
+   reported. In earlier versions, only those from different files were.
 
 **Usage**
 
@@ -240,8 +248,8 @@ are closer than ``--eps-collision``, including periodic images along the
 
 - ``--eps-cell``: maximum element-wise difference in the unit cell vectors
   (in Å) of the input files (default: 1e-3)
-- ``--eps-collision``: minimum distance between atoms from different input
-  slabs, in Å (default: 0.1)
+- ``--eps-collision``: minimum distance between any two atoms, in Å
+  (default: 0.1)
 
 .. _poscar_utils_modify_vacuum:
 

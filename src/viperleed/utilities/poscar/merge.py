@@ -9,13 +9,15 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-08-03'
 __license__ = 'GPLv3+'
 
-from itertools import product
-from math import ceil, isfinite
+from copy import deepcopy
+from math import isfinite
 
 import numpy as np
-from scipy.spatial import KDTree
 
+from viperleed.calc.classes.rparams.rparams import Rparams
+from viperleed.calc.classes.slab import AtomsTooCloseError
 from viperleed.calc.files import poscar
+from viperleed.calc.lib import leedbase
 from viperleed.cli_base import minimum_length, positive_float
 from viperleed.utilities.poscar.base import _PoscarStreamCLI
 from viperleed.utilities.poscar.base import combine_slabs
@@ -29,9 +31,10 @@ def merge_slabs(slabs, check_collisions=True, eps=1e-5):
     slabs : Sequence of Slab
         The slab objects to be merged.
     check_collisions : bool, optional
-        Whether collisions between atoms in the slabs to be merged
-        should be reported, including in-plane periodic replicas.
-        Default is True.
+        Whether collisions between atoms in the merged slab should
+        be reported, including in-plane periodic replicas. Atoms may
+        come from the same slab or from different ones. Default is
+        True.
     eps : float, optional
         Cartesian tolerance (in angstrom) on the distances between
         pairs of atoms to be considered colliding. Default is 1e-5.
@@ -43,9 +46,9 @@ def merge_slabs(slabs, check_collisions=True, eps=1e-5):
 
     Raises
     ------
-    RuntimeError
-        If check_collisions is True, and there are atoms closer
-        than `eps` when merging `slabs`.
+    AtomsTooCloseError
+        If check_collisions is True, and the merged slab has atoms
+        that are not farther apart than `eps`.
     ValueError
         If collision checking is enabled and `eps` is not positive and
         finite.
@@ -61,43 +64,26 @@ def merge_slabs(slabs, check_collisions=True, eps=1e-5):
         raise ValueError('Collision tolerance must be positive and finite.')
 
     merged_slab = combine_slabs(slabs)
+    if check_collisions:
+        _check_collisions(merged_slab, eps)
     return merged_slab
 
 
-def _check_collisions(merged_slab, slab, eps):
-    """Check collisions including in-plane periodic images."""
-    ucell = merged_slab.ucell
+def _check_collisions(slab, eps):
+    """Raise AtomsTooCloseError if atoms in slab are closer than eps."""
+    # Use a copy: the changes below are only needed for the check, and
+    # should not end up in the POSCAR that we write.
+    slab = deepcopy(slab)
 
-    def _cartesian(slab_to_check):
-        # atom.cartpos has a different surface-relative origin in each
-        # slab. Fold a and b only, in the common output-cell frame.
-        fractional = np.array([atom.pos for atom in slab_to_check])
-        fractional[:, :2] %= 1
-        return fractional @ ucell.T
+    # Periodic images may be missed if the unit cell is very skewed
+    _, transform, _ = leedbase.reduceUnitCell(slab.ab_cell.T)
+    slab.transform_unit_cell_2d(transform)
 
-    tree = KDTree(_cartesian(merged_slab))
-    slab_cart = _cartesian(slab)
-
-    # Bound the image indices using the dual lattice vectors. If
-    # a Cartesian separation is < eps, each corresponding fractional
-    # component is < eps times the norm of its reciprocal vector.
-    # The folded fractional differences in a and b are already in
-    # (-1, 1). Thus ceil(eps * norm) bounds the required integer shifts,
-    # including for a non-reduced, skewed unit cell.
-    reciprocal_ab = np.linalg.solve(ucell.T, np.eye(3)[:, :2])
-    limits = [
-        ceil(bound) for bound in eps * np.linalg.norm(reciprocal_ab, axis=0)
-    ]
-    image_indices = product(*(range(-n, n + 1) for n in limits))
-    for offset in image_indices:
-        displacement = ucell[:, :2] @ offset
-        distances, _ = tree.query(
-            slab_cart + displacement, distance_upper_bound=eps
-        )
-        if np.any(distances < eps):
-            message = ('Distance between atoms in different slabs is '
-                       f'smaller than eps={eps}.')
-            raise RuntimeError(message)
+    # The check needs layers, which can only be created correctly
+    # if all atoms are in the base cell
+    slab.collapse_fractional_coordinates()
+    slab.create_layers(Rparams())
+    slab.check_atom_collisions(eps)
 
 
 _EPS_CELL_DEFAULT = 1e-3
@@ -131,13 +117,15 @@ class MergePoscarsCLI(_PoscarStreamCLI, cli_name='merge'):
             )
         parser.add_argument(
             '--eps-collision',
-            help=('minimum distance (in angstrom) between atoms in '
-                  'different slabs, including in-plane periodic images, '
-                  'before a collision is detected. '
-                  f'Default is {_EPS_COLLISION_DEFAULT}'),
+            help=(
+                'minimum distance (in angstrom) between any two atoms '
+                'in the merged slab, including in-plane periodic images, '
+                'before a collision is detected. '
+                f'Default is {_EPS_COLLISION_DEFAULT}'
+            ),
             type=positive_float,
-            default=_EPS_COLLISION_DEFAULT
-            )
+            default=_EPS_COLLISION_DEFAULT,
+        )
         # (3) an output stream, defaulting to stdout.
         self.add_outfile_argument(parser)
 
@@ -148,9 +136,16 @@ class MergePoscarsCLI(_PoscarStreamCLI, cli_name='merge'):
     # pylint: disable-next=arguments-renamed
     def process_slab(self, slabs, args):
         """Merge slabs into a new one."""
-        return merge_slabs(slabs,
-                           check_collisions=True,
-                           eps=args.eps_collision)
+        try:
+            return merge_slabs(
+                slabs, check_collisions=True, eps=args.eps_collision
+            )
+        except AtomsTooCloseError:
+            self.parser.error(
+                'Cannot merge: some atoms are closer than '
+                f'{args.eps_collision} angstrom.'
+            )
+        return None  # Unreachable: parser.error does SystemExit
 
     def read_poscar(self, args):
         """Read POSCAR files, checking that they are consistent."""
