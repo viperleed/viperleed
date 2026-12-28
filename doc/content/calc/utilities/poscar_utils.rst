@@ -134,6 +134,12 @@ the unit cell may be redefined (e.g., rotated) to a higher-symmetry form.
 A warning is printed in the latter case. The Cartesian positions of the
 atoms are not changed by redefining the unit cell.
 
+.. versionchanged:: 0.15.1
+   ``--plane-group`` accepts groups with a direction, and gives an
+   error if the group is not a valid reduction of the detected one.
+   In earlier versions, the former crashed, and the latter was not
+   checked.
+
 **Usage**
 
 .. code-block:: console
@@ -154,8 +160,9 @@ atoms are not changed by redefining the unit cell.
   lower the symmetry: the group must be a subgroup of the detected one
   (see :ref:`plane groups<planegroups>`). Where the orientation of
   mirrors or glides is ambiguous, give it as a direction in square
-  brackets, e.g., ``-g "pm[1 0]"`` (quote it in the shell). The utility
-  exits with an error, without writing a POSCAR, if the group is not a
+  brackets, e.g., ``-g "pm[1 0]"`` (use quotes in the shell when using
+  bracket notation). The direction refers to the unit cell of the input
+  file. The utility exits with an error if the supplied group is not a
   valid reduction.
 
 **Example**

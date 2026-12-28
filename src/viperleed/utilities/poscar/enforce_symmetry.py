@@ -11,7 +11,8 @@ __license__ = 'GPLv3+'
 from argparse import ArgumentTypeError
 
 from viperleed.calc import symmetry
-from viperleed.gui.classes.planegroup import _KNOWN_GROUPS, PlaneGroup
+from viperleed.calc.classes.sym_entity import SymPlane
+from viperleed.gui.classes.planegroup import _KNOWN_GROUPS
 from viperleed.utilities.poscar.base import _PoscarSymmetryCLI
 
 
@@ -43,13 +44,18 @@ class SymmetrizeSlabCLI(_PoscarSymmetryCLI, cli_name='enforce_symmetry'):
     def process_slab(self, slab, args):
         """Find slab symmetry and symmetrize it according to `args`."""
         rpars = self.prepare_rpars(slab, args)
-        if args.plane_group:
-            # As SYMMETRY_FIX in PARAMETERS: findSymmetry then lowers
-            # the symmetry and sets the direction of mirrors/glides
-            rpars.SYMMETRY_FIX = args.plane_group
+        requested = args.plane_group or ''
+        has_direction = '[' in requested
+        if not has_direction:
+            # As in PARAMETERS: findSymmetry then lowers the symmetry
+            rpars.SYMMETRY_FIX = requested
         symmetry.findSymmetry(slab, rpars)
-        if args.plane_group:
-            self._check_reduction(slab, args.plane_group)
+        if has_direction:
+            # Do not use SYMMETRY_FIX: if findSymmetry changes the cell,
+            # it converts the direction and writes it to PARAMETERS
+            symmetry.setSymmetry(slab, rpars, requested)
+        if requested:
+            self._check_reduction(slab, requested)
         symmetry.enforceSymmetry(slab, rpars)
         return slab
 
@@ -57,21 +63,36 @@ class SymmetrizeSlabCLI(_PoscarSymmetryCLI, cli_name='enforce_symmetry'):
         """Exit with an error if `slab` is not reduced to `requested`.
 
         findSymmetry keeps the detected group, with a warning, if the
-        requested one is not a valid reduction of it. It also keeps the
-        detected direction if the requested group is the detected one.
+        requested one is not a valid reduction of it. Also, it does not
+        always complain if only the direction is wrong.
         """
-        group = PlaneGroup(requested)
-        found = PlaneGroup(slab.foundplanegroup)
-        valid = slab.planegroup == group.hermann
-        if valid and group.direction and group.hermann == found.hermann:
-            # PlaneGroup normalizes directions, e.g., [-1 0] to [1 0]
-            valid = group.group == found.group
-        if not valid:
-            self.parser.error(
-                f'Cannot enforce plane group {requested}: it is not a '
-                'subgroup of the plane group detected for the slab, '
-                f'{slab.foundplanegroup}.'
-                )
+        found = _group_in_input_cell(slab)
+        hermann, *direction = requested.split('[')
+        # If cmm is the detected group, its direction is never checked
+        unchecked = direction and slab.foundplanegroup == hermann
+        if found in (requested, hermann) and not unchecked:
+            return
+        error = (f'Cannot enforce plane group {requested}: it is not a valid '
+                 'reduction of the plane group detected for the slab, '
+                 f'{found}.')
+        if any(group.startswith(f'{hermann}[') for group in _KNOWN_GROUPS):
+            error += (' The direction may be missing or wrong. Directions '
+                      'refer to the unit cell of the input POSCAR.')
+        self.parser.error(error)
+
+
+def _group_in_input_cell(slab):
+    """Return the plane group of slab, with its direction (if any).
+
+    The direction refers to the unit cell read from file, which is the
+    one that users know. findSymmetry may have changed slab.ab_cell.
+    """
+    group = slab.planegroup
+    if group in _KNOWN_GROUPS:  # No direction needed
+        return group
+    input_cell = slab.ucell_ori[:2, :2].T
+    mirror = SymPlane((0, 0), slab.orisymplane.dir, input_cell, index2=True)
+    return f"{group}[{' '.join(str(i) for i in mirror.par)}]"
 
 
 if __name__ == '__main__':
