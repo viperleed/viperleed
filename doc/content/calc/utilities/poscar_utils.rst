@@ -328,8 +328,11 @@ rescale_cell
 
 Rescales the unit cell dimensions of the POSCAR file by the specified factor.
 The utility alters the unit cell basis vectors while retaining the POSCAR's
-scaling factor (line 2). If writing and reading the scaled unit cell would
-introduce a loss of precision or invalid geometry, the utility reports an error.
+scaling factor (line 2).
+
+.. versionchanged:: 0.15.1
+   Scaling factors that are zero or not finite are rejected, and so is
+   a single negative one. Three factors can still be negative.
 
 **Usage**
 
@@ -340,10 +343,12 @@ introduce a loss of precision or invalid geometry, the utility reports an error.
 
 **Additional Options**
 
-- ``scaling``: (required) One or three positive, finite scaling factors for
-  the unit cell. If three values are given, the scaling factors are applied
-  to the |a|, |b|, and |c| vectors, respectively. If only one value is given,
-  an isotropic scaling is applied.
+- ``scaling``: (required) One or three scaling factors for the unit cell. If
+  three values are given, the scaling factors are applied to the |a|, |b|, and
+  |c| vectors, respectively. Negative values flip the vector, together with
+  the atoms. This gives a mirror image of the slab only if the vector is
+  perpendicular to the other two. If only one value is given, an isotropic
+  scaling is applied. It must be positive.
 
 .. _poscar_utils_sort_by_z:
 
