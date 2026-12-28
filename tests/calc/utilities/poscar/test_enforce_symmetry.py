@@ -30,9 +30,6 @@ from viperleed.utilities.poscar.base import EPS_DEFAULT
 from viperleed.utilities.poscar.enforce_symmetry import SymmetrizeSlabCLI
 from viperleed.utilities.poscar.find_symmetry import FindSymmetryCLI
 
-# Fixed seed: the rattled slabs are the same in every run
-_SEED = 20261222
-
 # Largest random in-plane displacement per Cartesian component (A).
 # Rattling makes symmetrization move atoms, so that the comparison
 # with the reference is not trivially satisfied by an unchanged slab.
@@ -52,10 +49,9 @@ all_poscars = parametrize_with_cases(
 )
 
 
-def _rattle(input_file, output_file, seed=_SEED):
+def _rattle(input_file, output_file, rng):
     """Write a copy of `input_file` with atoms shifted in plane."""
     slab = poscar.read(input_file)
-    rng = np.random.default_rng(seed)
     for atom in slab:
         shift = np.zeros(3)
         shift[:2] = rng.uniform(-_RATTLE_XY, _RATTLE_XY, 2)
@@ -111,10 +107,12 @@ def _read(path):
 
 
 @all_poscars
-def test_matches_calc(test_case, tmp_path):
+def test_matches_calc(test_case, tmp_path, draws):
     """The output is what viperleed.calc gives for the same input."""
     *_, info = test_case
-    rattled = _rattle(POSCAR_PATH / info.poscar.name, tmp_path / 'POSCAR_in')
+    rattled = _rattle(
+        POSCAR_PATH / info.poscar.name, tmp_path / 'POSCAR_in', draws[0].rng
+    )
     output_file = tmp_path / 'POSCAR_out'
     expected_file = tmp_path / 'POSCAR_expected'
     _reference(rattled, expected_file)
@@ -186,11 +184,11 @@ _SUBGROUPS = {  # POSCAR, (detected group, requested subgroups)
         for group in groups
     ],
 )
-def test_subgroup(poscar_name, group, tmp_path, capsys):
+def test_subgroup(poscar_name, group, tmp_path, capsys, draws):
     """Enforce a requested subgroup as calc does for SYMMETRY_FIX."""
     input_file = POSCAR_PATH / poscar_name
     assert _plane_group(input_file, capsys) == _SUBGROUPS[poscar_name][0]
-    rattled = _rattle(input_file, tmp_path / 'POSCAR_in')
+    rattled = _rattle(input_file, tmp_path / 'POSCAR_in', draws[0].rng)
     output_file = tmp_path / 'POSCAR_out'
     expected_file = tmp_path / 'POSCAR_expected'
     expected = _reference(rattled, expected_file, plane_group=group)
