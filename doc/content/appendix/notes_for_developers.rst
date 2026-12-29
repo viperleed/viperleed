@@ -286,10 +286,10 @@ The tests also run on GitHub Actions:
   and on every push to the ``master`` branch, in four jobs: on Linux with the
   newest stable Python 3, on Windows with Python 3.7 and with the same
   Python as on Linux, and on macOS (ARM processor) also with the same Python
-  as on Linux (see the workflow file). The Windows and macOS jobs install no
+  as on Linux (see the workflow file). The Windows jobs install no
   Fortran compilers and add ``--allow-missing=mpifort,gfortran``, so the
-  tests that need a compiler run on Linux in any case, and on the other
-  systems only where the runner image has the compiler (on Windows, at present
+  tests that need a compiler run on Linux and macOS in any case, and on
+  Windows only where the runner image has the compiler (at present
   :program:`gfortran`, but not :program:`mpifort`). The check ``Tests`` fails
   unless the Linux and Windows jobs succeed. The macOS job is not part of it,
   as GitHub sometimes has no macOS runner available, and then cancels the job:
