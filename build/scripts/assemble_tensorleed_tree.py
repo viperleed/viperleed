@@ -65,9 +65,10 @@ TAGS_URL = ('https://api.github.com/repos/viperleed/viperleed-tensorleed/'
 VERSION_TAG = re.compile(r'(?P<kind>.*?)v(?P<version>\d+(?:\.\d+)*)')
 
 # Commits of the release tags. Pinned, so that a moved tag cannot
-# change the tree silently.
+# change the tree silently. 'v1.x' stands for all the v1 tags: they
+# are the same commit, which has one folder per version.
 TAG_COMMITS = {
-    'v1.7.5': '71a4cd1f522fe7ab26bf19d09178e57bed544228',
+    'v1.x': '71a4cd1f522fe7ab26bf19d09178e57bed544228',
     'v2.0.0': '286211173d560accaef4e046117351a188e3794c',
     'v2.1.0': '22e399826f67837378a95af077eaa3fb048d5cdf',
     'v2.1.1': 'c95cf9c3fc1cea8cf22ac7d3a1dddd886664d361',
@@ -76,9 +77,9 @@ TAG_COMMITS = {
 
 # (tag, path in the tag, path in the tree)
 TREE_CONTENTS = (
-    ('v1.7.5', 'TensErLEED-v1.61', 'TensErLEED-v1.61'),
-    ('v1.7.5', 'TensErLEED-v1.74', 'TensErLEED-v1.74'),
-    ('v1.7.5', 'TensErLEED-v1.75', 'TensErLEED-v1.75'),
+    ('v1.x', 'TensErLEED-v1.61', 'TensErLEED-v1.61'),
+    ('v1.x', 'TensErLEED-v1.74', 'TensErLEED-v1.74'),
+    ('v1.x', 'TensErLEED-v1.76', 'TensErLEED-v1.76'),
     ('v2.0.0', 'TensErLEED', 'TensErLEED-v2.0.0'),
     ('v2.1.0', 'TensErLEED', 'TensErLEED-v2.1.0'),
     ('v2.1.1', 'TensErLEED', 'TensErLEED-v2.1.1'),
