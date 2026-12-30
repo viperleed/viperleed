@@ -24,7 +24,7 @@ class EEASiSSSPhaseshifts(PhaseshiftsBackend):
 
     def run(self, slab, rpars):
         """Calculate phase shifts with EEASiSSS."""
-        return psgen.runPhaseshiftGen_old(
+        return psgen.run_eeasisss(
             slab,
             rpars,
             psgensource=_eeasisss_executable(rpars),

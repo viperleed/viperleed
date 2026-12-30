@@ -264,7 +264,7 @@ def run_psgen(slab, rpars, tree, tmp_path, energies=ENERGIES):
     work = tmp_path / WORK_NAME
     work.mkdir()
     with execute_in_dir(work), private_random(psgen, PSGEN_SEED):
-        firstline, phaseshifts = psgen.runPhaseshiftGen_old(slab, rpars)
+        firstline, phaseshifts = psgen.run_eeasisss(slab, rpars)
     use_forward_slashes(work / INPUT_NAME)
     writePHASESHIFTS(firstline, phaseshifts, work / REFERENCE)
     return work, firstline, phaseshifts
