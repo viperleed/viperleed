@@ -418,9 +418,6 @@ Follow the instructions under
 .. todo:: be more specific
 
 
-.. todo:: @amimre add instructions for pyinstaller
-
-
 Installing all development dependencies
 ---------------------------------------
 
