@@ -28,6 +28,7 @@ from viperleed.calc.lib.string_utils import strip_comments
 from viperleed.calc.lib.woods_notation import writeWoodsNotation
 
 from .known_parameters import _ACCEPTS_MULTIPLE_ASSIGNMENTS
+from .plugin_parameters import accepts_multiple_assignments
 from .reader import RawLineParametersReader
 from .utils import Assignment
 
@@ -390,7 +391,9 @@ class ParametersFileEditor(AbstractContextManager):
         # create a non-existing item. This may later screw up
         # with checks like "param in readParams".
         assignments = tuple(self._rpars.readParams.get(param, ()))
-        if param not in _ACCEPTS_MULTIPLE_ASSIGNMENTS:
+        is_multiple = (param in _ACCEPTS_MULTIPLE_ASSIGNMENTS
+                       or accepts_multiple_assignments(param))
+        if not is_multiple:
             return assignments or (None,)
         if len(assignments) == 1 and not original:
             return assignments

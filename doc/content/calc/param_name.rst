@@ -28,6 +28,8 @@ Alternatively, these pages contain the same information:
   +----------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------+
   | :ref:`AVERAGEBEAMS`              | Set beam averaging to assume an incidence other than :ref:`BEAMINCIDENCE`                                                               |
   +----------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------+
+  | :ref:`BACKEND`                   | Which programs perform the steps of the calculation (e.g., the search)                                                                  |
+  +----------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------+
   | :ref:`BEAMINCIDENCE`             | Incidence angle and direction of the electron beam in experiment                                                                        |
   +----------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------+
   | :ref:`BULKDOUBLEEPS`             | Convergence criterion for bulk thickness in the TensErLEED calculation                                                                  |
@@ -141,6 +143,8 @@ Alternatively, these pages contain the same information:
   | :ref:`v0_z_onset`                | How far from the topmost atom the inner potential begins                                                                                |
   +----------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------+
   | :ref:`VIBR_AMP_SCALE`            | Scaling factor, only for automatically generating :ref:`VIBROCC`                                                                        |
+  +----------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------+
+  | ``VLJ_*``                        | Parameters of the :ref:`viperleed-jax plugin<calc_plugin_viperleed_jax>`                                                                |
   +----------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------+
   | :ref:`zip_compression_level`     | Compression level for :ref:`tensor<tensorszip>` and :ref:`delta-amplitude files<deltaszip>` ZIP archives.                               |
   +----------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------+

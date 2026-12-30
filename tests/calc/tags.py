@@ -7,7 +7,7 @@ functions. This used to be part of viperleed.tests.helpers.
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2024 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2024-03-19'
 __license__ = 'GPLv3+'
 
@@ -19,7 +19,6 @@ class CaseTag(IntEnum):
     BULK = auto()
     BULK_PROPERTIES = auto()
     LAYER_INFO = auto()
-    NEAREST_NEIGHBOURS = auto()
     NEED_ROTATION = auto()
     NO_INFO = auto()
     NON_MINIMAL_CELL = auto()

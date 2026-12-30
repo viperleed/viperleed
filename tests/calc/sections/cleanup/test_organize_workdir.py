@@ -3,14 +3,16 @@
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-02-03'
 __license__ = 'GPLv3+'
 
 import logging
+from pathlib import Path
 import shutil
 from zipfile import ZipFile
 
+import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
 
@@ -24,6 +26,7 @@ from viperleed.calc.sections.cleanup import _OUT_FILES
 from viperleed.calc.sections.cleanup import _SUPP_DIRS
 from viperleed.calc.sections.cleanup import _SUPP_FILES
 from viperleed.calc.sections.cleanup import organize_workdir
+from viperleed.calc.sections.cleanup import _backend_paths
 from viperleed.calc.sections.cleanup import _collect_delta_files
 from viperleed.calc.sections.cleanup import _collect_out_contents
 from viperleed.calc.sections.cleanup import _collect_supp_contents
@@ -90,6 +93,44 @@ class TestCollectDeltaFiles:
         expect = {'Deltas': {'Deltas_123': tree}}
         assert collected == expect
         assert not caplog.text
+
+
+class TestBackendPaths:
+    """Tests for collecting the files declared by backends."""
+
+    @fixture(name='work_tree')
+    def fixture_work_tree(self, fake_backend, rpars, workdir):
+        """Select a backend with extra files, and create them."""
+        fake_backend('search',
+                     out_files=('fake_out.csv',),
+                     supp_files=('fake_*.log', 'fake_dir'))
+        rpars.BACKEND['search'] = 'fake'
+        tree = {'fake_out.csv': 'out',
+                'fake_1.log': 'log 1',
+                'fake_2.log': 'log 2',
+                'fake_dir': {'file': 'in dir'},
+                'unrelated.txt': 'stays'}
+        filesystem_from_dict(tree, workdir)
+        return tree
+
+    @pytest.mark.usefixtures('work_tree')
+    def test_backend_paths(self, rpars, workdir):
+        """Check the files and directories declared by the backend."""
+        with execute_in_dir(workdir):
+            files, directories = _backend_paths(rpars, 'supp_files')
+        assert files == {Path('fake_1.log'), Path('fake_2.log')}
+        assert directories == {Path('fake_dir')}
+
+    def test_collected(self, rpars, work_tree, workdir):
+        """Check that backend files are stored in SUPP and OUT."""
+        with execute_in_dir(workdir):
+            _collect_supp_contents(rpars)
+            _collect_out_contents(rpars)
+        organized = filesystem_to_dict(workdir)
+        assert organized[DEFAULT_OUT] == {'fake_out.csv': 'out'}
+        supp = {k: v for k, v in work_tree.items()
+                if k.startswith('fake_') and k != 'fake_out.csv'}
+        assert organized[DEFAULT_SUPP] == supp
 
 
 class TestCollectSuppOut:

@@ -28,6 +28,8 @@ Defines what to calculate and where to start.
   +----------------------------------+--------------------------------------------------------------------------+
   | Parameter                        | Function                                                                 |
   +==================================+==========================================================================+
+  | :ref:`BACKEND`                   | Which programs perform the steps of the calculation (e.g., the search)   |
+  +----------------------------------+--------------------------------------------------------------------------+
   | :ref:`HALTING`                   | Sensitivity to things going wrong, i.e. how easily should ViPErLEED stop |
   +----------------------------------+--------------------------------------------------------------------------+
   | **→** :ref:`RUN`                 | Which parts of ViPErLEED / TensErLEED should be run, in order            |

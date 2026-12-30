@@ -72,13 +72,6 @@ class LayersInfo(InfoBase):
 
 
 @dataclass(repr=False)
-class NearestNeighborInfo(InfoBase):
-    """Container for information about nearest neighbors."""
-    # Keys are atom number
-    nearest_neighbor_distances: Dict[int, float]
-
-
-@dataclass(repr=False)
 class ParametersInfo(InfoBase):
     """A container of information for PARAMETERS tests."""
     param_path : str = '' # Relative to data_path

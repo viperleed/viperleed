@@ -24,7 +24,6 @@ data, parameters and the results of |LEED-IV| calculations.
     rparams.rparams.Rparams
     searchpar.SearchPar
     sitetype.Sitetype
-    sitetype.Atom_type
     slab.base_slab.BaseSlab
     slab.bulk_slab.BulkSlab
     slab.surface_slab.SurfaceSlab

@@ -17,6 +17,8 @@ qtc, qtg, qtw
     The QtCore, QtGui and QtWidgets modules of PyQt5.
 show (factory)
     Show a widget, and wait until it is visible.
+sip
+    The sip module of PyQt5.
 """
 
 __authors__ = (
@@ -107,3 +109,9 @@ def fixture_show(qtbot, qtc):
         with qtbot.waitExposed(widget):
             widget.show()
     return _show
+
+
+@fixture(name='sip')
+def fixture_sip(import_with_qt):
+    """Return the sip module of PyQt5."""
+    return import_with_qt(f'{qt.BINDING}.sip')

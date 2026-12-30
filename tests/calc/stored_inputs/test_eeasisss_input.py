@@ -57,7 +57,7 @@ def fixture_written_input(stub_eeasisss_tree, tmp_path, mocker):
                             side_effect=CustomTestException)
         with execute_in_dir(work), private_random(psgen, PSGEN_SEED), \
                 pytest.raises(CustomTestException):
-            psgen.runPhaseshiftGen_old(slab, rpars)
+            psgen.run_eeasisss(slab, rpars)
         written = work / INPUT_NAME
         use_forward_slashes(written)
         return written

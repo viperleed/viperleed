@@ -2181,18 +2181,6 @@ def test_get_surface_atoms(args):
     assert surface_atoms_nums == set(info.surface_atoms.surface_atom_nums)
 
 
-@parametrize_with_cases('args', cases=CasePOSCARSlabs,
-                        has_tag=Tag.NEAREST_NEIGHBOURS)
-def test_nearest_neighbors(args):
-    """Test function get_nearest_neighbors."""
-    slab, _, info = args
-    nearest_neighbors = slab.get_nearest_neighbours()
-    expected = info.nearest_neighbors.nearest_neighbor_distances
-    assert len(nearest_neighbors) == len(expected)
-    for atom in slab:
-        assert nearest_neighbors[atom] == pytest.approx(expected[atom.num])
-
-
 def test_translation_symmetry_different_species():
     """Check that an MgO slab is not equivalent upon Mg->O translation."""
     slab, rpars, *_ = CasePOSCARSlabs().case_poscar_mgo()

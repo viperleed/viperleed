@@ -114,21 +114,42 @@ project:
 
     content/api
 
-
 ..
-    HANDLING OF APPENDICES
+    HANDLING OF PLUGINS AND APPENDICES
     The next part is a bit ugly. Its purpose is to make only one \part
-    in LaTeX named "Appendix" (see content/appendix.rst) and have its
-    contents be "chapters". Using for latex the same definition as
-    for the non-latex case would make each chapter of "Appendix" a
-    part by itself, which is ugly. On the other hand, we really want
-    the contents of the appendix to appear at the top level in the
-    navigation bar in HTML.
+    in LaTeX named "ViPErLEED Plugins" (see content/plugins/index.rst)
+    and one named "Appendix" (see content/appendix.rst), and have
+    their contents be "chapters". Using for latex the same definition
+    as for the non-latex case would make each chapter a part by
+    itself, which is ugly. On the other hand, we really want their
+    contents to appear at the top level in the navigation bar in HTML.
+    The latex toctrees are hidden: toctrees inside "only" still end up
+    in the navigation bar in HTML, but hidden ones do not (see
+    includehidden in conf.py).
 
 
 .. only:: latex
 
     .. toctree::
+        :hidden:
+
+        content/plugins/index
+
+.. only:: not latex
+
+    .. toctree::
+        :maxdepth: 1
+        :caption: ViPErLEED Plugins
+
+        Overview<content/plugins/index>
+        content/plugins/using
+        content/plugins/developing
+
+
+.. only:: latex
+
+    .. toctree::
+        :hidden:
 
         content/appendix
 

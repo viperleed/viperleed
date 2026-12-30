@@ -27,6 +27,16 @@ twice will generally overwrite it.
 An exception are parameters like :ref:`SITEDEF`, which can be defined for
 different elements.
 
+Plugins may add their own parameters (see :ref:`calc_plugins`). The parameters of
+a plugin are used only if one of the backends of the plugin is selected via
+:ref:`BACKEND`. Otherwise, they are ignored, with a warning. A parameter that
+is neither known to ViPErLEED nor to any of the plugins installed is an
+error. If it belongs to a plugin, make sure that the plugin is installed, and
+that external plugins are not disabled via ``--no-plugins``.
+
+.. versionadded:: 0.16.0
+    Parameters of plugins.
+
 .. toctree::
     :maxdepth: 1
 
