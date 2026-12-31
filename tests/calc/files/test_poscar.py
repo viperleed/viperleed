@@ -8,6 +8,7 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-07-12'
 __license__ = 'GPLv3+'
 
+from functools import partial
 import io
 
 from numpy.testing import assert_allclose
@@ -27,8 +28,13 @@ from . import case_poscar_files
 _WITH_INFO = {'cases': CasePOSCARSlabs,
               'filter': exclude_tags(CaseTag.NO_INFO)}
 
+# Allow only round-off (~1e-14) from the volume, the matrix
+# inverse, and from writing with 16 decimals
+_assert_close = partial(assert_allclose, atol=1e-12, rtol=0)
 
-def _read_one_atom(scaling, coordinates='Direct\n0 0 0', c_vec='0.5 1 10'):
+
+def _read_one_atom(scaling, coordinates='Direct\n0.5 0.5 0.25',
+                   c_vec='0.5 1 10'):
     """Return a slab with a left-handed cell of 60 A^3, before scaling."""
     return poscar.read(io.StringIO(
         f'One atom\n{scaling}\n0 2 0\n3 1 0\n{c_vec}\n'
@@ -59,37 +65,40 @@ class TestPOSCARRead:
             pytest.skip('No element-resolved atom counts available')
         assert slab.n_per_elem == info.poscar.n_atoms_by_elem
 
-    # Expected cells have one vector per row. A volume of 480 A^3
-    # is eight times the one in the file, i.e., a factor of two.
-    _twice = (0, 4, 0), (6, 2, 0), (1, 2, 20)
-    _x2_y3_z4 = (0, 6, 0), (6, 3, 0), (1, 3, 40)
-
-    @parametrize(coordinates=('Direct\n0.5 0.5 0.25',
-                              'Cartesian\n1.625 1.75 2.5'))
-    @parametrize('scaling,expect_cell,expect_factor',
-                 (('2', _twice, 2),
-                  # Numbers after the first word are not factors
-                  ('2 comment 3 4', _twice, 2),
-                  ('-480', _twice, 1),
-                  ('2 3 4', _x2_y3_z4, 1)))
-    def test_scaling(self, scaling, expect_cell, expect_factor, coordinates):
-        """Check scaling of unit cell and positions as done in VASP."""
-        slab = _read_one_atom(scaling, coordinates)
-        atom, = slab
-        # Allow only round-off (~1e-14) from volume and matrix inverse
-        assert_allclose(slab.ucell.T, expect_cell, atol=1e-12, rtol=0)
-        # The copy of the original cell must be scaled too: symmetry
-        # directions are relative to it if the cell is transformed
-        assert_allclose(slab.ucell_ori.T, expect_cell, atol=1e-12, rtol=0)
-        assert_allclose(atom.pos, (0.5, 0.5, 0.25), atol=1e-12, rtol=0)
-        assert slab.poscar_scaling == expect_factor
-
     @parametrize(scaling=('', 'text', '0', 'nan', 'inf', '-inf', '1 2',
                           '1 2 3 4', '1 -2 3', '1 0 3', '1 nan 3'))
     def test_invalid_scaling(self, scaling):
         """Check complaints when the scaling line is not acceptable."""
         with pytest.raises(poscar.POSCARSyntaxError, match='scaling'):
             _read_one_atom(scaling)
+
+    # Expected cells have one vector per row. A volume of 480 A^3
+    # is eight times the one in the file, i.e., a factor of two.
+    _twice = (0, 4, 0), (6, 2, 0), (1, 2, 20)
+    _x2_y3_z4 = (0, 6, 0), (6, 3, 0), (1, 3, 40)
+    _scaling = {  # scaling line, expected cell, expected poscar_scaling
+        'one factor': ('2', _twice, 2),
+        # Numbers after the first word are not factors
+        'comment': ('2 comment 3 4', _twice, 2),
+        'volume': ('-480', _twice, 1),
+        'three factors': ('2 3 4', _x2_y3_z4, 1),
+        }
+
+    @parametrize(coordinates=('Direct\n0.5 0.5 0.25',
+                              'Cartesian\n1.625 1.75 2.5'),
+                 ids=('direct', 'cartesian'))
+    @parametrize('scaling,expect_cell,expect_factor', _scaling.values(),
+                 ids=_scaling)
+    def test_scaling(self, scaling, expect_cell, expect_factor, coordinates):
+        """Check scaling of unit cell and positions as done in VASP."""
+        slab = _read_one_atom(scaling, coordinates)
+        (atom,) = slab
+        _assert_close(slab.ucell.T, expect_cell)
+        # The copy of the original cell must be scaled too: symmetry
+        # directions are relative to it if the cell is transformed
+        _assert_close(slab.ucell_ori.T, expect_cell)
+        _assert_close(atom.pos, (0.5, 0.5, 0.25))
+        assert slab.poscar_scaling == expect_factor
 
     @parametrize(c_vec=('0.5 1 0', '0.3 0.1 1e-17'))
     def test_volume_of_flat_cell(self, c_vec):
@@ -160,6 +169,15 @@ class TestPOSCARWrite:
         written_slab = write_and_read(slab)
         symmetry.findSymmetry(written_slab, rpars)
         assert written_slab.foundplanegroup == slab.foundplanegroup
+
+    @parametrize(scaling=('-480', '2 3 4'))
+    def test_scaling_in_unit_cell(self, scaling, write_and_read):
+        """Check that a volume or three factors end up in the vectors."""
+        slab = _read_one_atom(scaling)
+        written_slab = write_and_read(slab)
+        assert written_slab.poscar_scaling == 1
+        _assert_close(written_slab.ucell, slab.ucell)
+        _assert_close(written_slab.atlist[0].pos, slab.atlist[0].pos)
 
     def test_reorder(self, poscar_with_group, write_and_read):
         """Ensure that a sorted slab is written in the same order."""
