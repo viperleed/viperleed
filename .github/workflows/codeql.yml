@@ -34,7 +34,9 @@ permissions:
 
 jobs:
   analyze:
-    name: Analyze (${{ matrix.language }})
+    # No '${{ matrix.language }}' here: GitHub adds the language to the
+    # name by itself, but would show the expression if the job is skipped.
+    name: Analyze
     # 'edited' fires also when only the title or the description of a
     # pull request change: analyze only if its base branch changed.
     if: github.event.action != 'edited' || github.event.changes.base
