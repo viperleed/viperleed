@@ -180,8 +180,8 @@ class AboutViPErLEED(qtw.QWidget):
     @staticmethod
     def _find_report_url(dist):
         """Return the URL of DistributionInfo `dist` for problems."""
-        return (dist.find_url(_REPORT_URL_LABELS)
-                or dist.find_url(('homepage',)))
+        return (dist.find_url(*_REPORT_URL_LABELS)
+                or dist.find_url('homepage'))
 
     def _fit_to_screens(self):
         """Resize this dialog to fit into all screens.

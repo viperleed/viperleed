@@ -387,7 +387,13 @@ class TestDistributionInfo:
                 'Bug-Tracker': 'tracker',
                 'Issues': 'issues'}
         info = DistributionInfo(_PLUGIN, '1.0', urls=urls)
-        assert info.find_url(labels) == expect
+        assert info.find_url(*labels) == expect
+
+    def test_find_url_no_labels(self):
+        """Check that at least one label is needed to find a URL."""
+        info = DistributionInfo(_PLUGIN, '1.0')
+        with pytest.raises(TypeError):
+            info.find_url()  # pylint: disable=no-value-for-parameter
 
     def test_from_distribution(self, env):
         """Check the information read from the metadata."""

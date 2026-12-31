@@ -133,7 +133,7 @@ class DistributionInfo:
         It is the first of the URLs labelled 'Documentation' or 'Docs',
         ignoring case, punctuation, and white space (see find_url).
         """
-        return self.find_url(_DOCUMENTATION_URL_LABELS)
+        return self.find_url(*_DOCUMENTATION_URL_LABELS)
 
     @property
     def is_core(self):
@@ -164,8 +164,8 @@ class DistributionInfo:
                    authors=', '.join(a for a in authors if a),
                    urls=urls)
 
-    def find_url(self, labels):
-        """Return the first URL whose label is one of `labels`.
+    def find_url(self, label, *more_labels):
+        """Return the first URL that has one of the labels given.
 
         Labels of URLs are free text. They are compared after removing
         all characters that are not letters or digits, and converting
@@ -176,19 +176,21 @@ class DistributionInfo:
 
         Parameters
         ----------
-        labels : Iterable of str
-            The normalized labels of the URLs wanted.
+        label, *more_labels : str
+            The normalized labels that the URL wanted may have. The
+            order in which they are given does not matter: none has
+            priority over the others.
 
         Returns
         -------
         url : str
             The first of self.urls, in the order of the metadata, whose
-            normalized label is one of `labels`. An empty string if
-            there is none.
+            normalized label is `label` or one of `more_labels`. An
+            empty string if there is none.
         """
-        labels = set(labels)
-        for label, url in self.urls.items():
-            if _normalize_url_label(label) in labels:
+        labels = {label, *more_labels}
+        for url_label, url in self.urls.items():
+            if _normalize_url_label(url_label) in labels:
                 return url
         return ''
 
