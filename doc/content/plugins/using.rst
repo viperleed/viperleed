@@ -26,7 +26,8 @@ Windows that plugins add to the graphical user interface appear as buttons in
 the window that opens when starting it (see :ref:`viperleed gui<cli_gui>`),
 after those of ViPErLEED itself. If a window cannot be loaded, its button is
 disabled, and its tooltip says why. The :guilabel:`About` menu of a window of
-an external plugin says which plugin provides the window, and where to report
+an external plugin says which plugin provides the window, where its
+documentation is (if the plugin gives a URL for it), and where to report
 problems.
 
 ViPErLEED skips (with a warning in the log) extensions that cannot be loaded,
@@ -54,8 +55,9 @@ extensions are neither used nor imported, and they are listed as skipped by
 Listing the installed plugins
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-To see which extensions ViPErLEED finds, which package provides them, and
-which ones are skipped (and why), run
+To see which extensions ViPErLEED finds, which package provides them, which
+ones are skipped (and why), and where the packages that provide them are
+documented, run
 
 .. code-block:: bash
 
@@ -70,7 +72,10 @@ For example
         gui.window.editor = some_plugin.gui:Editor
             from some-plugin 1.0 (external)
             loaded
-        gui.window.plotter = some_plugin.gui:Plotter
+        gui.window.pattern_simulator = viperleed.gui.leedsim.mainwindow_old:LEEDPatternSimulator
+            from viperleed 0.16.0 (core)
+            loaded
+        gui.window.plotter = some_plugin.plotter:Plotter
             from some-plugin 1.0 (external)
             load failed: ModuleNotFoundError: No module named 'pyqtgraph'
     Skipped extensions:
@@ -80,7 +85,13 @@ For example
         gui.window.viewer = some_plugin.gui:Viewer
             from some-plugin 1.0 (external)
             skipped: keys differ only in case: 'gui.window.Viewer', 'gui.window.viewer'
+    Documentation:
+        some-plugin: https://example.org/some-plugin/docs
+        viperleed: https://www.viperleed.org
 
+The last part lists, once, each package that gives the URL of its
+documentation in its metadata, with the URL (here, ``other-plugin`` gives
+none).
 Pass ``--prefix`` to list only some of the extensions (e.g.,
 ``--prefix calc.backend``), ``--load`` to also import each extension and
 report those that cannot be loaded, and ``--no-plugins`` to see what is

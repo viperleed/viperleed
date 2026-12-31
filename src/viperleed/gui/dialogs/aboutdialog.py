@@ -31,7 +31,7 @@ from viperleed.gui.widgets.lib import logo_one_line
 _MAX_SCREEN_FRACTION = 0.9
 
 # Labels of Project-URL metadata that point to where problems should
-# be reported, normalized (lowercase, alphanumeric only)
+# be reported, normalized (see DistributionInfo.find_url)
 _REPORT_URL_LABELS = (
     'bugreports',
     'bugs',
@@ -48,7 +48,8 @@ class AboutViPErLEED(qtw.QWidget):
 
     Windows of external plugins get a separate section, above the
     information about ViPErLEED, stating which plugin provides them,
-    that the plugin is not part of ViPErLEED core, and where to report
+    that the plugin is not part of ViPErLEED core, where its
+    documentation is (if it gives a URL for it), and where to report
     problems. The two sections are then separated by a line, and each
     starts with a title. The text scrolls if the dialog would be taller
     than a fraction of the shortest screen, while the logo and the
@@ -177,13 +178,10 @@ class AboutViPErLEED(qtw.QWidget):
         self._close_btn.clicked.connect(self.close)
 
     @staticmethod
-    def _find_report_url(urls):
-        """Return the URL in `urls` where to report problems."""
-        for label, url in urls.items():
-            normalized = ''.join(c for c in label.lower() if c.isalnum())
-            if normalized in _REPORT_URL_LABELS:
-                return url
-        return urls.get('Homepage', '')
+    def _find_report_url(dist):
+        """Return the URL of DistributionInfo `dist` for problems."""
+        return (dist.find_url(*_REPORT_URL_LABELS)
+                or dist.find_url('homepage'))
 
     def _fit_to_screens(self):
         """Resize this dialog to fit into all screens.
@@ -315,7 +313,11 @@ class AboutViPErLEED(qtw.QWidget):
         if dist.authors:
             text += f', by {html.escape(dist.authors)}'
         text += f'. {not_core} '
-        url = self._find_report_url(dist.urls)
+        docs = html.escape(dist.documentation_url)
+        if docs:
+            text += (f'The documentation of {name} is at '
+                     f'<a href="{docs}">{docs}</a>. ')
+        url = self._find_report_url(dist)
         if url:
             url = html.escape(url)
             text += f'Please report problems at <a href="{url}">{url}</a>.'

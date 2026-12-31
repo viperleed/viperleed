@@ -308,11 +308,14 @@ class ParameterInterpreter(InterpreterBase):
         interpreter = self._get_plugin_interpreters().get(plugin)
         if interpreter is None:
             distribution = get_plugin_distribution(plugin)
+            docs = distribution.documentation_url
+            docs = (f' See the documentation of {distribution.name} at '
+                    f'{docs}.' if docs else '')
             _LOGGER.warning(
                 f'PARAMETERS file: {param} is ignored. It is a parameter of '
                 f'plugin {plugin!r} (from {distribution}), but none of the '
                 'backends of this plugin is selected. Select one via '
-                'BACKEND <role> = <name>.'
+                f'BACKEND <role> = <name>.{docs}'
                 )
             self.rpars.setHaltingLevel(1)
             return

@@ -64,6 +64,14 @@ LOGGER = logging.getLogger(__name__)
 PLUGIN_CODE_EXCEPTIONS = (Exception, SystemExit)
 
 _CORE_DISTRIBUTION = 'viperleed'
+# Labels of Project-URL metadata that point to the documentation of a
+# distribution, normalized (see DistributionInfo.find_url). They are
+# the 'documentation' well-known labels of the Python packaging
+# specification "Well-known Project URLs in Metadata".
+_DOCUMENTATION_URL_LABELS = (
+    'docs',
+    'documentation',
+    )
 # Keys keep their case: they are the names of entry points, which
 # are case sensitive, and are reported as the plugin wrote them.
 # Keys differing only in case clash, though (see _Registry), as
@@ -109,7 +117,7 @@ class DistributionInfo:
         May be empty.
     urls : dict
         The URLs of the distribution, keyed by their label (e.g.,
-        'Homepage', 'Issues'). May be empty.
+        'Homepage', 'Issues'). May be empty. See also find_url.
     """
 
     name: str
@@ -117,6 +125,15 @@ class DistributionInfo:
     summary: str = ''
     authors: str = ''
     urls: dict = field(default_factory=dict, compare=False, hash=False)
+
+    @property
+    def documentation_url(self):
+        """Return the URL of the documentation, or an empty string.
+
+        It is the first of the URLs labelled 'Documentation' or 'Docs',
+        ignoring case, punctuation, and white space (see find_url).
+        """
+        return self.find_url(*_DOCUMENTATION_URL_LABELS)
 
     @property
     def is_core(self):
@@ -146,6 +163,36 @@ class DistributionInfo:
                    summary=metadata.get('Summary') or '',
                    authors=', '.join(a for a in authors if a),
                    urls=urls)
+
+    def find_url(self, label, *more_labels):
+        """Return the first URL that has one of the labels given.
+
+        Labels of URLs are free text. They are compared after removing
+        all characters that are not letters or digits, and converting
+        to lowercase. For example, 'Bug Tracker', 'bug-tracker', and
+        'BugTracker' all become 'bugtracker'. For ASCII labels, this is
+        the normalization of the Python packaging specification
+        "Well-known Project URLs in Metadata".
+
+        Parameters
+        ----------
+        label, *more_labels : str
+            The normalized labels that the URL wanted may have. The
+            order in which they are given does not matter: none has
+            priority over the others.
+
+        Returns
+        -------
+        url : str
+            The first of self.urls, in the order of the metadata, whose
+            normalized label is `label` or one of `more_labels`. An
+            empty string if there is none.
+        """
+        labels = {label, *more_labels}
+        for url_label, url in self.urls.items():
+            if _normalize_url_label(url_label) in labels:
+                return url
+        return ''
 
 
 class Extension:
@@ -285,6 +332,11 @@ def _is_subclass(obj, base):
 def _normalize(dist_name):
     """Return a normalized version of `dist_name` as per PEP 503."""
     return re.sub(r'[-_.]+', '-', dist_name).lower()
+
+
+def _normalize_url_label(label):
+    """Return `label` in lowercase, with only letters and digits."""
+    return ''.join(c for c in label.lower() if c.isalnum())
 
 
 def _skipped_sort_key(skipped):

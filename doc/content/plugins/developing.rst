@@ -99,6 +99,11 @@ example:
     Issues = 'https://example.org/my-plugin/issues'
 
 ViPErLEED reads it, like the other URLs, from the metadata of your package.
+It shows the URL to users in the output of
+:ref:`viperleed plugins<list_plugins>`, in the :guilabel:`About` dialog of
+your :ref:`windows<plugin_gui_windows>`, and in the warning that your
+:ref:`parameters<plugin_calc_parameters>` are ignored because none of your
+backends is selected.
 
 The documentation of the plugins developed by the ViPErLEED developers
 (e.g., viperleed-jax) is published together with these pages, as a
@@ -452,7 +457,9 @@ one of the backends of the package is selected.
 
 The parameters of a plugin are used only if, for at least one role, the
 backend selected via :ref:`BACKEND` comes from the same Python package as the
-``PluginParameters`` subclass. Otherwise, they are ignored with a warning.
+``PluginParameters`` subclass. Otherwise, they are ignored with a warning,
+which gives the URL of the documentation of your package (labelled
+``Documentation`` or ``Docs``), if any.
 Parameters of plugins that clash with a parameter of ViPErLEED (also with
 one that ViPErLEED no longer has, which stays reserved), or with a parameter
 of another plugin (by name or by alias), are skipped with a warning,
@@ -503,8 +510,10 @@ Your class may define the following class attributes:
 Every window has an :guilabel:`About` menu. For windows of external plugins,
 it shows, separately from the information about ViPErLEED itself, which plugin
 provides the window (name, version, and authors, from the metadata of your
-package), that it is not part of ViPErLEED, and where to report problems: the
-URL labelled ``Issues`` (or ``Bug Tracker``, ...), or ``Homepage``. Your
+package), that it is not part of ViPErLEED, where its documentation is (the
+URL labelled ``Documentation``, or ``Docs``, if any), and where to report
+problems: the URL labelled ``Issues`` (or ``Bug Tracker``, ...), or
+``Homepage``. Labels are compared ignoring case, spaces, and punctuation. Your
 ``about_text`` goes there too. The text of the dialog scrolls if it does not
 fit into the screen.
 

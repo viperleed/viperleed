@@ -13,6 +13,7 @@ from pytest_cases import parametrize
 from viperleed.plugins.api import DistributionInfo
 
 _MODULE = 'viperleed.gui.dialogs.aboutdialog'
+_DOCS = 'https://example.org/docs'
 _ISSUES = 'https://example.org/issues'
 _HOME = 'https://example.org'
 
@@ -39,9 +40,15 @@ def fixture_module(import_with_qt):
 class TestAboutViPErLEED:
     """Tests for the AboutViPErLEED dialog."""
 
+    _documentation = {  # urls, expected documentation URL
+        'docs': ({'Issues': _ISSUES, 'docs': _DOCS}, _DOCS),
+        'documentation': ({'Documentation': _DOCS, 'Issues': _ISSUES}, _DOCS),
+        'none': ({'Homepage': _HOME, 'Issues': _ISSUES}, ''),
+        }
     _report_urls = {
         'bug tracker': ({'Homepage': _HOME, 'Bug Tracker': _ISSUES}, _ISSUES),
         'homepage': ({'Homepage': _HOME, 'Source': 'src'}, _HOME),
+        'homepage case': ({'homepage': _HOME, 'Docs': _DOCS}, _HOME),
         'issues': ({'Issues': _ISSUES, 'Homepage': _HOME}, _ISSUES),
         'none': ({'Source': 'src'}, ''),
         }
@@ -116,6 +123,21 @@ class TestAboutViPErLEED:
         assert 'Some <b>extra</b> text' in text
         assert '<b>External plugin: fake-plugin</b>' in text
         assert '<b>ViPErLEED core</b>' in label_text(about, 'core_text')
+
+    @parametrize('urls,expect', _documentation.values(),
+                 ids=_documentation)
+    def test_plugin_documentation(self, urls, expect, make_about,
+                                  label_text):
+        """Check the link to the documentation of a plugin."""
+        dist = DistributionInfo('fake-plugin', '1.2', urls=urls)
+        about = make_about(external=True, distribution=dist)
+        text = label_text(about, 'plugin_text')
+        if expect:
+            assert ('The documentation of fake-plugin is at '
+                    f'<a href="{expect}">{expect}</a>.') in text
+        else:
+            assert 'documentation' not in text
+        assert f'href="{_ISSUES}"' in text  # Still there
 
     @parametrize('urls,expect', _report_urls.values(), ids=_report_urls)
     def test_plugin_report_url(self, urls, expect, make_about, label_text):

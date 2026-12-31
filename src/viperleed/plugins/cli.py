@@ -2,7 +2,8 @@
 
 Defines the PluginsCLI class, the command-line interface that lists
 the extensions to ViPErLEED found in the installed distributions,
-both from core and from external plugins.
+both from core and from external plugins, and where the distributions
+that provide them are documented.
 """
 
 __authors__ = (
@@ -61,6 +62,9 @@ class PluginsCLI(ViPErLEEDCLI, cli_name='plugins',
         for skipped_extension in skipped:
             self._print_extension(skipped_extension.extension)
             print(f'{_INDENT*2}skipped: {skipped_extension.reason}')
+        self._print_documentation_urls(
+            (*found, *(s.extension for s in skipped))
+            )
         return LOAD_FAILED if any_failed else 0
 
     def add_parser_arguments(self, parser):
@@ -79,6 +83,34 @@ class PluginsCLI(ViPErLEEDCLI, cli_name='plugins',
                   'that cannot be loaded'),
             action='store_true',
             )
+
+    @staticmethod
+    def _print_documentation_urls(extensions):
+        """Print where the providers of `extensions` are documented.
+
+        Each distribution that provides some of `extensions`, and that
+        gives the URL of its documentation in its metadata, is listed
+        once, with the URL. Nothing is printed if there is none.
+
+        Parameters
+        ----------
+        extensions : Iterable of Extension
+            The extensions whose providers should be listed.
+
+        Returns
+        -------
+        None.
+        """
+        urls = {}  # {distribution name: documentation URL}
+        for extension in extensions:
+            distribution = extension.distribution
+            url = distribution.documentation_url
+            if url:
+                urls.setdefault(distribution.name, url)
+        if urls:
+            print('Documentation:')
+        for name in sorted(urls, key=str.casefold):
+            print(f'{_INDENT}{name}: {urls[name]}')
 
     @staticmethod
     def _print_extension(extension):
