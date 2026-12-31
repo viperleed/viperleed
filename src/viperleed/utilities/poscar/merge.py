@@ -136,9 +136,7 @@ class MergePoscarsCLI(_PoscarStreamCLI, cli_name='merge'):
     def process_slab(self, slabs, args):
         """Merge slabs into a new one."""
         try:
-            return merge_slabs(slabs,
-                               check_collisions=True,
-                               eps=args.eps_collision)
+            return merge_slabs(slabs, eps=args.eps_collision)
         except AtomsTooCloseError:
             self.parser.error('Cannot merge: some atoms are closer than '
                               f'{args.eps_collision} angstrom.')
@@ -149,13 +147,10 @@ class MergePoscarsCLI(_PoscarStreamCLI, cli_name='merge'):
         slabs = [poscar.read(file) for file in args.files]
 
         # Check that all pairs of unit cells match within the tolerance
-        for i, slab in enumerate(slabs[:-1]):
-            this_ucell = slab.ucell
-            other_ucells = [other_slab.ucell for other_slab in slabs[i:]]
-            if not np.allclose(other_ucells, this_ucell,
-                               atol=args.eps_cell, rtol=0):
-                self.parser.error('Files do not have the same unit cell. '
-                                  'Use --eps-cell to increase tolerance.')
+        max_difference = np.ptp([slab.ucell for slab in slabs], axis=0)
+        if not np.all(max_difference <= args.eps_cell):
+            self.parser.error('Files do not have the same unit cell. '
+                              'Use --eps-cell to increase tolerance.')
         return slabs
 
 

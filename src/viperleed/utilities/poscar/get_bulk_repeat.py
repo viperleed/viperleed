@@ -38,17 +38,14 @@ _BULK_DIST_SMALL = 0.7
 
 def ask_user_bulk_cut():
     """Return a valid fractional cut position after asking the user."""
-    cut = -1.0
-    while cut < 0:
+    while True:
         cutstr = input('Enter c value at which bulk starts: ')
         if not cutstr:
             continue
         try:
-            cut = float_in_zero_one(cutstr)
+            return float_in_zero_one(cutstr)
         except ArgumentTypeError as exc:
             print(f'Invalid c value: {exc}')
-    return cut
-
 
 
 def ask_user_confirmation_to_cut(bulk_interlayer, bulk_cuts):
@@ -56,34 +53,29 @@ def ask_user_confirmation_to_cut(bulk_interlayer, bulk_cuts):
     if not _BULK_DIST_SMALL < bulk_interlayer < _BULK_DIST_ENOUGH:
         return
 
-    dec = None
-    while dec is None:
+    while True:
         reply = input('Cutting the bulk into two layers is possible '
                       f'with a spacing of {round(bulk_interlayer, 2)} A. '
                       'Proceed? (y/[n]): ')
         reply = reply.lower()
+        if reply.startswith('y'):
+            return
         if not reply or reply.startswith('n'):
-            dec = False
-        elif reply.startswith('y'):
-            dec = True
-    if not dec:
-        bulk_cuts.pop()  # Keep only the top one
+            bulk_cuts.pop()  # Keep only the top one
+            return
 
 
 def ask_user_symmetry_eps():
     """Return tolerance for symmetry search after asking the user."""
-    eps = -1.0
-    while eps < 0:
+    while True:
         reply = input('Enter tolerances for symmetry search '
                       '(Default: [0.1 A]): ')
         if not reply:
-            eps = 0.1
-            break
+            return 0.1
         try:
-            eps = positive_float(reply)
+            return positive_float(reply)
         except ArgumentTypeError as exc:
             print(f'Invalid tolerance: {exc}')
-    return eps
 
 
 def print_utility_description():
@@ -97,19 +89,16 @@ def print_utility_description():
 
 def read_user_poscar():
     """Return a Slab read from a POSCAR file after asking the user."""
-    # read the POSCAR file
-    filename = ''
-    while not filename:
-        filename = input('Enter POSCAR file name (Default: [POSCAR]): ')
-        if not filename:
-            filename = 'POSCAR'
+    while True:
+        filename = (input('Enter POSCAR file name (Default: [POSCAR]): ')
+                    or 'POSCAR')
         try:
             slab = poscar.read(filename=filename)
         except FileNotFoundError:
             print(f'File {filename} not found.')
-            filename = ''
-    print('Slab POSCAR was read successfully.')
-    return slab
+        else:
+            print('Slab POSCAR was read successfully.')
+            return slab
 
 
 def _minimal_bulk_cuts(slab, rpars, cut):

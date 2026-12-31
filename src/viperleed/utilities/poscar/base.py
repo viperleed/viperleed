@@ -348,7 +348,14 @@ class _RemoveAtomsCLI(_PoscarStreamCLI, ABC, cli_name=None):
         modified_slab.atlist.clear()
         modified_slab.atlist.extend(atoms)
         modified_slab.update_element_count()
+        n_deleted = slab.n_atoms - modified_slab.n_atoms
+        self.get_logger().debug(f'Deleted {n_deleted} atoms '
+                                f'{self.format_removed_range(args)}.')
         return modified_slab
+
+    @abstractmethod
+    def format_removed_range(self, args):
+        """Return a description of where atoms are removed."""
 
     @abstractmethod
     def select_surviving_atoms(self, slab, args):

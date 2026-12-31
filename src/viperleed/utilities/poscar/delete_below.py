@@ -26,13 +26,9 @@ class DeleteBelowCLI(_RemoveAtomsCLI, cli_name='delete_below'):
             type=float_in_zero_one,
             )
 
-    def process_slab(self, slab, args):
-        """Remove atoms below the c fraction specified in the CLI."""
-        modified_slab = super().process_slab(slab, args)
-        logger = self.get_logger()
-        logger.debug(f'Deleted {slab.n_atoms - modified_slab.n_atoms} '
-                     f'atoms at c < {args.c}.')
-        return modified_slab
+    def format_removed_range(self, args):
+        """Return the range of c fractions that is removed."""
+        return f'at c < {args.c}'
 
     def select_surviving_atoms(self, slab, args):
         """Return atoms of slab with c position of at least args.c."""
