@@ -2,10 +2,14 @@
 
 Fixtures
 --------
-make_slab_from_positions
-    Build a single-element slab from prescribed fractional coordinates.
+check_cli_error
+    Check the message and exit code of a utility for wrong arguments.
 poscar_stream
     Mimic users piping a POSCAR file to sys.stdin.
+run_cli
+    Run a utility and return the path to its output file.
+write_poscar
+    Write a POSCAR file with the given atoms and unit cell.
 """
 
 __authors__ = (
@@ -17,44 +21,56 @@ __license__ = 'GPLv3+'
 
 import io
 
+import pytest
 from pytest_cases import fixture
 
-from viperleed.calc.files import poscar
+from .helpers import poscar_contents
 
 
-@fixture
-def make_slab_from_positions():
-    """Return a factory for slabs with explicitly specified geometry."""
+@fixture(name='check_cli_error')
+def factory_check_cli_error(tmp_path, capsys):
+    """Return a function that checks that a utility reports an error."""
 
-    def _make(
-        element, positions, c_vector=(0, 0, 10), *,
-        a_vector=(2, 0, 0), b_vector=(0, 2, 0)
-    ):
-        # Use the POSCAR reader so atom numbering and Cartesian origins
-        # are initialized as they are for the command-line utilities.
-        cell_lines = '\n'.join(
-            ' '.join(map(str, vector))
-            for vector in (a_vector, b_vector, c_vector)
-            )
-        coordinates = '\n'.join(' '.join(map(str, pos)) for pos in positions)
-        contents = (
-            'Manufactured slab\n'
-            '1.0\n'
-            f'{cell_lines}\n'
-            f'{element}\n'
-            f'{len(positions)}\n'
-            'Direct\n'
-            f'{coordinates}\n'
-            )
-        return poscar.read(io.StringIO(contents))
+    def _check(cli_class, message, *args):
+        output_file = tmp_path / 'POSCAR_not_written'
+        # The output goes first, as args may contain '--'
+        with pytest.raises(SystemExit) as exc:
+            cli_class()(['-o', str(output_file), *map(str, args)])
+        assert exc.value.code == 2
+        assert message in capsys.readouterr().err
+        assert not output_file.exists()
 
-    return _make
+    return _check
+
+
+@fixture(name='run_cli')
+def factory_run_cli(tmp_path):
+    """Return a function that runs a utility, and returns its output file."""
+
+    def _run(cli_class, *args):
+        output_file = tmp_path / 'POSCAR_out'
+        assert cli_class()(['-o', str(output_file), *map(str, args)]) == 0
+        return output_file
+
+    return _run
 
 
 @fixture
 def poscar_stream(mocker, poscars_path):
-    """Replace sys.stdin with a readable stream read from a POSCAR file."""
+    """Replace sys.stdin with a stream read from a POSCAR file."""
     def _patch(poscar_name):
         poscar_file = poscars_path/poscar_name
         return mocker.patch('sys.stdin', io.StringIO(poscar_file.read_text()))
     return _patch
+
+
+@fixture(name='write_poscar')
+def factory_write_poscar(tmp_path):
+    """Return a function that writes poscar_contents to a file."""
+
+    def _write(*args, **kwargs):
+        path = tmp_path / kwargs.pop('name', 'POSCAR_in')
+        path.write_text(poscar_contents(*args, **kwargs), encoding='utf-8')
+        return path
+
+    return _write

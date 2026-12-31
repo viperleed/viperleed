@@ -15,7 +15,6 @@ __created__ = '2026-12-22'
 __license__ = 'GPLv3+'
 
 import numpy as np
-import pytest
 from pytest_cases import fixture, parametrize
 
 from viperleed.calc import symmetry
@@ -50,20 +49,6 @@ def _read(path):
     return path.read_text(encoding='utf-8').splitlines()[1:]
 
 
-def _run_cli(args, output_file):
-    """Run enforce_symmetry, writing to `output_file`."""
-    assert SymmetrizeSlabCLI()([*args, '-o', str(output_file)]) == 0
-
-
-def _run_cli_error(args, output_file, capsys):
-    """Run enforce_symmetry expecting a usage error; return its message."""
-    with pytest.raises(SystemExit) as exc:
-        SymmetrizeSlabCLI()([*args, '-o', str(output_file)])
-    assert exc.value.code == 2
-    assert not output_file.exists()
-    return capsys.readouterr().err
-
-
 def _write_reference(input_file, output_file, plane_group):
     """Symmetrize `input_file` as calc does for SYMMETRY_FIX."""
     slab = poscar.read(input_file)
@@ -83,33 +68,31 @@ class TestAcuteCell:
     [1 1] becomes [-1 1], and [1 -1] becomes [1 1].
     """
 
-    @fixture(name='write_poscar')
-    def fixture_write_poscar(self, tmp_path):
-        """Return a function that writes a slab with Ag at (0, 0), and O."""
+    @fixture(name='write_acute')
+    def fixture_write_acute(self, write_poscar):
+        """Return a function that writes a slab of Ag at (0, 0) and O."""
 
         def _write(oxygen_xy):
-            path = tmp_path / 'POSCAR_in'
             angle = np.radians(70)
-            b_vector = 3 * np.array([np.cos(angle), np.sin(angle)])
-            path.write_text(
-                'Acute\n1.0\n3 0 0\n{:.16f} {:.16f} 0\n0 0 20\nAg O\n1 1\n'
-                'Direct\n0 0 0.5\n{} {} 0.6\n'.format(*b_vector, *oxygen_xy),
-                encoding='utf-8',
+            return write_poscar(
+                {'Ag': [(0, 0, 0.5)], 'O': [(*oxygen_xy, 0.6)]},
+                (0, 0, 20),
+                a_vector=(3, 0, 0),
+                b_vector=(3 * np.cos(angle), 3 * np.sin(angle), 0),
             )
-            return path
 
         return _write
 
-    def test_mirror_along_direction(self, write_poscar, tmp_path):
+    def test_mirror_along_direction(self, write_acute, run_cli):
         """The mirror that is kept is the one along the direction."""
         # O is 0.05 A away from the centre of the cell, along [1 1].
         # This is within the default tolerance, so the group is cmm.
         # Only a mirror along [1 1] allows this displacement.
         oxygen_xy = (0.51, 0.51)
-        input_file = write_poscar(oxygen_xy)
-        output_file = tmp_path / 'POSCAR_out'
-
-        _run_cli(['-g', 'cm[1 1]', '-i', str(input_file)], output_file)
+        input_file = write_acute(oxygen_xy)
+        output_file = run_cli(
+            SymmetrizeSlabCLI, '-g', 'cm[1 1]', '-i', input_file
+        )
 
         slab = poscar.read(output_file)
         silver, oxygen = (slab.ab_cell @ atom.pos[:2] for atom in slab)
@@ -119,20 +102,20 @@ class TestAcuteCell:
         assert_allclose(distance, oxygen_xy, atol=1e-10)
 
     def test_parameters_file_not_written(
-        self, write_poscar, tmp_path, monkeypatch
+        self, write_acute, run_cli, tmp_path, monkeypatch
     ):
         """The utility does not write to the current directory."""
         monkeypatch.chdir(tmp_path)
-        input_file = write_poscar((0.3, 0.3))
-        _run_cli(['-g', 'cm[1 1]', '-i', str(input_file)], tmp_path / 'out')
+        input_file = write_acute((0.3, 0.3))
+        run_cli(SymmetrizeSlabCLI, '-g', 'cm[1 1]', '-i', input_file)
         assert not (tmp_path / 'PARAMETERS').exists()
 
-    def test_wrong_direction(self, write_poscar, tmp_path, capsys):
+    def test_wrong_direction(self, write_acute, check_cli_error):
         """Reject the detected group with the other direction."""
-        input_file = write_poscar((0.3, 0.3))  # Only mirror: [1 1]
-        args = ['-g', 'cm[1 -1]', '-i', str(input_file)]
-        error = _run_cli_error(args, tmp_path / 'POSCAR_out', capsys)
-        assert 'detected for the slab, cm[1 1].' in error
+        input_file = write_acute((0.3, 0.3))  # Only mirror: [1 1]
+        message = 'detected for the slab, cm[1 1].'
+        args = ('-g', 'cm[1 -1]', '-i', input_file)
+        check_cli_error(SymmetrizeSlabCLI, message, *args)
 
 
 class TestEnforceSymmetryCLI:
@@ -147,12 +130,11 @@ class TestEnforceSymmetryCLI:
         ),
     )
     def test_invalid_arguments(
-        self, args, message, poscars_path, tmp_path, capsys
+        self, args, message, poscars_path, check_cli_error
     ):
         """Reject malformed plane groups and tolerances."""
-        args = [*args, '-i', str(poscars_path / 'POSCAR_Ag(100)')]
-        error = _run_cli_error(args, tmp_path / 'POSCAR_out', capsys)
-        assert message in error
+        input_file = poscars_path / 'POSCAR_Ag(100)'
+        check_cli_error(SymmetrizeSlabCLI, message, *args, '-i', input_file)
 
     @parametrize(
         'poscar_name,group',
@@ -166,12 +148,12 @@ class TestEnforceSymmetryCLI:
         ),
     )
     def test_invalid_reduction(
-        self, poscar_name, group, poscars_path, tmp_path, capsys
+        self, poscar_name, group, poscars_path, check_cli_error
     ):
         """Reject groups that are not a reduction of the detected one."""
-        args = ['-g', group, '-i', str(poscars_path / poscar_name)]
-        error = _run_cli_error(args, tmp_path / 'POSCAR_out', capsys)
-        assert f'Cannot enforce plane group {group}' in error
+        message = f'Cannot enforce plane group {group}'
+        args = ('-g', group, '-i', poscars_path / poscar_name)
+        check_cli_error(SymmetrizeSlabCLI, message, *args)
 
     @parametrize(
         'poscar_name,group',
@@ -184,32 +166,27 @@ class TestEnforceSymmetryCLI:
         ),
     )
     def test_matches_calc(
-        self, poscar_name, group, poscars_path, tmp_path, draws
-    ):
+        self, poscar_name, group, poscars_path, tmp_path, draws, run_cli
+    ):  # pylint: disable=too-many-arguments
         """The output is what calc gives with the same SYMMETRY_FIX."""
         rattled = _rattle(
             poscars_path / poscar_name, tmp_path / 'POSCAR_in', draws[0].rng
         )
-        output_file = tmp_path / 'POSCAR_out'
         expected_file = tmp_path / 'POSCAR_expected'
         _write_reference(rattled, expected_file, group or '')
 
         group_args = ['-g', group] if group else []
-        _run_cli([*group_args, '-i', str(rattled)], output_file)
-
+        output_file = run_cli(SymmetrizeSlabCLI, *group_args, '-i', rattled)
         assert _read(output_file) == _read(expected_file)
 
-    def test_p1_keeps_unit_cell(self, make_slab_from_positions, tmp_path):
+    def test_p1_keeps_unit_cell(self, write_poscar, run_cli):
         """Without symmetry, a cell that could be reduced is kept."""
-        slab = make_slab_from_positions(
-            'Ag', [(0, 0, 0.5)], a_vector=(4, 0, 0), b_vector=(-4, 5.5, 0)
+        input_file = write_poscar(
+            {'Ag': [(0, 0, 0.5)]}, a_vector=(4, 0, 0), b_vector=(-4, 5.5, 0)
         )
-        input_file = tmp_path / 'POSCAR_in'
-        output_file = tmp_path / 'POSCAR_out'
-        poscar.write(slab, input_file)
-        _run_cli(['-g', 'p1', '-i', str(input_file)], output_file)
+        output_file = run_cli(SymmetrizeSlabCLI, '-g', 'p1', '-i', input_file)
         ab_cell = poscar.read(output_file).ab_cell
-        assert_allclose(ab_cell, slab.ab_cell, atol=1e-10)
+        assert_allclose(ab_cell.T, [(4, 0), (-4, 5.5)], atol=1e-10)
 
     @parametrize(
         'args,expected',
@@ -218,12 +195,12 @@ class TestEnforceSymmetryCLI:
             (['-e', '0.05', '--symmetry-eps-z', '0.02'], (0.05, 0.02)),
         ),
     )
-    def test_tolerances(self, args, expected, poscars_path, tmp_path, mocker):
+    def test_tolerances(self, args, expected, poscars_path, run_cli, mocker):
         """Pass the tolerances to calc, as SYMMETRY_EPS does."""
         find = mocker.spy(symmetry, 'findSymmetry')
         input_file = poscars_path / 'POSCAR_Ag(100)'
 
-        _run_cli([*args, '-i', str(input_file)], tmp_path / 'POSCAR_out')
+        run_cli(SymmetrizeSlabCLI, *args, '-i', input_file)
 
         # call_args.args needs Python >= 3.8; index for Python 3.7.
         (_, rpars), _ = find.call_args

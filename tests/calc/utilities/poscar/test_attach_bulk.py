@@ -11,30 +11,28 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from pytest_cases import fixture, parametrize, parametrize_with_cases
+from pytest_cases import fixture, parametrize
 
-from tests.calc.poscar_slabs import CasePOSCARSlabs
-from tests.calc.tags import CaseTag as Tag
 from viperleed.calc.files import poscar
 from viperleed.utilities.poscar.attach_bulk import AttachBulkCLI, _attach_bulk
 
-from .helpers import assert_allclose, cartesian_positions
+from .helpers import (
+    assert_allclose,
+    cartesian_positions,
+    make_slab,
+    with_bulk_properties,
+)
 
 _MODULE = 'viperleed.utilities.poscar.attach_bulk'
 
 
-@fixture(name='make_slab_and_bulk')
-def factory_make_slab_and_bulk(make_slab_from_positions):
-    """Return a factory for a one-atom Ag slab and one-atom O bulk."""
-
-    def _make(bulk_c_vector=(0, 0, 2), **bulk_ab_vectors):
-        slab = make_slab_from_positions('Ag', [(0.2, 0.3, 0.6)])
-        bulk = make_slab_from_positions(
-            'O', [(0.7, 0.3, 0.4)], bulk_c_vector, **bulk_ab_vectors
-        )
-        return slab, bulk
-
-    return _make
+def _make_slab_and_bulk(bulk_c_vector=(0, 0, 2), **bulk_ab_vectors):
+    """Return a slab with one Ag atom, and a bulk with one O atom."""
+    slab = make_slab({'Ag': [(0.2, 0.3, 0.6)]})
+    bulk = make_slab(
+        {'O': [(0.7, 0.3, 0.4)]}, bulk_c_vector, **bulk_ab_vectors
+    )
+    return slab, bulk
 
 
 class TestAttachBulk:
@@ -44,21 +42,18 @@ class TestAttachBulk:
         bulk_c_vector=((0, 0, -10), (0, 0, -2), (1, 0, -2)),
         ids=('singular', 'antiparallel', 'tilted'),
     )
-    def test_bulk_c_on_other_side_of_ab_plane(
-        self, bulk_c_vector, make_slab_and_bulk
-    ):
+    def test_bulk_c_on_other_side_of_ab_plane(self, bulk_c_vector):
         """Reject bulk c vectors that could cancel the slab c vector."""
         # The slab has c = (0, 0, 10). The sum of the c vectors would
         # be zero for (0, 0, -10). The others would flip the stacking.
-        slab, bulk = make_slab_and_bulk(bulk_c_vector=bulk_c_vector)
+        slab, bulk = _make_slab_and_bulk(bulk_c_vector=bulk_c_vector)
         with pytest.raises(ValueError, match='same side of the a-b plane'):
             _attach_bulk(slab, bulk)
 
-    @parametrize_with_cases(
-        'slab,rpars,info', cases=CasePOSCARSlabs, has_tag=Tag.BULK_PROPERTIES
-    )
-    def test_existing_poscar(self, slab, rpars, info):
+    @with_bulk_properties
+    def test_existing_poscar(self, test_case):
         """Attach one more bulk repeat to a slab read from file."""
+        slab, rpars, info = test_case
         # The minimal bulk cell may be smaller than the one of the slab
         rpars.SUPERLATTICE = np.identity(2)
         bulk = slab.make_bulk_slab(rpars)
@@ -90,9 +85,9 @@ class TestAttachBulk:
         assert_allclose(cartesian_positions(combined), positions[order])
 
     @parametrize(x_shift=(0, 1), ids=('orthogonal', 'tilted'))
-    def test_geometry(self, x_shift, make_slab_and_bulk):
+    def test_geometry(self, x_shift):
         """The bulk stays in place, and the slab moves by the bulk c."""
-        slab, bulk = make_slab_and_bulk(bulk_c_vector=(x_shift, 0, 2))
+        slab, bulk = _make_slab_and_bulk(bulk_c_vector=(x_shift, 0, 2))
         combined = _attach_bulk(slab, bulk)
         # The c vector of the slab is (0, 0, 10)
         assert_allclose(
@@ -104,9 +99,9 @@ class TestAttachBulk:
             [(0.4 + x_shift, 0.6, 8), (1.4 + 0.4 * x_shift, 0.6, 0.8)],
         )
 
-    def test_inputs_unchanged(self, make_slab_and_bulk):
+    def test_inputs_unchanged(self):
         """Slab and bulk are not modified."""
-        inputs = make_slab_and_bulk()
+        inputs = _make_slab_and_bulk()
         copies = deepcopy(inputs)
         _attach_bulk(*inputs)
         for slab, original in zip(inputs, copies):
@@ -123,9 +118,9 @@ class TestAttachBulk:
         mismatched=({'a_vector': (2.01, 0, 0)}, {'b_vector': (0, 2.01, 0)}),
         ids=('a', 'b'),
     )
-    def test_mismatched_cells(self, mismatched, make_slab_and_bulk):
+    def test_mismatched_cells(self, mismatched):
         """Reject a bulk with a different in-plane unit cell."""
-        slab, bulk = make_slab_and_bulk(**mismatched)
+        slab, bulk = _make_slab_and_bulk(**mismatched)
         with pytest.raises(ValueError, match='not equal in a and b'):
             _attach_bulk(slab, bulk)
 
@@ -141,9 +136,9 @@ class TestAttachBulkCLI:
         mocker.patch(f'{_MODULE}.close_all_handlers')
 
     @fixture(name='write_inputs')
-    def fixture_write_inputs(self, make_slab_and_bulk):
+    def fixture_write_inputs(self):
         """Write POSCAR_slab and POSCAR_bulk to the test folder."""
-        slab, bulk = make_slab_and_bulk()
+        slab, bulk = _make_slab_and_bulk()
         poscar.write(slab, filename='POSCAR_slab')
         poscar.write(bulk, filename='POSCAR_bulk')
 
@@ -165,21 +160,21 @@ class TestAttachBulkCLI:
         assert 'Exception while reading POSCAR' in caplog.text
         assert not Path('CONTCAR').exists()
 
-    def test_mismatched_cells(self, make_slab_and_bulk, mocker, caplog):
+    def test_mismatched_cells(self, mocker, caplog):
         """Slab and bulk that do not fit together are an error."""
         mocker.patch(
             f'{_MODULE}._read_both_poscars_from_user_input',
-            return_value=make_slab_and_bulk(a_vector=(2.01, 0, 0)),
+            return_value=_make_slab_and_bulk(a_vector=(2.01, 0, 0)),
         )
         assert AttachBulkCLI()([]) == 2
         assert 'not equal in a and b' in caplog.text
         assert not Path('CONTCAR').exists()
 
-    def test_write_failure(self, make_slab_and_bulk, mocker, caplog):
+    def test_write_failure(self, mocker, caplog):
         """Failing to write the POSCAR is an error."""
         mocker.patch(
             f'{_MODULE}._read_both_poscars_from_user_input',
-            return_value=make_slab_and_bulk(),
+            return_value=_make_slab_and_bulk(),
         )
         mocker.patch(f'{_MODULE}.poscar.write', side_effect=OSError)
         assert AttachBulkCLI()([]) == 2

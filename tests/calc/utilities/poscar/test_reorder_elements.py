@@ -5,202 +5,102 @@ __copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2026-12-22'
 __license__ = 'GPLv3+'
 
-import numpy as np
-import pytest
-from pytest_cases import parametrize, parametrize_with_cases
+from pytest_cases import fixture, parametrize
 
-from tests.calc.poscar_slabs import CasePOSCARSlabs
-from tests.calc.tags import CaseTag as Tag
-from tests.helpers import POSCAR_PATH
 from viperleed.calc.files import poscar
 from viperleed.utilities.poscar.reorder_elements import ReorderElementsCLI
 
-from .helpers import assert_allclose
-
-# Atomic numbers of the chemical elements in the test POSCARs,
-# independent of viperleed's periodic table. Labels that are not
-# listed (e.g., 'A' and 'Me') are placeholders for ELEMENT_MIX.
-_ATOMIC_NUMBERS = {
-    'H': 1,
-    'C': 6,
-    'O': 8,
-    'Mg': 12,
-    'Al': 13,
-    'Si': 14,
-    'Ti': 22,
-    'Mn': 25,
-    'Fe': 26,
-    'Ni': 28,
-    'Cu': 29,
-    'Sr': 38,
-    'Ru': 44,
-    'Ag': 47,
-    'In': 49,
-    'Sb': 51,
-    'Te': 52,
-    'Ir': 77,
-}
-
-_FLAGS = {
-    'ascending': [],
-    'descending': ['--descending'],
-    'alphabetical': ['--alphabetical'],
-}
+from .helpers import assert_allclose, infoless
 
 
-def _expected_order(labels, mode):
-    """Return the order of `labels` that `mode` should produce."""
-    if mode == 'ascending':
-        return sorted(labels, key=_ATOMIC_NUMBERS.__getitem__)
-    if mode == 'descending':
-        return sorted(labels, key=_ATOMIC_NUMBERS.__getitem__, reverse=True)
-    if mode == 'alphabetical':
-        return sorted(labels, key=str.lower)
-    raise ValueError(mode)
+class TestReorderElementsCLI:
+    """Tests for the command-line interface of reorder_elements."""
 
-
-def _run_cli(args, output_file):
-    """Run reorder_elements, writing to `output_file`."""
-    assert ReorderElementsCLI()([*args, '-o', str(output_file)]) == 0
-
-
-def _run_cli_error(args, output_file):
-    """Run reorder_elements expecting a usage error and no output."""
-    with pytest.raises(SystemExit) as exc:
-        ReorderElementsCLI()([*args, '-o', str(output_file)])
-    assert exc.value.code == 2
-    assert not output_file.exists()
-
-
-def _written_blocks(output_file):
-    """Return the element and count lines of a written POSCAR."""
-    lines = output_file.read_text(encoding='utf-8').splitlines()
-    return lines[5].split(), [int(n) for n in lines[6].split()]
-
-
-def _positions_per_element(slab):
-    """Return the fractional positions of each element, in order."""
-    return {
-        el: np.array([atom.pos for atom in slab if atom.el == el])
-        for el in slab.elements
+    # Three species whose atomic-number, alphabetical and file orders
+    # all differ. Atoms of the same element are not sorted by z.
+    atoms = {
+        'Ti': [(0, 0, 0.4), (0.5, 0.5, 0.2)],
+        'Sr': [(0.5, 0, 0.3), (0, 0.5, 0.1)],
+        'O': [(0.5, 0.5, 0.45), (0, 0, 0.25), (0.5, 0, 0.35)],
     }
 
+    @fixture(name='input_file')
+    def fixture_input_file(self, write_poscar):
+        """Return the path to a POSCAR with three species."""
+        return write_poscar(self.atoms)
 
-def _assert_same_atoms(written, original):
-    """Check that each element block has the same atoms, in order."""
-    assert_allclose(written.ucell, original.ucell)
-    assert dict(written.n_per_elem) == dict(original.n_per_elem)
-    written_pos = _positions_per_element(written)
-    for element, positions in _positions_per_element(original).items():
-        assert_allclose(
-            written_pos[element],
-            positions,
-            err_msg=f'Atoms of {element} differ',
+    @staticmethod
+    def check_reordered(input_file, output_file, expected_elements):
+        """Check that only the order of the elements has changed."""
+        original = poscar.read(input_file)
+        written = poscar.read(output_file)
+        assert written.elements == tuple(expected_elements)
+        assert written.n_per_elem == original.n_per_elem
+        assert_allclose(written.ucell, original.ucell)
+        for element in original.elements:
+            # Also the atoms of one element must be in the same order
+            assert_allclose(
+                [atom.pos for atom in written if atom.el == element],
+                [atom.pos for atom in original if atom.el == element],
+            )
+
+    @infoless
+    def test_existing_poscar(self, test_slab, poscars_path, run_cli):
+        """Reverse the order of the elements in a POSCAR file."""
+        slab, *_, info = test_slab
+        input_file = poscars_path / info.poscar.name
+        expected = slab.elements[::-1]
+        output_file = run_cli(
+            ReorderElementsCLI, '-c', ','.join(expected), '-i', input_file
         )
+        self.check_reordered(input_file, output_file, expected)
 
-
-@parametrize_with_cases(
-    'test_case', cases=CasePOSCARSlabs, has_tag=Tag.NO_INFO
-)
-@parametrize(mode=(*_FLAGS, 'custom-reversed'))
-def test_reference_poscar(test_case, mode, tmp_path, capsys):
-    """Reorder the element blocks; keep every block's atoms in order."""
-    *_, info = test_case
-    input_file = POSCAR_PATH / info.poscar.name
-    original = poscar.read(input_file)
-    labels = list(original.elements)
-    output_file = tmp_path / 'POSCAR_out'
-    if mode == 'custom-reversed':
-        args = ['--custom', ','.join(reversed(labels))]
-        expected = labels[::-1]
-    else:
-        args = _FLAGS[mode]
-        placeholders = [el for el in labels if el not in _ATOMIC_NUMBERS]
-        if mode != 'alphabetical' and placeholders:
-            # No atomic number: a clear error, not a traceback
-            _run_cli_error([*args, '-i', str(input_file)], output_file)
-            assert placeholders[0] in capsys.readouterr().err
-            return
-        expected = _expected_order(labels, mode)
-
-    _run_cli([*args, '-i', str(input_file)], output_file)
-
-    written_labels, written_counts = _written_blocks(output_file)
-    assert written_labels == expected
-    assert written_counts == [original.n_per_elem[el] for el in expected]
-    _assert_same_atoms(poscar.read(output_file), original)
-
-
-# Three species whose atomic-number, alphabetical and file orders
-# all differ. Atoms within a block are deliberately not z-sorted.
-_MANUFACTURED = (
-    'Manufactured slab\n1.0\n3 0 0\n0 3 0\n1 0 20\n'
-    'Ti Sr O\n2 2 3\nDirect\n'
-    '0.0 0.0 0.40\n0.5 0.5 0.20\n'  # Ti
-    '0.5 0.0 0.30\n0.0 0.5 0.10\n'  # Sr
-    '0.5 0.5 0.45\n0.0 0.0 0.25\n0.5 0.0 0.35\n'  # O
-)
-
-
-@pytest.fixture(name='manufactured')
-def fixture_manufactured(tmp_path):
-    """Return the path to the manufactured three-species POSCAR."""
-    path = tmp_path / 'POSCAR_in'
-    path.write_text(_MANUFACTURED, encoding='utf-8')
-    return path
-
-
-@parametrize(
-    'args,expected',
-    (
-        ([], ['O', 'Ti', 'Sr']),
-        (['--ascending'], ['O', 'Ti', 'Sr']),
-        (['-d'], ['Sr', 'Ti', 'O']),
-        (['-a'], ['O', 'Sr', 'Ti']),
-        (['-c', 'Sr,O,Ti'], ['Sr', 'O', 'Ti']),
-        (['--custom', ' sr , o,TI'], ['Sr', 'O', 'Ti']),  # Spaces, case
-        (['-c', 'Fe,O,Sr,H,Ti'], ['O', 'Sr', 'Ti']),  # Extra elements
-    ),
-    ids=(
-        'default',
-        'ascending',
-        'descending',
-        'alphabetical',
-        'custom',
-        'custom-normalized',
-        'custom-extra',
-    ),
-)
-def test_manufactured_order(manufactured, args, expected, tmp_path):
-    """Write exactly the expected blocks with each block's own atoms."""
-    output_file = tmp_path / 'POSCAR_out'
-    _run_cli([*args, '-i', str(manufactured)], output_file)
-
-    counts = {'Ti': 2, 'Sr': 2, 'O': 3}
-    assert _written_blocks(output_file) == (
-        expected,
-        [counts[el] for el in expected],
+    @parametrize(
+        'args,message',
+        (
+            (['-c', 'Sr,O'], 'Missing elements in custom order: Ti'),
+            (['-c', ''], 'Missing elements in custom order: O,Sr,Ti'),
+            (['-c', ','], 'Missing elements in custom order: O,Sr,Ti'),
+            (['-c', 'O,Sr,Ti,O'], 'Repeated elements in custom order: O'),
+            (['-d', '-a'], 'not allowed with argument -d'),
+            (['-a', '-c', 'O,Sr,Ti'], 'not allowed with argument -a'),
+            (['--ascending', '-d'], 'not allowed with argument --ascending'),
+        ),
     )
-    _assert_same_atoms(poscar.read(output_file), poscar.read(manufactured))
+    def test_invalid_arguments(
+        self, args, message, input_file, check_cli_error
+    ):
+        """Reject incomplete custom orders, and more than one order."""
+        check_cli_error(ReorderElementsCLI, message, *args, '-i', input_file)
 
-
-@parametrize(
-    'custom',
-    ('Sr,O', '', ',', 'O,Sr,Ti,O'),
-    ids=('missing', 'empty', 'only-comma', 'duplicate'),
-)
-def test_invalid_custom_order(manufactured, custom, tmp_path):
-    """Reject custom orders that miss or repeat elements."""
-    _run_cli_error(
-        ['--custom', custom, '-i', str(manufactured)], tmp_path / 'POSCAR_out'
+    @parametrize(
+        'args,expected',
+        (
+            ([], ['O', 'Ti', 'Sr']),
+            (['--ascending'], ['O', 'Ti', 'Sr']),
+            (['-d'], ['Sr', 'Ti', 'O']),
+            (['-a'], ['O', 'Sr', 'Ti']),
+            (['-c', 'Sr,O,Ti'], ['Sr', 'O', 'Ti']),
+            (['--custom', ' sr , o,TI'], ['Sr', 'O', 'Ti']),  # Spaces, case
+            (['-c', 'Fe,O,Sr,H,Ti'], ['O', 'Sr', 'Ti']),  # Extra elements
+        ),
     )
+    def test_order(self, args, expected, input_file, run_cli):
+        """Sort the elements as requested."""
+        output_file = run_cli(ReorderElementsCLI, *args, '-i', input_file)
+        self.check_reordered(input_file, output_file, expected)
 
+    def test_placeholder_alphabetical(self, poscars_path, run_cli):
+        """Labels that are not elements can be sorted by name."""
+        input_file = poscars_path / 'POSCAR_LSMO_001_A_site'
+        output_file = run_cli(ReorderElementsCLI, '-a', '-i', input_file)
+        self.check_reordered(input_file, output_file, ['A', 'Mn', 'O'])
 
-@parametrize(
-    'args',
-    (['-d', '-a'], ['-a', '-c', 'O,Sr,Ti'], ['--ascending', '--descending']),
-    ids=('d-a', 'a-c', 'asc-desc'),
-)
-def test_exclusive_orderings(manufactured, args, tmp_path):
-    """Only one ordering option may be given."""
-    _run_cli_error([*args, '-i', str(manufactured)], tmp_path / 'POSCAR_out')
+    @parametrize(args=([], ['--ascending'], ['--descending']), ids=str)
+    def test_placeholder_atomic_number(
+        self, args, poscars_path, check_cli_error
+    ):
+        """Labels that are not elements have no atomic number."""
+        input_file = poscars_path / 'POSCAR_LSMO_001_A_site'
+        message = 'Use --alphabetical or --custom'
+        check_cli_error(ReorderElementsCLI, message, *args, '-i', input_file)

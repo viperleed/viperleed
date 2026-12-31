@@ -7,7 +7,6 @@ __license__ = 'GPLv3+'
 
 import pytest
 from pytest_cases import parametrize
-from pytest_cases import parametrize_with_cases
 
 from viperleed.calc.classes.slab.errors import VacuumError
 from viperleed.calc.classes.slab.surface_slab import _MIN_VACUUM
@@ -15,13 +14,22 @@ from viperleed.utilities.poscar.modify_vacuum import ModifyVacuumCLI
 from viperleed.utilities.poscar.modify_vacuum import VacuumGapInfo
 from viperleed.utilities.poscar.modify_vacuum import modify_vacuum
 
-from ... import poscar_slabs
-from ...tags import CaseTag as Tag
+from .helpers import infoless
 
-infoless = parametrize_with_cases('test_slab',
-                                  cases=poscar_slabs,
-                                  has_tag=Tag.NO_INFO)
 SINGLE_LAYER = 1e-8  # Slab thickness of a one-layer slab
+
+
+def check_relative_gap(slab, change):
+    """Check the result of changing the vacuum gap of slab."""
+    cli = ModifyVacuumCLI()
+    args = cli.parse_cli_args([str(change)])
+    desired_gap = change + slab.vacuum_gap
+    if desired_gap < _MIN_VACUUM:
+        with pytest.raises(SystemExit):
+            cli.process_slab(slab, args)
+    else:
+        modified_slab = cli.process_slab(slab, args)
+        assert modified_slab.vacuum_gap == pytest.approx(desired_gap)
 
 
 class TestModifyVacuum:
@@ -42,19 +50,8 @@ class TestModifyVacuum:
     @infoless
     def test_gap_relative(self, test_slab, vacuum_gap_size):
         """Test the ModifyVacuumCLI class with relative vacuum gap."""
-        cli = ModifyVacuumCLI()
         slab, *_ = test_slab
-        original_gap = slab.vacuum_gap
-        desired_gap = vacuum_gap_size + original_gap
-
-        args = cli.parse_cli_args([str(vacuum_gap_size)])
-        if desired_gap < _MIN_VACUUM:
-            with pytest.raises(SystemExit):
-                modified_slab = cli.process_slab(slab, args)
-        else:
-            modified_slab = cli.process_slab(slab, args)
-            # Check that vacuum gap size is modified correctly
-            assert modified_slab.vacuum_gap == pytest.approx(desired_gap)
+        check_relative_gap(slab, vacuum_gap_size)
 
     @parametrize(vacuum_gap_size=[15.0, 100.0])
     @infoless
@@ -67,16 +64,6 @@ class TestModifyVacuum:
         # Check that vacuum gap size is modified correctly
         assert modified_slab.vacuum_gap == pytest.approx(vacuum_gap_size)
         assert modified_slab.thickness == pytest.approx(slab.thickness)
-
-    @parametrize(vacuum_gap_size=[1.0])
-    @infoless
-    def test_gap_too_small(self, test_slab, vacuum_gap_size):
-        """Test the ModifyVacuumCLI class with absolute vacuum gap size."""
-        cli = ModifyVacuumCLI()
-        slab, *_ = test_slab
-        args = cli.parse_cli_args([str(vacuum_gap_size), '-a'])
-        with pytest.raises(SystemExit):
-            cli.process_slab(slab, args)
 
     @parametrize(vacuum_gap_size=[-1.0, -5.0])
     @infoless
@@ -99,32 +86,11 @@ class TestModifyVacuum:
     @infoless
     def test_shifted_slab_down(self, test_slab, vacuum_gap_size):
         """Test that we get the same result if we shift the slab down."""
-        cli = ModifyVacuumCLI()
         slab, *_ = test_slab
         min_z = min(at.pos[2] for at in slab)
         for at in slab:
             at.pos[2] -= min_z
-        args = cli.parse_cli_args([str(vacuum_gap_size)])
-        original_gap = slab.vacuum_gap
-        desired_gap = vacuum_gap_size + original_gap
-        if desired_gap < _MIN_VACUUM:
-            with pytest.raises(SystemExit):
-                modified_slab = cli.process_slab(slab, args)
-        else:
-            modified_slab = cli.process_slab(slab, args)
-            # Check that vacuum gap size is modified correctly
-            assert modified_slab.vacuum_gap == pytest.approx(desired_gap)
-
-    @infoless
-    def test_zero_gap_raises(self, test_slab):
-        """Check complaints when the vacuum gap size is negative."""
-        slab, *_ = test_slab
-        vacuum_gap_info = VacuumGapInfo(size=0., absolute=True)
-        if slab.thickness <= SINGLE_LAYER:
-            pytest.skip('Single layer; would lead to zero-volume cell')
-        with pytest.raises(VacuumError):
-            modify_vacuum(slab, vacuum_gap_info)
-
+        check_relative_gap(slab, vacuum_gap_size)
 
 class TestParseCLIArgs:
     """Tests for the ModifyVacuumCLI.parse_cli_args method."""

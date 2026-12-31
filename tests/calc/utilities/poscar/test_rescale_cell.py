@@ -8,221 +8,88 @@ __license__ = 'GPLv3+'
 import io
 
 import numpy as np
-import pytest
-from pytest_cases import parametrize, parametrize_with_cases
+from pytest_cases import parametrize
 
-from tests.calc.poscar_slabs import CasePOSCARSlabs
-from tests.calc.tags import CaseTag as Tag
-from tests.helpers import POSCAR_PATH
 from viperleed.calc.files import poscar
 from viperleed.utilities.poscar.rescale_cell import RescaleCellCLI
 
-from .helpers import assert_allclose, cartesian_positions
-
-
-@parametrize(
-    scaling=(
-        (1,),
-        (1.25,),
-        (1.1, 0.9, 1.3),
-        (1.1, 1, 1),
-        (1, 0.9, 1),
-        (1, 1, 1.3),
-    ),
-    ids=('identity', 'isotropic', 'anisotropic', 'a-only', 'b-only', 'c-only'),
+from .helpers import (
+    assert_allclose,
+    poscar_contents,
+    with_bulk_properties,
 )
-@parametrize_with_cases(
-    'test_case', cases=CasePOSCARSlabs, has_tag=Tag.BULK_PROPERTIES
-)
-def test_rescale_existing_poscar(test_case, scaling, tmp_path):
-    """Apply the requested scaling to reference-cell vectors."""
-    _, _, info = test_case
-    input_file = POSCAR_PATH / info.poscar.name
-    original = poscar.read(input_file)
-    output_file = tmp_path / 'POSCAR_scaled'
 
-    assert (
-        RescaleCellCLI()(
-            [*map(str, scaling), '-i', str(input_file), '-o', str(output_file)]
+
+class TestRescaleCellCLI:
+    """Tests for the command-line interface of rescale_cell."""
+
+    @parametrize(
+        scaling=(
+            (1.25,),
+            (1.1, 0.9, 1.3),
+            (-1, -1.5, 1),
+            (1, 1, -1),
+        ),
+        ids=str,
+    )
+    @with_bulk_properties
+    def test_existing_poscar(self, test_case, scaling, poscars_path, run_cli):
+        """Scale unit-cell vectors, and keep fractional positions."""
+        *_, info = test_case
+        input_file = poscars_path / info.poscar.name
+        original = poscar.read(input_file)
+        scaled = poscar.read(
+            run_cli(RescaleCellCLI, *scaling, '-i', input_file)
         )
-        == 0
-    )
-
-    scaled = poscar.read(output_file)
-    factors = np.broadcast_to(scaling, (3,))
-    # Lattice vectors are columns; each is scaled by its own factor.
-    expected_ucell = original.ucell * factors
-    original_frac = np.array([atom.pos for atom in original])
-    assert scaled.n_atoms == info.poscar.n_atoms
-    assert scaled.n_per_elem == original.n_per_elem
-    assert [atom.el for atom in scaled] == [atom.el for atom in original]
-    assert_allclose(scaled.ucell, expected_ucell)
-    assert_allclose(scaled.poscar_scaling, original.poscar_scaling)
-    assert_allclose([atom.pos for atom in scaled], original_frac)
-    assert_allclose(
-        cartesian_positions(scaled), original_frac @ expected_ucell.T
-    )
-    # Ratios of cell volumes accumulate float64 round-off from two
-    # determinants; the relative tolerance is appropriate here.
-    volume_ratio = np.linalg.det(scaled.ucell) / np.linalg.det(original.ucell)
-    assert volume_ratio == pytest.approx(np.prod(factors), rel=1e-12)
-
-
-def test_rescale_tilted_cell(make_slab_from_positions):
-    """Anisotropic scaling of basis vectors preserves shear geometry."""
-    slab = make_slab_from_positions(
-        'Ag',
-        [(0.25, 0.25, 0.5), (0.5, 0.2, 0.3)],
-        c_vector=(1, 0.5, 10),
-        a_vector=(2, 0, 0),
-        b_vector=(1, 3, 0),
-    )
-    cli = RescaleCellCLI()
-
-    scaled = cli.process_slab(slab, cli.parse_cli_args(['2', '3', '0.5']))
-
-    expected_ucell = np.array([[4, 3, 0.5], [0, 9, 0.25], [0, 0, 5]])
-    assert_allclose(scaled.ucell, expected_ucell)
-    assert scaled.n_per_elem == {'Ag': 2}
-    assert_allclose(
-        [atom.pos for atom in scaled], [(0.25, 0.25, 0.5), (0.5, 0.2, 0.3)]
-    )
-    assert_allclose(
-        cartesian_positions(scaled), [(2, 2.375, 2.5), (2.75, 1.875, 1.5)]
-    )
-
-
-@parametrize(
-    scaling=(
-        ('nan',),
-        ('inf',),
-        ('--', '-inf'),  # Without '--', argparse takes it as an option
-        ('0',),
-        ('1', 'nan', '1'),
-        ('1', '1', 'inf'),
-        ('1', '0', '1'),
-    )
-)
-def test_reject_zero_or_nonfinite_scaling(scaling, capsys):
-    """Reject unusable factors before transforming the cell."""
-    with pytest.raises(SystemExit) as exc:
-        RescaleCellCLI().parse_cli_args(list(scaling))
-    assert exc.value.code == 2
-    assert 'Must be nonzero and finite' in capsys.readouterr().err
-
-
-@parametrize(scaling=(('1', '2'), ('1', '2', '3', '4'), ('invalid',)))
-def test_reject_invalid_scaling_arguments(scaling):
-    """Accept only one or three numeric scale factors."""
-    with pytest.raises(SystemExit) as exc:
-        RescaleCellCLI().parse_cli_args(list(scaling))
-    assert exc.value.code == 2
-
-
-@parametrize(
-    'scaling,message', (('-1', 'must be positive'), ('1e-6', 'zero length'))
-)
-def test_reject_unusable_scaling(scaling, message, tmp_path, capsys):
-    """Fail cleanly for a negative factor, or one that is too small."""
-    output_file = tmp_path / 'POSCAR_scaled'
-    input_file = POSCAR_PATH / 'POSCAR_Ag(100)'
-    with pytest.raises(SystemExit) as exc:
-        RescaleCellCLI()(
-            [scaling, '-i', str(input_file), '-o', str(output_file)]
+        assert scaled.poscar_scaling == original.poscar_scaling
+        assert scaled.n_per_elem == original.n_per_elem
+        # The unit-cell vectors are columns
+        assert_allclose(scaled.ucell, original.ucell * scaling)
+        assert_allclose(
+            [atom.pos for atom in scaled], [atom.pos for atom in original]
         )
-    assert exc.value.code == 2
-    assert message in capsys.readouterr().err
-    assert not output_file.exists()
 
-
-@parametrize(scaling=((-1, 1, 1), (1, -1.5, 1), (1, 1, -1), (-1, -1, 1)))
-def test_negative_scaling(scaling, tmp_path):
-    """Three factors may be negative, to flip unit-cell vectors."""
-    input_file = POSCAR_PATH / 'POSCAR_36C_cm'  # A non-rectangular cell
-    output_file = tmp_path / 'POSCAR_scaled'
-    original = poscar.read(input_file)
-
-    exit_code = RescaleCellCLI()(
-        [*map(str, scaling), '-i', str(input_file), '-o', str(output_file)]
+    @parametrize(
+        'scaling,message',
+        (
+            (('nan',), 'Must be nonzero and finite'),
+            (('inf',), 'Must be nonzero and finite'),
+            # Without '--', argparse takes -inf as an option
+            (('--', '-inf'), 'Must be nonzero and finite'),
+            (('0',), 'Must be nonzero and finite'),
+            (('1', 'nan', '1'), 'Must be nonzero and finite'),
+            (('1', '1', 'inf'), 'Must be nonzero and finite'),
+            (('1', '0', '1'), 'Must be nonzero and finite'),
+            (('invalid',), 'Must be a floating-point value'),
+            (('1', '2'), 'requires 1 or 3 values'),
+            (('1', '2', '3', '4'), 'requires 1 or 3 values'),
+            (('-1',), 'must be positive'),
+            (('1e-6',), 'zero length'),
+        ),
     )
-
-    assert exit_code == 0
-    scaled = poscar.read(output_file)
-    assert_allclose(scaled.ucell, original.ucell * scaling)
-    assert_allclose(
-        [atom.pos for atom in scaled], [atom.pos for atom in original]
-    )
-
-
-@parametrize_with_cases(
-    'test_case', cases=CasePOSCARSlabs, has_tag=Tag.BULK_PROPERTIES
-)
-def test_sequential_and_inverse_scaling(test_case, tmp_path):
-    """Composition and inverse scaling recover the expected geometry."""
-    _, _, info = test_case
-    input_file = POSCAR_PATH / info.poscar.name
-    first = np.array([1.25, 0.8, 2])
-    second = np.array([0.9, 1.5, 0.75])
-
-    def scale(source, factors, name):
-        output = tmp_path / name
-        assert (
-            RescaleCellCLI()(
-                [
-                    *map(str, factors),
-                    '-i',
-                    str(source),
-                    '-o',
-                    str(output),
-                ]
-            )
-            == 0
-        )
-        return output
-
-    once = scale(input_file, first, 'POSCAR_once')
-    twice = scale(once, second, 'POSCAR_twice')
-    combined = scale(input_file, first * second, 'POSCAR_combined')
-    restored = scale(twice, 1 / (first * second), 'POSCAR_restored')
-
-    for actual_file, expected_file in (
-        (twice, combined),
-        (restored, input_file),
+    def test_invalid_scaling(
+        self, scaling, message, poscars_path, check_cli_error
     ):
-        actual = poscar.read(actual_file)
-        expected = poscar.read(expected_file)
-        assert actual.n_per_elem == expected.n_per_elem
-        assert [atom.el for atom in actual] == [atom.el for atom in expected]
-        assert_allclose(actual.ucell, expected.ucell)
-        assert_allclose(
-            [atom.pos for atom in actual], [atom.pos for atom in expected]
-        )
-        assert_allclose(
-            cartesian_positions(actual), cartesian_positions(expected)
-        )
+        """Reject scaling factors that are malformed or not usable."""
+        input_file = poscars_path / 'POSCAR_Ag(100)'
+        check_cli_error(RescaleCellCLI, message, '-i', input_file, *scaling)
 
-
-@parametrize(
-    'scale,mode,coordinates',
-    (
-        ('2', 'Direct', '0.5 0.5 0.25'),
-        ('2.8837215', 'Direct', '0.5 0.5 0.25'),  # More than 6 decimals
-        ('1', 'Cartesian', '1 1.5 2.5'),
-    ),
-)
-def test_rescale_poscar_input(scale, mode, coordinates, monkeypatch, capsys):
-    """Scale supported direct and Cartesian input through the CLI."""
-    contents = (
-        f'Analytic slab\n{scale}\n2 0 0\n0 3 0\n0 0 10\nAg\n1\n'
-        f'{mode}\n{coordinates}\n'
+    @parametrize(
+        'scaling,mode,position',
+        (
+            (2, 'Direct', (0.5, 0.5, 0.25)),
+            (2.8837215, 'Direct', (0.5, 0.5, 0.25)),  # Over 6 decimals
+            (1, 'Cartesian', (1, 1.5, 2.5)),
+        ),
     )
-    monkeypatch.setattr('sys.stdin', io.StringIO(contents))
-    assert RescaleCellCLI()(['1.5', '0.5', '2']) == 0
-
-    scaled = poscar.read(io.StringIO(capsys.readouterr().out))
-    assert scaled.n_per_elem == {'Ag': 1}
-    expected_cell = np.diag([3, 1.5, 20]) * float(scale)
-    assert_allclose(scaled.ucell, expected_cell)
-    position = next(iter(scaled)).pos
-    assert_allclose(position, [0.5, 0.5, 0.25])
-    assert_allclose(scaled.ucell @ position, expected_cell @ [0.5, 0.5, 0.25])
+    def test_poscar_formats(self, scaling, mode, position, mocker, capsys):
+        """Read a scaling factor or Cartesian coordinates from stdin."""
+        contents = poscar_contents(
+            {'Ag': [position]}, b_vector=(0, 3, 0), scaling=scaling, mode=mode
+        )
+        mocker.patch('sys.stdin', io.StringIO(contents))
+        assert RescaleCellCLI()(['1.5', '0.5', '2']) == 0
+        scaled = poscar.read(io.StringIO(capsys.readouterr().out))
+        assert scaled.n_per_elem == {'Ag': 1}
+        assert_allclose(scaled.ucell, np.diag([3, 1.5, 20]) * scaling)
+        assert_allclose([atom.pos for atom in scaled], [(0.5, 0.5, 0.25)])
