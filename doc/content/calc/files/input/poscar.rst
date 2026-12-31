@@ -39,7 +39,7 @@ factors (for the |x|, |y|, and |z| components), or a negative number: the
 desired volume of the unit cell (in Å³), with a minus sign. The scaling also
 applies to ``Cartesian`` coordinates. If three factors or a volume are given,
 the output files have a scaling factor of one and already-scaled unit-cell
-vectors.
+vectors. A comment can follow the numbers, but it must not start with a number.
 
 .. versionchanged:: 0.15.1
     In earlier versions of |calc|, ``Cartesian`` coordinates were not scaled,
