@@ -205,10 +205,21 @@ get_bulk_repeat
 
 Interactive script that reads a POSCAR file, asks at what c value the bulk
 starts, then automatically reduces the size of the POSCAR to non-redundant
-bulk layers only, and outputs the appropriate :ref:`N_BULK_LAYERS` and
-:ref:`BULK_REPEAT` values.
+bulk layers only, and outputs the appropriate :ref:`N_BULK_LAYERS`,
+:ref:`BULK_REPEAT`, and :ref:`LAYER_CUTS<layer_cuts>` values.
 Additionally, the files ``POSCAR_bulk`` containing the bulk unit-cell and
 a file ``POSCAR_min`` containing the minimal surface slab will be written.
+
+The values are to be used with ``POSCAR_min``, not with the original file.
+To use the original file in a calculation, set
+:ref:`BULK_LIKE_BELOW<bulk_like_below>` in the :ref:`PARAMETERS` file instead.
+
+.. versionchanged:: 0.15.1
+   ``POSCAR_min`` always contains one complete bulk repeat unit, and
+   ``LAYER_CUTS`` is correct for its unit cell. In earlier versions,
+   bulk atoms could be missing, and the utility crashed before printing
+   ``LAYER_CUTS``. The *c* value at which the bulk starts and the
+   tolerance for the symmetry search must be larger than zero.
 
 **Usage**
 
