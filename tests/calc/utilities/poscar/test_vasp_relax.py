@@ -9,7 +9,6 @@ from dataclasses import dataclass
 import logging
 
 import numpy as np
-from numpy.testing import assert_allclose
 import pytest
 from pytest_cases import parametrize, parametrize_with_cases
 
@@ -22,7 +21,7 @@ from viperleed.utilities.poscar.vasp_relax import (
     PrepareForVASPRelaxCLI,
 )
 
-from . import GEOMETRY_ATOL
+from .helpers import assert_allclose
 
 _MODULE = 'viperleed.utilities.poscar.vasp_relax'
 
@@ -125,12 +124,10 @@ def test_reference_poscar(test_case, all_directions, tmp_path):
     assert written.elements == original.elements
     assert written.counts == original.counts
     assert sum(written.counts) == info.poscar.n_atoms
-    assert_allclose(written.cell, original.cell, atol=GEOMETRY_ATOL, rtol=0)
+    assert_allclose(written.cell, original.cell)
     # The reference files list each species contiguously, so the
     # output must keep the atom order, pairing positions and flags.
-    assert_allclose(
-        written.positions, original.positions, atol=GEOMETRY_ATOL, rtol=0
-    )
+    assert_allclose(written.positions, original.positions)
     assert written.flags == _expected_flags(
         original.positions, above_c, all_directions
     )
@@ -153,13 +150,11 @@ def test_output_readable_by_viperleed(test_case, tmp_path):
     written = poscar.read(output_file)
 
     assert written.n_per_elem == original.n_per_elem
-    assert_allclose(written.ucell, original.ucell, atol=GEOMETRY_ATOL, rtol=0)
+    assert_allclose(written.ucell, original.ucell)
     for element in original.elements:
         assert_allclose(
             [atom.pos for atom in written if atom.el == element],
             [atom.pos for atom in original if atom.el == element],
-            atol=GEOMETRY_ATOL,
-            rtol=0,
         )
 
 
@@ -185,13 +180,8 @@ def test_cutoff_and_unwrapped_positions(all_directions, tmp_path):
     relaxed = 'TTT' if all_directions else 'FFT'
     assert written.species == ['Ag', 'Ag', 'Ag', 'O']
     assert written.flags == ['FFF', 'FFF', relaxed, relaxed]
-    assert_allclose(written.positions, positions, atol=GEOMETRY_ATOL, rtol=0)
-    assert_allclose(
-        written.cell,
-        [(2, 0, 0), (0, 2, 0), (1, 0, 10)],
-        atol=GEOMETRY_ATOL,
-        rtol=0,
-    )
+    assert_allclose(written.positions, positions)
+    assert_allclose(written.cell, [(2, 0, 0), (0, 2, 0), (1, 0, 10)])
 
 
 @parametrize(

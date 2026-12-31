@@ -6,7 +6,6 @@ __created__ = '2026-12-22'
 __license__ = 'GPLv3+'
 
 import numpy as np
-from numpy.testing import assert_allclose
 import pytest
 from pytest_cases import parametrize, parametrize_with_cases
 
@@ -16,7 +15,7 @@ from tests.helpers import POSCAR_PATH
 from viperleed.calc.files import poscar
 from viperleed.utilities.poscar.reorder_elements import ReorderElementsCLI
 
-from . import GEOMETRY_ATOL
+from .helpers import assert_allclose
 
 # Atomic numbers of the chemical elements in the test POSCARs,
 # independent of viperleed's periodic table. Labels that are not
@@ -89,15 +88,13 @@ def _positions_per_element(slab):
 
 def _assert_same_atoms(written, original):
     """Check that each element block has the same atoms, in order."""
-    assert_allclose(written.ucell, original.ucell, atol=GEOMETRY_ATOL, rtol=0)
+    assert_allclose(written.ucell, original.ucell)
     assert dict(written.n_per_elem) == dict(original.n_per_elem)
     written_pos = _positions_per_element(written)
     for element, positions in _positions_per_element(original).items():
         assert_allclose(
             written_pos[element],
             positions,
-            atol=GEOMETRY_ATOL,
-            rtol=0,
             err_msg=f'Atoms of {element} differ',
         )
 

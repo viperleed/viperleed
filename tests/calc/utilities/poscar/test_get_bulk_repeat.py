@@ -10,7 +10,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
-from numpy.testing import assert_allclose
 import pytest
 from pytest_cases import fixture, parametrize, parametrize_with_cases
 
@@ -25,7 +24,7 @@ from viperleed.utilities.poscar.get_bulk_repeat import (
     ask_user_symmetry_eps,
 )
 
-from . import GEOMETRY_ATOL
+from .helpers import GEOMETRY_ATOL, assert_allclose, cartesian_positions
 
 
 class TestBulkRepeatInput:
@@ -110,7 +109,6 @@ class TestExistingPOSCAR:
             existing.reported.BULK_REPEAT,
             existing.bulk.c_vector,
             atol=5e-6 + GEOMETRY_ATOL,
-            rtol=0,
         )
 
     def test_layers(self, existing):
@@ -141,28 +139,24 @@ class TestExistingPOSCAR:
     def test_geometry(self, existing):
         """Cropping only translates the atoms that are kept."""
         original, minimal = existing.original, existing.minimal
-        assert_allclose(
-            minimal.ab_cell, original.ab_cell, atol=GEOMETRY_ATOL, rtol=0
-        )
+        assert_allclose(minimal.ab_cell, original.ab_cell)
         origin = 1 - minimal.c_vector[2] / original.c_vector[2]
         retained = [atom for atom in original if atom.pos[2] > origin]
         assert [atom.el for atom in minimal] == [atom.el for atom in retained]
         assert_allclose(
-            [minimal.ucell @ atom.pos for atom in minimal],
+            cartesian_positions(minimal),
             [
                 original.ucell @ atom.pos - origin * original.c_vector
                 for atom in retained
             ],
-            atol=GEOMETRY_ATOL,
-            rtol=0,
         )
 
 
-def test_minimal_bulk_repeat(make_simple_slab, run_utility):
+def test_minimal_bulk_repeat(make_slab_from_positions, run_utility):
     """Retain one repeated bulk layer and both surface layers."""
     # A 20 A cell with four bulk layers at z=2, 4, 6, 8 A, and
     # two surface layers at z=11 and 13 A. The bulk repeat is 2 A.
-    slab = make_simple_slab(
+    slab = make_slab_from_positions(
         'Ag',
         [(0.2, 0.3, z) for z in (0.1, 0.2, 0.3, 0.4, 0.55, 0.65)],
         (0, 0, 20),
@@ -171,23 +165,18 @@ def test_minimal_bulk_repeat(make_simple_slab, run_utility):
 
     # Cut halfway between the topmost bulk and bottommost surface
     # atom, at 9.5 A. The new origin is one repeat lower, at 7.5 A.
+    assert_allclose(minimal.ucell, np.diag([2, 2, 12.5]))
     assert_allclose(
-        minimal.ucell, np.diag([2, 2, 12.5]), atol=GEOMETRY_ATOL, rtol=0
-    )
-    assert_allclose(
-        sorted(atom.pos[2] * 12.5 for atom in minimal),
-        [0.5, 3.5, 5.5],
-        atol=GEOMETRY_ATOL,
-        rtol=0,
+        sorted(atom.pos[2] * 12.5 for atom in minimal), [0.5, 3.5, 5.5]
     )
     # In the new cell the boundary is at z=2 A, hence c=2/12.5.
     cuts = [token.value for token in rpars.LAYER_CUTS]
-    assert_allclose(cuts, [0.16], atol=GEOMETRY_ATOL, rtol=0)
+    assert_allclose(cuts, [0.16])
 
 
-def test_no_bulk_repeat(make_simple_slab, run_utility):
+def test_no_bulk_repeat(make_slab_from_positions, run_utility):
     """One bulk layer is insufficient for detecting a repeat."""
-    slab = make_simple_slab(
+    slab = make_slab_from_positions(
         'Ag', [(0.2, 0.3, z) for z in (0.2, 0.6, 0.7)], (0, 0, 20)
     )
     output = run_utility(slab, '0.4', '0.01')
@@ -219,14 +208,14 @@ def test_cut_in_any_gap(poscar_name, cut, n_bulk, run_utility):
 
 
 @parametrize(eps=('0.01', '0.1'))
-def test_cut_in_rumpled_layer(eps, make_simple_slab, run_utility):
+def test_cut_in_rumpled_layer(eps, make_slab_from_positions, run_utility):
     """Keep one full repeat for a cut between nearly coplanar atoms."""
     # Seven MgO(001) layers, 2.1 A apart, with Mg 0.05 A above O. The
     # bulk repeat is one layer, shifted in plane by half a diagonal.
     # Cut between O and Mg in the fifth layer.
     layers = range(7)
     slab = combine_slabs([
-        make_simple_slab(
+        make_slab_from_positions(
             element,
             [((n + i) % 2 / 2, (n + i) % 2 / 2, (1 + 2.1 * n + dz) / 30)
              for n in layers],
@@ -268,12 +257,12 @@ def test_cut_in_rumpled_layer(eps, make_simple_slab, run_utility):
          'wide-surface-gap', 'large-eps'),
 )
 def test_inner_cut(
-    heights, cut, replies, expected, make_simple_slab, run_utility
+    heights, cut, replies, expected, make_slab_from_positions, run_utility
 ):  # pylint: disable=too-many-arguments
     """Top and inner cuts are in different gaps of the repeat."""
     # Atoms in one repeat are at different positions in plane
     n_bulk = sum(expected[0])
-    slab = make_simple_slab(
+    slab = make_slab_from_positions(
         'Ag',
         [(i % n_bulk / n_bulk, 0.3, z / 20) for i, z in enumerate(heights)],
         (0, 0, 20),

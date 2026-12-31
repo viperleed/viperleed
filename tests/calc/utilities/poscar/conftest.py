@@ -2,7 +2,7 @@
 
 Fixtures
 --------
-make_simple_slab
+make_slab_from_positions
     Build a single-element slab from prescribed fractional coordinates.
 poscar_stream
     Mimic users piping a POSCAR file to sys.stdin.
@@ -23,7 +23,7 @@ from viperleed.calc.files import poscar
 
 
 @fixture
-def make_simple_slab():
+def make_slab_from_positions():
     """Return a factory for slabs with explicitly specified geometry."""
 
     def _make(

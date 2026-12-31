@@ -25,6 +25,8 @@ from viperleed.calc.files import poscar
 from viperleed.utilities.poscar.base import EPS_DEFAULT
 from viperleed.utilities.poscar.enforce_symmetry import SymmetrizeSlabCLI
 
+from .helpers import assert_allclose
+
 # Largest random in-plane displacement per Cartesian component (A).
 # Rattling makes symmetrization move atoms, so that the comparison
 # with the reference is not trivially satisfied by an unchanged slab.
@@ -114,7 +116,7 @@ class TestAcuteCell:
         # The output has another cell, but the same Cartesian frame
         ab_cell = poscar.read(input_file).ab_cell
         distance = np.linalg.solve(ab_cell, oxygen - silver) % 1
-        np.testing.assert_allclose(distance, oxygen_xy, atol=1e-10, rtol=0)
+        assert_allclose(distance, oxygen_xy, atol=1e-10)
 
     def test_parameters_file_not_written(
         self, write_poscar, tmp_path, monkeypatch
@@ -197,9 +199,9 @@ class TestEnforceSymmetryCLI:
 
         assert _read(output_file) == _read(expected_file)
 
-    def test_p1_keeps_unit_cell(self, make_simple_slab, tmp_path):
+    def test_p1_keeps_unit_cell(self, make_slab_from_positions, tmp_path):
         """Without symmetry, a cell that could be reduced is kept."""
-        slab = make_simple_slab(
+        slab = make_slab_from_positions(
             'Ag', [(0, 0, 0.5)], a_vector=(4, 0, 0), b_vector=(-4, 5.5, 0)
         )
         input_file = tmp_path / 'POSCAR_in'
@@ -207,7 +209,7 @@ class TestEnforceSymmetryCLI:
         poscar.write(slab, input_file)
         _run_cli(['-g', 'p1', '-i', str(input_file)], output_file)
         ab_cell = poscar.read(output_file).ab_cell
-        np.testing.assert_allclose(ab_cell, slab.ab_cell, atol=1e-10, rtol=0)
+        assert_allclose(ab_cell, slab.ab_cell, atol=1e-10)
 
     @parametrize(
         'args,expected',

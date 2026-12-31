@@ -8,7 +8,6 @@ __license__ = 'GPLv3+'
 import io
 
 import numpy as np
-from numpy.testing import assert_allclose
 import pytest
 from pytest_cases import parametrize, parametrize_with_cases
 
@@ -18,7 +17,7 @@ from tests.helpers import POSCAR_PATH
 from viperleed.calc.files import poscar
 from viperleed.utilities.poscar.rescale_cell import RescaleCellCLI
 
-from . import GEOMETRY_ATOL
+from .helpers import assert_allclose, cartesian_positions
 
 
 @parametrize(
@@ -57,24 +56,11 @@ def test_rescale_existing_poscar(test_case, scaling, tmp_path):
     assert scaled.n_atoms == info.poscar.n_atoms
     assert scaled.n_per_elem == original.n_per_elem
     assert [atom.el for atom in scaled] == [atom.el for atom in original]
-    assert_allclose(scaled.ucell, expected_ucell, atol=GEOMETRY_ATOL, rtol=0)
+    assert_allclose(scaled.ucell, expected_ucell)
+    assert_allclose(scaled.poscar_scaling, original.poscar_scaling)
+    assert_allclose([atom.pos for atom in scaled], original_frac)
     assert_allclose(
-        scaled.poscar_scaling,
-        original.poscar_scaling,
-        atol=GEOMETRY_ATOL,
-        rtol=0,
-    )
-    assert_allclose(
-        [atom.pos for atom in scaled],
-        original_frac,
-        atol=GEOMETRY_ATOL,
-        rtol=0,
-    )
-    assert_allclose(
-        [scaled.ucell @ atom.pos for atom in scaled],
-        original_frac @ expected_ucell.T,
-        atol=GEOMETRY_ATOL,
-        rtol=0,
+        cartesian_positions(scaled), original_frac @ expected_ucell.T
     )
     # Ratios of cell volumes accumulate float64 round-off from two
     # determinants; the relative tolerance is appropriate here.
@@ -82,9 +68,9 @@ def test_rescale_existing_poscar(test_case, scaling, tmp_path):
     assert volume_ratio == pytest.approx(np.prod(factors), rel=1e-12)
 
 
-def test_rescale_tilted_cell(make_simple_slab):
+def test_rescale_tilted_cell(make_slab_from_positions):
     """Anisotropic scaling of basis vectors preserves shear geometry."""
-    slab = make_simple_slab(
+    slab = make_slab_from_positions(
         'Ag',
         [(0.25, 0.25, 0.5), (0.5, 0.2, 0.3)],
         c_vector=(1, 0.5, 10),
@@ -96,19 +82,13 @@ def test_rescale_tilted_cell(make_simple_slab):
     scaled = cli.process_slab(slab, cli.parse_cli_args(['2', '3', '0.5']))
 
     expected_ucell = np.array([[4, 3, 0.5], [0, 9, 0.25], [0, 0, 5]])
-    assert_allclose(scaled.ucell, expected_ucell, atol=GEOMETRY_ATOL, rtol=0)
+    assert_allclose(scaled.ucell, expected_ucell)
     assert scaled.n_per_elem == {'Ag': 2}
     assert_allclose(
-        [atom.pos for atom in scaled],
-        [(0.25, 0.25, 0.5), (0.5, 0.2, 0.3)],
-        atol=GEOMETRY_ATOL,
-        rtol=0,
+        [atom.pos for atom in scaled], [(0.25, 0.25, 0.5), (0.5, 0.2, 0.3)]
     )
     assert_allclose(
-        [scaled.ucell @ atom.pos for atom in scaled],
-        [(2, 2.375, 2.5), (2.75, 1.875, 1.5)],
-        atol=GEOMETRY_ATOL,
-        rtol=0,
+        cartesian_positions(scaled), [(2, 2.375, 2.5), (2.75, 1.875, 1.5)]
     )
 
 
@@ -168,14 +148,9 @@ def test_negative_scaling(scaling, tmp_path):
 
     assert exit_code == 0
     scaled = poscar.read(output_file)
+    assert_allclose(scaled.ucell, original.ucell * scaling)
     assert_allclose(
-        scaled.ucell, original.ucell * scaling, atol=GEOMETRY_ATOL, rtol=0
-    )
-    assert_allclose(
-        [atom.pos for atom in scaled],
-        [atom.pos for atom in original],
-        atol=GEOMETRY_ATOL,
-        rtol=0,
+        [atom.pos for atom in scaled], [atom.pos for atom in original]
     )
 
 
@@ -218,20 +193,12 @@ def test_sequential_and_inverse_scaling(test_case, tmp_path):
         expected = poscar.read(expected_file)
         assert actual.n_per_elem == expected.n_per_elem
         assert [atom.el for atom in actual] == [atom.el for atom in expected]
+        assert_allclose(actual.ucell, expected.ucell)
         assert_allclose(
-            actual.ucell, expected.ucell, atol=GEOMETRY_ATOL, rtol=0
+            [atom.pos for atom in actual], [atom.pos for atom in expected]
         )
         assert_allclose(
-            [atom.pos for atom in actual],
-            [atom.pos for atom in expected],
-            atol=GEOMETRY_ATOL,
-            rtol=0,
-        )
-        assert_allclose(
-            [actual.ucell @ atom.pos for atom in actual],
-            [expected.ucell @ atom.pos for atom in expected],
-            atol=GEOMETRY_ATOL,
-            rtol=0,
+            cartesian_positions(actual), cartesian_positions(expected)
         )
 
 
@@ -255,12 +222,7 @@ def test_rescale_poscar_input(scale, mode, coordinates, monkeypatch, capsys):
     scaled = poscar.read(io.StringIO(capsys.readouterr().out))
     assert scaled.n_per_elem == {'Ag': 1}
     expected_cell = np.diag([3, 1.5, 20]) * float(scale)
-    assert_allclose(scaled.ucell, expected_cell, atol=GEOMETRY_ATOL, rtol=0)
+    assert_allclose(scaled.ucell, expected_cell)
     position = next(iter(scaled)).pos
-    assert_allclose(position, [0.5, 0.5, 0.25], atol=GEOMETRY_ATOL, rtol=0)
-    assert_allclose(
-        scaled.ucell @ position,
-        expected_cell @ [0.5, 0.5, 0.25],
-        atol=GEOMETRY_ATOL,
-        rtol=0,
-    )
+    assert_allclose(position, [0.5, 0.5, 0.25])
+    assert_allclose(scaled.ucell @ position, expected_cell @ [0.5, 0.5, 0.25])
