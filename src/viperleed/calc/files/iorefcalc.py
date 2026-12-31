@@ -14,12 +14,15 @@ __license__ = 'GPLv3+'
 import copy
 import logging
 import os
+from typing import NamedTuple, Optional
 
 import fortranformat as ff
 import numpy as np
 
 from viperleed.calc.classes.beam import Beam
 from viperleed.calc.files.beams import writeAUXBEAMS
+from viperleed.calc.files.tenserleed import FIRST_TL_VERSION_PREBUILT
+from viperleed.calc.files.tenserleed import has_prebuilt_executables
 from viperleed.calc.lib import leedbase
 from viperleed.calc.lib.fortran_utils import wrap_fortran_line
 from viperleed.calc.lib.string_utils import rsplit_once
@@ -231,6 +234,61 @@ def readFdOut(readfile="fd.out", for_error=False, ampfile="amp.out"):
     return theobeams, fdout
 
 
+class RefcalcSizes(NamedTuple):
+    """Array sizes of a reference calculation that depend on the input.
+
+    Attributes
+    ----------
+    ideg : int
+        Degree of rotational symmetry used by TensErLEED.
+    nl1, nl2 : int
+        Number of repetitions of the bulk unit cell along the two
+        in-plane directions of the superlattice.
+    npun : int or None
+        Number of beams in the reference calculation. None if the
+        beam numbers were not given.
+    npsi : int
+        Number of energies in the phase shifts.
+    """
+
+    ideg: int
+    nl1: int
+    nl2: int
+    npun: Optional[int]
+    npsi: int
+
+
+def refcalc_sizes(sl, rp, beam_numbers=None):
+    """Return the RefcalcSizes of a reference calculation.
+
+    Parameters
+    ----------
+    sl : Slab
+        The slab, with its plane group.
+    rp : Rparams
+        The run parameters, with SUPERLATTICE and phaseshifts.
+    beam_numbers : Sequence, optional
+        The numbers in BEAMLIST of the beams to be calculated, as
+        returned by writeAUXBEAMS. Needed only for npun.
+
+    Returns
+    -------
+    RefcalcSizes
+    """
+    nl1, nl2 = leedbase.get_superlattice_repetitions(rp.SUPERLATTICE)
+    ideg = 2  # any 2D point grid is at least 2fold symmetric
+    if sl.planegroup in ['p3', 'p3m1', 'p31m']:
+        ideg = 3
+    elif sl.planegroup in ['p4', 'p4m', 'p4g']:
+        ideg = 4
+    elif sl.planegroup in ['p6', 'p6m']:
+        ideg = 3
+        # should be 6, but according to TensErLEED fortran comments,
+        #   3 works better
+    npun = None if beam_numbers is None else len(beam_numbers)
+    return RefcalcSizes(ideg, nl1, nl2, npun, len(rp.phaseshifts))
+
+
 def writePARAM(sl, rp, lmax=-1):
     """Creats the contents of the PARAM file for the reference calculation.
     If no LMAX is passed, will use maximum LMAX from rp. Returns str."""
@@ -254,28 +312,17 @@ def writePARAM(sl, rp, lmax=-1):
     output = ('C  Dimension statements for Tensor LEED reference calculation, '
               '\nC  version v1.2\n\n')
     output += 'C  1. lattice symmetry\n\n'
-    nl1, nl2 = leedbase.get_superlattice_repetitions(rp.SUPERLATTICE)
-    ideg = 2  # any 2D point grid is at least 2fold symmetric
-    # if sl.planegroup in ['p2','pmm','pmg','pgg','cmm','rcmm']:
-    #     ideg = 2
-    if sl.planegroup in ['p3', 'p3m1', 'p31m']:
-        ideg = 3
-    elif sl.planegroup in ['p4', 'p4m', 'p4g']:
-        ideg = 4
-    elif sl.planegroup in ['p6', 'p6m']:
-        ideg = 3
-        # should be 6, but according to TensErLEED fortran comments,
-        #   3 works better
-    output += ('      PARAMETER (MIDEG='+str(ideg)+',MNL1='+str(nl1)
-               + ',MNL2='+str(nl2)+')\n')
+    sizes = refcalc_sizes(sl, rp, beam_numbers=beamlist)
+    output += (f'      PARAMETER (MIDEG={sizes.ideg},MNL1={sizes.nl1},'
+               f'MNL2={sizes.nl2})\n')
     output += '      PARAMETER (MNL = MNL1*MNL2)\n'
     output += '\nC  2. General calculational quantities\n\n'
     output += '      PARAMETER (MKNBS = '+str(beamblocks)+')\n'
     output += '      PARAMETER (MKNT =  '+str(beamN)+')\n'
-    output += ('      PARAMETER (MNPUN = '+str(len(beamlist))+', MNT0 = '
-               + str(len(beamlist))+')\n')
-    output += ('      PARAMETER (MNPSI = '+str(len(rp.phaseshifts))+', MNEL = '
-               + str(len(rp.phaseshifts[0][1]))+')\n')
+    output += (f'      PARAMETER (MNPUN = {sizes.npun}, '
+               f'MNT0 = {sizes.npun})\n')
+    output += (f'      PARAMETER (MNPSI = {sizes.npsi}, '
+               f'MNEL = {len(rp.phaseshifts[0][1])})\n')
     output += '      PARAMETER (MLMAX = '+str(lmax)+')\n'
     output += ('      PARAMETER (MNLMO = '+str(mnlmo[lmax-1])+', MNLM = '
                + str(mnlm[lmax-1])+')\n')
@@ -323,6 +370,13 @@ def writePARAM(sl, rp, lmax=-1):
     output += ('      PARAMETER (MLMNI = '+('MNSUB*MLMMAX' if mnsub > 1
                                             else '1 ')+')\n')
     return output
+
+
+def _fin_sizes_record(values, comment):
+    """Return a FIN record with the array sizes `values` (I5 each)."""
+    numbers = ''.join(f'{value:5d}' for value in values)
+    return (f'{numbers.ljust(45)}{comment} '
+            f'(TL >= {FIRST_TL_VERSION_PREBUILT})\n')
 
 
 def collectFIN(version=0.):
@@ -388,6 +442,10 @@ def writeAUXLATGEO(sl, rp):
         output += (formatter['x_ase_wf'].write([rp.V0_IMAG, rp.V0_Z_ONSET,
                                                 rp.FILAMENT_WF]).ljust(lj)
                    + 'V0i,ASE,WORKFN\n')
+    if has_prebuilt_executables(rp.TL_VERSION):
+        sizes = refcalc_sizes(sl, rp)
+        output += _fin_sizes_record((sizes.ideg, sizes.nl1, sizes.nl2),
+                                    'IDEG NL1 NL2')
     try:
         with open('AUXLATGEO', 'w') as wf:
             wf.write(output)
@@ -426,6 +484,10 @@ def writeAUXNONSTRUCT(sl, rp):
 
     output += (formatter['tst'].write([rp.ATTENUATION_EPS]).ljust(18)
                + '>>>>> ! <<<<<              TST\n')
+    prebuilt = has_prebuilt_executables(rp.TL_VERSION)
+    if prebuilt:
+        sizes = refcalc_sizes(sl, rp, beam_numbers=beamnums)
+        output += _fin_sizes_record((sizes.npun,), 'NPUN')
     output += formatter['beamnums'].write(beamnums)+'\n'
     output += (formatter['incidence'].write(list(rp.BEAM_INCIDENCE)).ljust(45)
                + 'THETA FI\n')
@@ -440,6 +502,8 @@ def writeAUXNONSTRUCT(sl, rp):
     if rp.TL_VERSION >= Version('1.7.3'):
         output += (formatter['ints'].write([1]).ljust(45)
                    + 'IFORM - formatted input and output\n')
+    if prebuilt:
+        output += _fin_sizes_record((sizes.npsi,), 'NPSI')
     try:
         with open('AUXNONSTRUCT', 'w') as wf:
             wf.write(output)

@@ -18,6 +18,7 @@ import functools
 import importlib
 import inspect
 import itertools
+import os
 from pathlib import Path
 import random
 import shutil
@@ -722,6 +723,24 @@ class FakePluginEnvironment:
                        if m.startswith(self.module_prefix)]:
             del sys.modules[module]
         importlib.invalidate_caches()
+
+
+def executable_name(name):
+    """Return the file name of executable `name` on this platform."""
+    return f'{name}.exe' if os.name == 'nt' else name
+
+
+def make_fake_executable(folder, name):
+    """Make an empty executable `name` in folder. Return its path."""
+    path = folder / executable_name(name)
+    path.touch()
+    path.chmod(0o755)
+    return path
+
+
+def assert_asks_to_run_make(error, tree_path):
+    """Check that error asks to build the TensErLEED tree at tree_path."""
+    assert f"Run 'make' in {tree_path}" in str(error)
 
 
 def write_delta_stub(path, energies, inner_potential=0.5, *,

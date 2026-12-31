@@ -86,6 +86,13 @@ GROUPS = {
     '1.7.3-': max(checksums.KNOWN_TL_VERSIONS, key=Version),
     '1.7.3-@1.7.4': '1.7.4',
     }
+# The reference calculation has its own inputs for TensErLEED versions
+# with prebuilt executables. Deltas and search do not, hence they are
+# not run for those.
+REFCALC_GROUPS = {
+    **GROUPS,
+    '3.0.0': '3.0.0',
+    }
 
 
 def reference_group(group):
@@ -112,18 +119,20 @@ def reference_name(name, domain):
     return name if domain is None else f'{name}_{domain}'
 
 
-def group_case_domains(tag):
+def group_case_domains(tag, groups=GROUPS):
     """Yield every version group, case and domain of the tagged cases.
 
     Parameters
     ----------
     tag : str
         The tag of the cases (see cases_stored_inputs.py).
+    groups : Iterable, optional
+        The runs to yield, by default those in GROUPS.
 
     Yields
     ------
     group : str
-        A version group (see GROUPS).
+        One of `groups`.
     case_id : str
         The id of the case.
     inputs : StoredInputs
@@ -131,13 +140,13 @@ def group_case_domains(tag):
     domain : str or None
         A domain of the case, None for single-surface cases.
     """
-    for group in GROUPS:
+    for group in groups:
         for case_id, inputs in tagged_inputs(tag):
             for domain in inputs.domain_names:
                 yield group, case_id, inputs, domain
 
 
-def reference_params(tag, file_names):
+def reference_params(tag, file_names, groups=GROUPS):
     """Return the parameters of a test per reference file.
 
     Parameters
@@ -147,6 +156,8 @@ def reference_params(tag, file_names):
     file_names : callable
         Called with a group and StoredInputs, returns the names of the
         reference files of each domain.
+    groups : Iterable, optional
+        The runs to test, by default those in GROUPS.
 
     Returns
     -------
@@ -163,7 +174,7 @@ def reference_params(tag, file_names):
                      ref_name,
                      name,
                      id=f'{group}-{ref_name}-{name}')
-        for group, case_id, inputs, domain in group_case_domains(tag)
+        for group, case_id, inputs, domain in group_case_domains(tag, groups)
         for ref_name in (reference_name(case_id, domain),)
         for name in file_names(group, inputs)
         ]
@@ -269,7 +280,7 @@ def factory_initialized_case(tmp_path_factory, data_path):
     cache = {}
 
     def _initialize(inputs, group):
-        tl_version = GROUPS[group]
+        tl_version = REFCALC_GROUPS[group]
         key = inputs.initialization, tl_version
         if key not in cache:
             tree = tmp_path_factory.mktemp('tree')

@@ -25,7 +25,7 @@ from viperleed.calc.sections import refcalc
 
 from . import cases_stored_inputs
 from .cases_stored_inputs import REFCALC
-from .conftest import GROUPS
+from .conftest import REFCALC_GROUPS
 from .conftest import copy_case_state
 from .conftest import group_case_domains
 from .conftest import reference_group
@@ -46,8 +46,11 @@ _FILES = ('AUXLATGEO', 'AUXNONSTRUCT', 'AUXGEO', 'BEAMLIST', FIN_FILE,
 FILES_BY_GROUP = {
     '1.6.0-1.6.1': (*_FILES, 'AUXBEAMS', 'muftin.f'),
     '1.7.3-': _FILES,
+    # No reference for PARAM: ref-calc reads the sizes from FIN
+    '3.0.0': tuple(name for name in _FILES if name != PARAM_FILE),
     }
-assert set(FILES_BY_GROUP) == {reference_group(group) for group in GROUPS}
+assert set(FILES_BY_GROUP) == {reference_group(group)
+                               for group in REFCALC_GROUPS}
 
 
 def _file_names(group, _):
@@ -55,7 +58,7 @@ def _file_names(group, _):
     return FILES_BY_GROUP[reference_group(group)]
 
 
-PARAMS = reference_params(REFCALC, _file_names)
+PARAMS = reference_params(REFCALC, _file_names, REFCALC_GROUPS)
 
 
 @fixture(scope='session', name='refcalc_folder')
@@ -126,6 +129,12 @@ def test_refcalc_input(written_and_reference, check_reference, tmp_path):
     check_reference(written, reference)
 
 
+def test_no_param_file_for_prebuilt(refcalc_folder):
+    """Check that no PARAM is written for prebuilt executables."""
+    folder = refcalc_folder('3.0.0', cases_stored_inputs.case_ag100(), None)
+    assert not (folder / PARAM_FILE).exists()
+
+
 # The PHASESHIFTS of the preset cases are written by the case set-up
 # itself, and have no stored input to compare with.
 _STORED_PHASESHIFTS = [
@@ -133,7 +142,8 @@ _STORED_PHASESHIFTS = [
                  inputs,
                  domain,
                  id=f'{group}-{case_id}-{domain or case_id}')
-    for group, case_id, inputs, domain in group_case_domains(REFCALC)
+    for group, case_id, inputs, domain in group_case_domains(REFCALC,
+                                                             REFCALC_GROUPS)
     if not inputs.preset
     ]
 
@@ -156,6 +166,7 @@ def test_phaseshifts_is_stored_input(phaseshifts_and_stored):
     assert written.read_bytes() == stored.read_bytes()
 
 
+@parametrize(group=tuple(REFCALC_GROUPS))
 def test_mixed_inputs_as_ag100(group, refcalc_folder):
     """Check that ag100_mixed writes the refcalc inputs of ag100.
 

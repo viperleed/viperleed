@@ -304,6 +304,21 @@ class TestRunCalcRestoresLogger:
         assert run_logger.level == entry_level
         assert run_logger.handlers == handlers_before
 
+    @parametrize(version=('3.0.0', '2.1.1'))
+    def test_unchecked_executables_logged(self, mocks, tmp_path, version):
+        """Check the note on prebuilt executables in the calc log."""
+        tree = tmp_path / f'TensErLEED-v{version}'
+        tree.mkdir()
+        rpars = mocks['rpars']
+        rpars.paths.tensorleed = tmp_path
+        rpars.TL_VERSION = Version(version)
+        run_calc(console_output=False)
+        (log_file,) = tmp_path.glob('viperleed-calc-*.log')
+        log = log_file.read_text()
+        note = f'run as built in {tree.resolve() / "bin"}; their checksums'
+        assert (note in log) is (version == '3.0.0')
+        assert ('checksums are not checked' in log) is (version == '3.0.0')
+
     def test_plugin_logged(self, mocks, plugin_logger, tmp_path):
         """Check that a selected plugin logs to the calc log file."""
         def _section_loop(*_):

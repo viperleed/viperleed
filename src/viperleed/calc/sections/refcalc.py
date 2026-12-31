@@ -10,6 +10,7 @@ __created__ = '2020-08-11'
 __license__ = 'GPLv3+'
 
 import copy
+from dataclasses import dataclass
 import logging
 import os
 from pathlib import Path
@@ -24,6 +25,8 @@ from viperleed.calc.constants import DEFAULT_TENSORS
 from viperleed.calc.files import beams
 from viperleed.calc.files import iorefcalc
 from viperleed.calc.files.ivplot import plot_iv
+from viperleed.calc.files.tenserleed import get_prebuilt_executable
+from viperleed.calc.files.tenserleed import has_prebuilt_executables
 from viperleed.calc.lib import fs_utils
 from viperleed.calc.lib import leedbase
 from viperleed.calc.lib import parallelization
@@ -161,6 +164,26 @@ class RefcalcCompileTask:
                 shutil.copy2(filepath, filepath.name)
 
 
+@dataclass(frozen=True)
+class PrebuiltRefcalc:
+    """A reference calculation executable that needs no compilation.
+
+    Takes the place of a RefcalcCompileTask in a RefcalcRunTask for
+    TensErLEED versions with prebuilt executables.
+
+    Attributes
+    ----------
+    lmax : int
+        The maximum angular momentum quantum number used
+        for the reference calculation.
+    executable : Path
+        Full path to the executable.
+    """
+
+    lmax: int
+    executable: Path
+
+
 # TODO: similar to RefcalcCompileTask, also RefcalcRunTask could
 # profit from some refactoring to collect portions of code similar
 # to those in deltas.DeltaRunTask (to be done in #43).
@@ -172,9 +195,9 @@ class RefcalcRunTask:
     collect_at : Pathlike
         Folder to which the results of the calculation should be
         moved after completion. Only used if not `single_threaded`.
-    comptask : RefcalcCompileTask
+    comptask : RefcalcCompileTask or PrebuiltRefcalc
         The task that was used to create an executable for this
-        calculation.
+        calculation, or the prebuilt executable to run.
     energy : float
         The electron energy (in electronvolts) for this reference
         calculation. Only used if not `single_threaded`.
@@ -207,9 +230,9 @@ class RefcalcRunTask:
         energy : float
             The electron energy (in electronvolts) for this reference
             calculation. Only used if not `single_threaded`.
-        comptask : RefcalcCompileTask
+        comptask : RefcalcCompileTask or PrebuiltRefcalc
             The task that was used to create an executable for this
-            calculation.
+            calculation, or the prebuilt executable to run.
         logname : str
             Name of the log file to which runtime information is
             collected. Only used if not `single_threaded`.
@@ -361,18 +384,24 @@ def run_refcalc(runtask):
                                 encoding='utf-8')
 
         # get executable
-        exename = runtask.comptask.exename
-        try:
-            shutil.copy2(base/runtask.comptask.foldername/exename, workfolder)
-        except OSError:
-            logger.error('Error getting refcalc executable: ', exc_info=True)
-            return (f'Error encountered by {runtask}: '
-                    'Failed to get refcalc executable.')
+        if isinstance(runtask.comptask, PrebuiltRefcalc):
+            executable = runtask.comptask.executable  # Run it in place
+        else:
+            exename = runtask.comptask.exename
+            executable = workfolder/exename
+            try:
+                shutil.copy2(base/runtask.comptask.foldername/exename,
+                             workfolder)
+            except OSError:
+                logger.error('Error getting refcalc executable: ',
+                             exc_info=True)
+                return (f'Error encountered by {runtask}: '
+                        'Failed to get refcalc executable.')
         # run execution
         with log_file.open('w', encoding='utf-8') as log:
             with fin_path.open('r', encoding='utf-8') as fin_file:
                 try:
-                    subprocess.run(str(workfolder/exename),
+                    subprocess.run(str(executable),
                                    stdout=log,
                                    stderr=log,
                                    stdin=fin_file,
@@ -525,27 +554,30 @@ def refcalc(sl, rp, subdomain=False, parent_dir=Path()):
     rp.updateCores()
     single_threaded = (rp.N_CORES <= 1)
 
-    # first, figure out for which LMAX to compile:
+    # first, figure out which LMAX values are needed:
     lmax = _select_lmax(rp, energies)
     which_lmax = set(lmax.values())
 
+    # ref-calc and rfactor of newer TensErLEED versions are not compiled
+    prebuilt = has_prebuilt_executables(rp.TL_VERSION)
     params = {}
-    collect_param = ''
-    for lm in which_lmax:
+    if not prebuilt:
+        collect_param = ''
+        for lm in which_lmax:
+            try:
+                params[lm] = iorefcalc.writePARAM(sl, rp, lmax=lm)
+            except Exception:
+                logger.error('Exception during writePARAM: ',
+                             exc_info=rp.is_debug_mode)
+                raise
+            collect_param += (f'### PARAM file for LMAX = {lm} ###\n\n'
+                              f'{params[lm]}\n\n')
         try:
-            params[lm] = iorefcalc.writePARAM(sl, rp, lmax=lm)
+            with open('refcalc-PARAM', 'w', encoding='utf-8') as wf:
+                wf.write(collect_param)
         except Exception:
-            logger.error('Exception during writePARAM: ',
-                         exc_info=rp.is_debug_mode)
-            raise
-        collect_param += (f'### PARAM file for LMAX = {lm} ###\n\n'
-                          f'{params[lm]}\n\n')
-    try:
-        with open('refcalc-PARAM', 'w') as wf:
-            wf.write(collect_param)
-    except Exception:
-        # just for information, can continue
-        logger.warning('Error writing refcalc-PARAM file: ', exc_info=True)
+            # just for information, can continue
+            logger.warning('Error writing refcalc-PARAM file: ', exc_info=True)
 
     if rp.SUPPRESS_EXECUTION:
         logger.warning('SUPPRESS_EXECUTION parameter is on. Reference '
@@ -554,17 +586,24 @@ def refcalc(sl, rp, subdomain=False, parent_dir=Path()):
         return
 
     tl_source = rp.get_tenserleed_directory()
-    tl_path = tl_source.path
-    if rp.FORTRAN_COMP[0] == '':
-        try:
-            rp.getFortranComp()
-        except Exception:
-            logger.error('No fortran compiler found, cancelling...')
-            raise RuntimeError('Fortran compile error')
+    if prebuilt:
+        executable = get_prebuilt_executable(tl_source, 'ref-calc')
+        comp_tasks = []
+        executables = [PrebuiltRefcalc(lm, executable) for lm in which_lmax]
+    else:
+        if rp.FORTRAN_COMP[0] == '':
+            try:
+                rp.getFortranComp()
+            except Exception:
+                logger.error('No fortran compiler found, cancelling...')
+                raise RuntimeError('Fortran compile error')
 
-    # collect compile tasks
-    comp_tasks = [RefcalcCompileTask(param, lm, rp.FORTRAN_COMP, tl_path)
-                  for lm, param in params.items()]
+        # collect compile tasks
+        comp_tasks = [
+            RefcalcCompileTask(param, lm, rp.FORTRAN_COMP, tl_source.path)
+            for lm, param in params.items()
+            ]
+        executables = comp_tasks  # One per LMAX
 
     # set up log
     logname = 'refcalc-'+rp.timestamp+'.log'
@@ -597,21 +636,21 @@ def refcalc(sl, rp, subdomain=False, parent_dir=Path()):
     if not single_threaded:
         for en in sorted(energies, reverse=True):
             if len(which_lmax) == 1:
-                ct = comp_tasks[0]
+                ct = executables[0]
             else:
-                ct = next(ct for ct in comp_tasks if ct.lmax == lmax[en])
+                ct = next(ct for ct in executables if ct.lmax == lmax[en])
             ref_tasks.append(RefcalcRunTask(fin, en, ct, logname,
                                             collect_at=collection_dir,
                                             single_threaded=False,
                                             tl_version=rp.TL_VERSION))
     else:
-        ct = comp_tasks[0]
+        ct = executables[0]
         ref_tasks.append(RefcalcRunTask(fin, -1, ct, logname,
                                         single_threaded=True,
                                         tl_version=rp.TL_VERSION))
 
     # Validate TensErLEED checksums
-    if not rp.TL_IGNORE_CHECKSUM:
+    if not prebuilt and not rp.TL_IGNORE_CHECKSUM:
         # @issue #43: this could be a class method
         files_to_check = (file for file in comp_tasks[0].get_source_files()
                           if file and 'muftin' not in file.name.lower())
@@ -622,17 +661,18 @@ def refcalc(sl, rp, subdomain=False, parent_dir=Path()):
     if not subdomain:  # Logged once in refcalc_domains
         parallelization.log_blas_thread_env('reference calculations')
     if single_threaded:
-        logger.info('Compiling fortran files...')
-        try:
-            r = compile_refcalc(comp_tasks[0])
-        except Exception:
-            # if something goes wrong copy log file to compile logs
-            leedbase.copy_compile_log(rp, comp_tasks[0].logfile,
-                                      comp_tasks[0].compile_log_name)
-            raise
-        if r:
-            logger.error(r)
-            raise RuntimeError('Error compiling fortran files.')
+        if comp_tasks:
+            logger.info('Compiling fortran files...')
+            try:
+                r = compile_refcalc(comp_tasks[0])
+            except Exception:
+                # if something goes wrong copy log file to compile logs
+                leedbase.copy_compile_log(rp, comp_tasks[0].logfile,
+                                          comp_tasks[0].compile_log_name)
+                raise
+            if r:
+                logger.error(r)
+                raise RuntimeError('Error compiling fortran files.')
         logger.info('Starting reference calculation...\n'
                     'Refcalc log will be written to file '+logname)
         logger.info('Reference calculation running without parallelization. '
@@ -643,21 +683,22 @@ def refcalc(sl, rp, subdomain=False, parent_dir=Path()):
             raise RuntimeError('Error in reference calculation.')
         logger.info('Reference calculation finished. Processing files...')
     else:
-        # compile files
-        logger.info('Compiling fortran files...')
-        poolsize = min(len(comp_tasks), rp.N_CORES)
-        try:
-            parallelization.monitoredPool(rp, poolsize,
-                                          compile_refcalc,
-                                          comp_tasks,
-                                          update_from=parent_dir)
-        except Exception:
-            # save log files in case of error:
-            for ct in comp_tasks:
-                leedbase.copy_compile_log(rp, ct.logfile, ct.compile_log_name)
-            raise
-        if rp.STOP:
-            return
+        if comp_tasks:
+            logger.info('Compiling fortran files...')
+            poolsize = min(len(comp_tasks), rp.N_CORES)
+            try:
+                parallelization.monitoredPool(rp, poolsize,
+                                              compile_refcalc,
+                                              comp_tasks,
+                                              update_from=parent_dir)
+            except Exception:
+                # save log files in case of error:
+                for ct in comp_tasks:
+                    leedbase.copy_compile_log(rp, ct.logfile,
+                                              ct.compile_log_name)
+                raise
+            if rp.STOP:
+                return
         # run executions
         logger.info('Running reference calculations...')
         poolsize = min(len(ref_tasks), rp.N_CORES)
@@ -863,7 +904,8 @@ def refcalc_domains(rp):
         logger.info('Found no domain which requires a reference calculation.')
         return
     # make sure there's a compiler ready, and we know the number of cores:
-    if rp.FORTRAN_COMP[0] == '':
+    if (rp.FORTRAN_COMP[0] == ''
+            and not has_prebuilt_executables(rp.TL_VERSION)):
         try:
             rp.getFortranComp()
         except Exception:
