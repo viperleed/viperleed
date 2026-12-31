@@ -42,6 +42,12 @@ vector is the sum of their |c| vectors. The original slab is translated by
 the bulk |c| vector, preserving Cartesian atomic geometry in both
 structures.
 
+.. versionchanged:: 0.15.1
+   Fixed a bug that made the utility always fail since version 0.12.0,
+   with an error about duplicate atoms. The |c| vector of the output
+   is the sum of those of the slab and the bulk, including any
+   in-plane component.
+
 **Usage**
 
 .. code-block:: console
@@ -323,6 +329,12 @@ Reorders the element blocks in the POSCAR file.
 
 By default, the element blocks are reordered by ascending atomic number.
 Use options listed below to change the order.
+The order of the atoms within each element block is not changed.
+
+.. versionchanged:: 0.15.1
+   In earlier versions, the atoms of each element were also sorted
+   by their |c| coordinate, from bottom to top. Custom orders with
+   repeated elements are rejected.
 
 **Usage**
 
