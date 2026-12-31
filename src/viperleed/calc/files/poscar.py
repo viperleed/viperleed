@@ -162,6 +162,14 @@ class POSCARReader:
         return slab
 
     @staticmethod
+    def _factor_from_volume(ucell, volume):
+        """Return the factor that scales ucell to the given volume."""
+        if np.linalg.matrix_rank(ucell) < 3:
+            raise POSCARSyntaxError('POSCAR: Cannot scale a unit cell '
+                                    'without volume to a given volume.')
+        return (volume / abs(np.linalg.det(ucell))) ** (1/3)
+
+    @staticmethod
     def _make_atoms(slab, positions, elements, element_counts):
         """Populate slab with atoms from their fractional coordinates.
 
@@ -397,11 +405,7 @@ class POSCARReader:
             raise POSCARSyntaxError(_err)
 
         if scaling[0] < 0:  # Minus the volume of the scaled cell
-            if np.linalg.matrix_rank(slab.ucell) < 3:
-                raise POSCARSyntaxError('POSCAR: Cannot scale a unit cell '
-                                        'without volume to a given volume.')
-            volume = abs(np.linalg.det(slab.ucell))
-            scaling = np.cbrt(-scaling / volume)
+            scaling = self._factor_from_volume(slab.ucell, -scaling)
         elif len(scaling) == 1:
             slab.poscar_scaling = float(scaling[0])
         slab.ucell *= scaling[:, None]  # Vectors are columns
