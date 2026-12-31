@@ -97,10 +97,10 @@ def _attach_bulk(slab, bulk):
     -------
     combined : Slab
         A new slab. Its c vector is the sum of the c vectors of `slab`
-        and `bulk`. The bulk atoms keep their
-        Cartesian positions; the slab atoms are translated by the full
-        bulk c vector. Atoms are new objects numbered from 1. Layer,
-        site and symmetry information is not carried over.
+        and `bulk`. The bulk atoms keep their Cartesian positions; the
+        slab atoms are translated by the full bulk c vector. Atoms are
+        new objects numbered from 1. Layer, site and symmetry
+        information is not carried over.
 
     Raises
     ------
