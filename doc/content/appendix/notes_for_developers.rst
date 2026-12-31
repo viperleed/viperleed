@@ -307,8 +307,11 @@ The tests also run on GitHub Actions:
   above), and a second job, ``TensErLEED tests (Windows)``, runs the same
   tests on Windows, with :program:`gcc`, :program:`gfortran` and OpenBLAS
   of MSYS2 (UCRT64), but without MPI (the searches run as a single process).
-  The Windows job takes 35--40 minutes.
-  Their results are the checks ``TensErLEED tests`` and
+  The Windows job takes 35--40 minutes. A third job,
+  ``TensErLEED tests (macOS)``, runs them on macOS (ARM processor), with
+  :program:`gfortran` and Open MPI from Homebrew. It is not required, as
+  GitHub sometimes has no macOS runner available: look at its result before
+  merging. The results of the others are the checks ``TensErLEED tests`` and
   ``TensErLEED tests (Windows)``. The workflow does not run
   on pull requests into other branches. It starts when a pull request into
   ``master`` is opened or receives new commits: if the base of a pull
@@ -339,7 +342,8 @@ on the *Actions* page of the |repo|, select ``TensErLEED tests``, click
 Runs started by hand skip the release tests and the Windows tests unless
 the input ``release`` is checked (with the GitHub CLI, add
 ``-f release=true``). Without ``release``, the checks are named
-``TensErLEED tests (no release)`` and
+``TensErLEED tests (no release)``,
+``TensErLEED tests (macOS, no release)`` and
 ``TensErLEED tests (Windows, no release)``, and the Windows job passes
 without running any test. Such a run on the head of a pull request into
 ``master`` thus cannot satisfy the required checks ``TensErLEED tests`` and
