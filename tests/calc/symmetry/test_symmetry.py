@@ -704,6 +704,8 @@ class TestSymmetryReduction:
         with subtests.test('pm'):
             assert hermann(slab.planegroup) == 'pm'
             assert slab.orisymplane.par @ oriplane_pmg.par == 0
+            # `.perp` will exist in the rewrite of #51 (not pushed yet):
+            # assert all(slab.orisymplane.perp == oriplane_pmg.par)
         with subtests.test('pg'):
             symmetry.setSymmetry(slab, param, 'pg')
             assert hermann(slab.planegroup) == 'pg'
@@ -737,9 +739,12 @@ class TestSymmetryReduction:
                 assert angle(a_before, a_after) == info.symmetry.rotation
 
     @parametrize('group,target', (
-        ('pgg', 'pg[1 0]'), ('pgg', 'pg[0 1]'),
-        ('rcmm', 'pg[1 0]'), ('rcmm', 'pg[0 1]'),
-        ('p4g', 'pg[1 0]'), ('p4g', 'pg[0 1]'),
+        ('pgg', 'pg[1 0]'),
+        ('pgg', 'pg[0 1]'),
+        ('rcmm', 'pg[1 0]'),
+        ('rcmm', 'pg[0 1]'),
+        ('p4g', 'pg[1 0]'),
+        ('p4g', 'pg[0 1]'),
         ('rcm', 'pg[1 0]'),  # The slab is rcm[1 0]
         ('pmg', 'pm[0 1]'),  # The slab is pmg[1 0]
         ))
