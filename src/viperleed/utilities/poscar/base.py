@@ -66,11 +66,11 @@ def combine_slabs(slabs, ucell=None, positions=None):
     # Keep the declared element order, also if atoms are sorted
     combined.n_per_elem = dict.fromkeys(
         (el for slab in slabs for el in slab.elements), 0
-    )
+        )
     combined.atlist.extend(
         Atom(atom.el, pos.copy(), num, combined)
         for num, (atom, pos) in enumerate(zip(atoms, positions), start=1)
-    )
+        )
     combined.update_atom_numbers()
     combined.update_element_count()
     combined.update_cartesian_from_fractional()

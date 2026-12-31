@@ -18,6 +18,7 @@ from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.classes.slab import AtomsTooCloseError
 from viperleed.calc.files import poscar
 from viperleed.calc.lib import leedbase
+
 from viperleed.cli_base import minimum_length, positive_float
 from viperleed.utilities.poscar.base import _PoscarStreamCLI
 from viperleed.utilities.poscar.base import combine_slabs
@@ -117,15 +118,13 @@ class MergePoscarsCLI(_PoscarStreamCLI, cli_name='merge'):
             )
         parser.add_argument(
             '--eps-collision',
-            help=(
-                'minimum distance (in angstrom) between any two atoms '
-                'in the merged slab, including in-plane periodic images, '
-                'before a collision is detected. '
-                f'Default is {_EPS_COLLISION_DEFAULT}'
-            ),
+            help=('minimum distance (in angstrom) between any two atoms '
+                  'in the merged slab, including in-plane periodic images, '
+                  'before a collision is detected. '
+                  f'Default is {_EPS_COLLISION_DEFAULT}'),
             type=positive_float,
-            default=_EPS_COLLISION_DEFAULT,
-        )
+            default=_EPS_COLLISION_DEFAULT
+            )
         # (3) an output stream, defaulting to stdout.
         self.add_outfile_argument(parser)
 
@@ -137,14 +136,12 @@ class MergePoscarsCLI(_PoscarStreamCLI, cli_name='merge'):
     def process_slab(self, slabs, args):
         """Merge slabs into a new one."""
         try:
-            return merge_slabs(
-                slabs, check_collisions=True, eps=args.eps_collision
-            )
+            return merge_slabs(slabs,
+                               check_collisions=True,
+                               eps=args.eps_collision)
         except AtomsTooCloseError:
-            self.parser.error(
-                'Cannot merge: some atoms are closer than '
-                f'{args.eps_collision} angstrom.'
-            )
+            self.parser.error('Cannot merge: some atoms are closer than '
+                              f'{args.eps_collision} angstrom.')
         return None  # Unreachable: parser.error does SystemExit
 
     def read_poscar(self, args):

@@ -35,7 +35,7 @@ def make_simple_slab():
         cell_lines = '\n'.join(
             ' '.join(map(str, vector))
             for vector in (a_vector, b_vector, c_vector)
-        )
+            )
         coordinates = '\n'.join(' '.join(map(str, pos)) for pos in positions)
         contents = (
             'Manufactured slab\n'
@@ -45,7 +45,7 @@ def make_simple_slab():
             f'{len(positions)}\n'
             'Direct\n'
             f'{coordinates}\n'
-        )
+            )
         return poscar.read(io.StringIO(contents))
 
     return _make
