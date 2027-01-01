@@ -142,6 +142,10 @@ classifiers = [
     # Also measure Python subprocesses (coverage >= 7.10; older versions
     # complain, see filterwarnings, but pytest-cov < 7 does it itself)
     patch = ['subprocess']
+    # 'Module viperleed was previously imported, but not measured' on
+    # Python 3.7 is a false alarm: pytest-xdist workers import it before
+    # measuring. Newer pytest-cov silences it, but 3.7 stops at 4.1.0.
+    # Do not use disable_warnings: without xdist it can be a real issue
     source = [  # Only collect coverage for these
         'viperleed',
         'tests',

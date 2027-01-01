@@ -9,7 +9,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-08-02'
 __license__ = 'GPLv3+'
 
@@ -149,6 +149,7 @@ class TestBookkeeperDomains:
     def test_find_domains_fails(self, exc, expect_log,
                                 tmp_path, caplog, mocker):
         """Check failure to detect domains."""
+        caplog.set_level(logging.INFO)
         bookkeeper = Bookkeeper(tmp_path)
         mocker.patch.object(bookkeeper, '_find_domains', side_effect=exc)
         exit_code = bookkeeper.run('archive')
