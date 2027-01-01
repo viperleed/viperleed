@@ -294,6 +294,8 @@ The tests also run on GitHub Actions:
   unless the Linux and Windows jobs succeed. The macOS job is not part of it,
   as GitHub sometimes has no macOS runner available, and then cancels the job:
   look at its result before merging, and run it again if it was cancelled.
+  For the same reason, it does not run on pushes to ``master``: the pull
+  request into ``master`` has tested the same code.
   The coverage of all jobs is uploaded to
   `Codecov <https://codecov.io/gh/viperleed/viperleed>`__. After every push to
   ``master``, the job ``Tests (serial)`` also runs the default tier without

@@ -41,7 +41,9 @@
 #   the check "Tests", which neither waits for it nor fails with it:
 #   GitHub has few macOS runners, and cancels a job that gets none.
 #   Look at its result before merging. To require it, move its entry
-#   to the matrix of job pytest.
+#   to the matrix of job pytest. It does not run on push to master: a
+#   cancelled job fails the whole run there, also for workflows that
+#   call this one. The pull request into master has tested the code.
 # - On push to master, the job "Tests (serial)" also runs the
 #   default tier without pytest-xdist (Linux), for tests that fail
 #   only when run serially. It is not part of the check on pull
@@ -150,8 +152,11 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
 
   pytest-macos:
-    # Not required: see the comments at the top
-    name: Tests (${{ matrix.platform }}, Python ${{ matrix.python-version }})
+    # Not required: see the comments at the top. No matrix values in the
+    # name: they are not filled in when the job is skipped
+    name: Tests (macOS, Python 3.x)
+    # Both conditions: scheduled runs are on master, too
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/master') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
