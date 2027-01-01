@@ -39,6 +39,9 @@ from viperleed.calc.files import poscar
 from viperleed.calc.files import vibrocc
 from viperleed.calc.files.beamgen import calc_and_write_beamlist
 from viperleed.calc.lib.context import execute_in_dir
+from viperleed.calc.lib.leedbase import BEAM_ENERGY_EPS
+from viperleed.calc.lib.leedbase import get_beam_energies
+from viperleed.calc.lib.leedbase import get_max_beamlist_energy
 from viperleed.calc.lib.math_utils import angle
 from viperleed.calc.lib.matrix import NonIntegerMatrixError
 from viperleed.calc.lib.matrix import rotation_matrix
@@ -48,6 +51,10 @@ from viperleed.calc.psgen import runPhaseshiftGen, runPhaseshiftGen_old
 from viperleed.calc.sections.cleanup import preserve_original_inputs
 
 logger = logging.getLogger(__name__)
+
+
+class BeamsNotInBeamlistError(Exception):
+    """Some experimental beams cannot be calculated."""
 
 
 def initialization(sl, rp, subdomain=False):
@@ -380,6 +387,8 @@ def initialization(sl, rp, subdomain=False):
 
         # if EXPBEAMS was loaded, it hasn't been checked yet - check now
         if rp.fileLoaded["EXPBEAMS"]:
+            # Before checkEXPBEAMS, which may discard some beams
+            _check_expbeams_not_evanescent(sl.bulkslab, rp)
             iobeams.checkEXPBEAMS(sl, rp)
         # write and sort IVBEAMS
         if not rp.fileLoaded["IVBEAMS"]:
@@ -522,6 +531,8 @@ def init_domains(rp):
         raise
     # if EXPBEAMS was loaded, it hasn't been checked yet - check now
     if rp.fileLoaded["EXPBEAMS"]:
+        # Before checkEXPBEAMS, which may discard some beams
+        _check_expbeams_not_evanescent(rp.pseudoSlab.bulkslab, rp)
         iobeams.checkEXPBEAMS(None, rp, domains=True)
     # write and sort IVBEAMS
     if not rp.fileLoaded["IVBEAMS"]:
@@ -669,6 +680,60 @@ def _check_and_warn_layer_cuts(rpars, slab):
             "convergence issues in the reference calculation. Check the "
             "LAYERS_CUTS parameter in the PARAMETERS file."
             )
+
+
+def _check_expbeams_not_evanescent(bulk, rpars):
+    """Check that experimental beams can have a calculated intensity.
+
+    A warning is logged for beams that are evanescent at all of the
+    THEO_ENERGIES, taking BEAM_INCIDENCE into account.
+
+    Parameters
+    ----------
+    bulk : BulkSlab
+        The bulk slab to which the beam indices refer.
+    rpars : Rparams
+        The PARAMETERS of the (main) calculation, with EXPBEAMS and
+        BEAMLIST loaded.
+
+    Raises
+    ------
+    BeamsNotInBeamlistError
+        If there is no IVBEAMS file and any beam in EXPBEAMS has a
+        higher order than all those in BEAMLIST. Beams that do not
+        fit the SUPERLATTICE do not raise.
+    """
+    beams = rpars.expbeams
+    max_energy = rpars.THEO_ENERGIES.max
+    to_check = ('Check the beam indices in EXPBEAMS, the unit cell in POSCAR, '
+                'and THEO_ENERGIES.')
+
+    # BEAMLIST contains all beams, or beams equivalent to them, up to
+    # an energy (at normal incidence) larger than max_energy
+    max_beamlist = (get_max_beamlist_energy(rpars.beamlist)
+                    * (1 + BEAM_ENERGY_EPS))
+    energies = get_beam_energies(beams, bulk)
+    missing = [b.label for b, energy in zip(beams, energies)
+               if energy > max_beamlist]
+    if missing and not rpars.fileLoaded['IVBEAMS']:
+        msg = ('The following beams in EXPBEAMS are not in BEAMLIST, and '
+               f'cannot be calculated: {", ".join(missing)}. They are '
+               'evanescent at all calculated energies (up to '
+               f'{max_energy:.1f} eV). {to_check}')
+        logger.error(msg)
+        raise BeamsNotInBeamlistError(msg)
+
+    energies = get_beam_energies(beams, bulk, rpars.BEAM_INCIDENCE)
+    evanescent = [f'{b.label} (emerges at {energy:.1f} eV)'
+                  for b, energy in zip(beams, energies)
+                  if energy > max_energy]
+    if evanescent:
+        logger.warning(
+            'The following beams in EXPBEAMS are evanescent at all calculated '
+            f'energies (up to {max_energy:.1f} eV), and will have no '
+            f'calculated intensity: {", ".join(evanescent)}. {to_check}'
+            )
+        rpars.setHaltingLevel(1)
 
 
 def _log_auto_layer_cuts(rpars, slab, user_auto_cuts):

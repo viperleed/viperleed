@@ -40,6 +40,13 @@ EV_TO_HARTREE = 1/HARTREE_TO_EV
 HARTREE_TO_EV_V16 = 27.21
 BOHR_TO_ANGSTROM = 0.529177210903
 ANGSTROM_TO_BOHR = 1/BOHR_TO_ANGSTROM
+H_BAR_SQ_OVER_2M = 0.5 * HARTREE_TO_EV * BOHR_TO_ANGSTROM**2  # h**2/2m
+
+# Relative margin for energy limits that should include the beam that
+# defines them. Without it, that beam may be lost because (i) BEAMLIST
+# has energies rounded to 4 decimals, and (ii) the gui package uses less
+# precise physical constants (hbar**2/2m is larger by 4e-5, relative).
+BEAM_ENERGY_EPS = 1e-4
 
 logger = logging.getLogger(__name__)
 
@@ -637,6 +644,110 @@ def getLEEDdict(sl, rp):
     return d
 
 
+def get_beam_energies(beams, bulk, incidence=(0, 0)):
+    """Return the lowest energies at which beams are not evanescent.
+
+    Parameters
+    ----------
+    beams : Sequence of Beam
+        The beams whose energies should be calculated.
+    bulk : BulkSlab
+        The bulk slab to which the indices of `beams` refer.
+    incidence : BeamIncidence or tuple, optional
+        Polar and azimuthal angles of the primary beam in degrees.
+        Default is normal incidence.
+
+    Returns
+    -------
+    energies : numpy.ndarray
+        Vacuum energies in electronvolts. Shape (len(beams),). Beams
+        that are evanescent at all energies (possible only at grazing
+        incidence) have infinite energy.
+    """
+    reciprocal_bulk = 2*np.pi*np.linalg.inv(bulk.ab_cell.T).T
+    indices = np.array([b.hk for b in beams], dtype=float).reshape(-1, 2)
+    g_vectors = np.dot(indices, reciprocal_bulk)
+    g_squared = np.sum(g_vectors**2, axis=1)
+
+    # The in-plane wave vector of a beam is g - k*sin(theta)*(cos(phi),
+    # sin(phi)). The beam emerges when its length equals k, the length
+    # of the wave vector in vacuum. This is a second-order equation in
+    # k with one positive solution.
+    theta, phi = np.radians(tuple(incidence))
+    g_along_beam = np.dot(g_vectors, (np.cos(phi), np.sin(phi)))
+    g_along_beam *= np.sin(theta)
+    denominator = g_along_beam + np.sqrt(g_along_beam**2
+                                         + g_squared * np.cos(theta)**2)
+    wave_vectors = np.full_like(g_squared, np.inf)
+    np.divide(g_squared, denominator, out=wave_vectors, where=denominator > 0)
+    wave_vectors[g_squared == 0] = 0  # The specular beam
+    return H_BAR_SQ_OVER_2M * wave_vectors**2
+
+
+def get_max_beamlist_energy(beamlist):
+    """Return the highest energy among the beams in BEAMLIST.
+
+    At normal incidence, these are the lowest energies at which the
+    beams are not evanescent. BEAMLIST also contains beams that are
+    evanescent at all calculated energies.
+
+    Parameters
+    ----------
+    beamlist : Sequence of str
+        The lines of the BEAMLIST file.
+
+    Returns
+    -------
+    float
+        The highest energy, in electronvolts. Infinity if there are
+        no beams in `beamlist`.
+    """
+    matches = (re.search(r'E\s*=\s*(\d+\.\d+)', line) for line in beamlist)
+    return max((float(m.group(1)) for m in matches if m), default=np.inf)
+
+
+def include_calculated_beams(leed_dicts, bulk, rpars):
+    """Extend LEED dicts to include all beams that can be calculated.
+
+    The gui functions only consider beams that would be visible on a
+    LEED screen with SCREEN_APERTURE, at normal incidence. This does
+    not matter for calculations, which can treat all beams in BEAMLIST.
+    The limits are extended only as much as needed for the current
+    experimental and calculated beams, as considering all the beams in
+    BEAMLIST may take long for large unit cells.
+
+    Parameters
+    ----------
+    leed_dicts : Sequence of dict
+        The return values of getLEEDdict for all the structural
+        domains. Their 'eMax' and 'screenAperture' are modified in
+        place if some beams would be missing.
+    bulk : BulkSlab
+        The bulk slab to which the beam indices refer.
+    rpars : Rparams
+        The PARAMETERS of the (main) calculation. Its .expbeams,
+        .ivbeams, and .beamlist attributes are used.
+    """
+    # TODO: Finding the highest energy needed is only an optimization,
+    # as get_equivalent_beams of the gui package is slow for large unit
+    # cells. If it becomes faster, we can always use max_energy (unless
+    # there is no BEAMLIST) and an aperture of 180 degrees instead.
+    max_energy = (get_max_beamlist_energy(rpars.beamlist)
+                  * (1 + BEAM_ENERGY_EPS))
+    energies = get_beam_energies((*rpars.expbeams, *rpars.ivbeams), bulk)
+    needed = max((e for e in energies if e <= max_energy), default=0)
+    needed = float(needed * (1 + BEAM_ENERGY_EPS))
+    # The gui functions use the largest values among all domains
+    current = (max(d['eMax'] for d in leed_dicts)
+               * np.sin(np.radians(max(d['screenAperture']
+                                       for d in leed_dicts) / 2))**2)
+    if needed <= current:
+        return
+    for leed_dict in leed_dicts:
+        leed_dict['eMax'] = needed
+        leed_dict['screenAperture'] = 180
+
+
 def getSymEqBeams(sl, rp):
     """Returns a list of tuples ((hf,kf), index), where (hf,kf) are beams and
     index is the group of other beams they are equivalent to"""
@@ -645,10 +756,12 @@ def getSymEqBeams(sl, rp):
     if not rp.domainParams:
         d = [getLEEDdict(sl, rp)]
     else:
+        sl = rp.domainParams[0].slab  # Same bulk for all domains
         d = [getLEEDdict(dp.slab, dp.rpars) for dp in rp.domainParams]
     if any([v is None for v in d]):
         logger.error("Failed to get beam equivalence list")
         return []
+    include_calculated_beams(d, sl.bulkslab, rp)
     symeqnames = get_equivalent_beams(*d)
     symeq = []
     rgx = re.compile(r'(?P<h>[-0-9/]+)\s*,\s*(?P<k>[-0-9/]+)')

@@ -10,15 +10,20 @@ __license__ = 'GPLv3+'
 from fnmatch import fnmatch  # To simulate globbing
 from pathlib import Path
 
+import numpy as np
 import pytest
 from pytest_cases import fixture
 from pytest_cases import parametrize
 
+from viperleed.calc.classes.beam import Beam
 from viperleed.calc.constants import COMPILE_LOGS_DIRNAME
 from viperleed.calc.constants import DEFAULT_SUPP
 from viperleed.calc.constants import DEFAULT_TENSORS
+from viperleed.calc.lib.leedbase import H_BAR_SQ_OVER_2M
 from viperleed.calc.lib.leedbase import fortran_compile
 from viperleed.calc.lib.leedbase import fortran_compile_batch
+from viperleed.calc.lib.leedbase import get_beam_energies
+from viperleed.calc.lib.leedbase import get_max_beamlist_energy
 from viperleed.calc.lib.leedbase import get_tensor_indices
 from viperleed.calc.lib.leedbase import getMaxTensorIndex
 
@@ -205,3 +210,62 @@ class TestFortranCompileFailureHint:
                 retry=retry,
                 logname=str(tmp_path / 'fortran-compile.log'),
             )
+
+
+class TestGetBeamEnergies:
+    """Tests for the get_beam_energies function."""
+
+    @fixture(name='bulk')
+    def fixture_bulk(self, mocker):
+        """Return an oblique bulk."""
+        return mocker.Mock(ab_cell=np.array([[2.5, 0.4], [0, 3.1]]))
+
+    _beams = [Beam(hk) for hk in ((1, 0), (-1, 0), (0, 1), (2, -3))]
+
+    @parametrize(theta=(0, 2, 30, 80))
+    @parametrize(phi=(0, 75, 200))
+    def test_emergence(self, theta, phi, bulk):
+        """Check that beams emerge exactly at the energies returned."""
+        energies = get_beam_energies(self._beams, bulk, (theta, phi))
+        theta, phi = np.radians((theta, phi))
+        recip = 2 * np.pi * np.linalg.inv(bulk.ab_cell)
+        for beam, energy in zip(self._beams, energies):
+            for scale, propagates in ((0.999, False), (1.001, True)):
+                k_vacuum = np.sqrt(energy * scale / H_BAR_SQ_OVER_2M)
+                k_in = -k_vacuum * np.sin(theta) * np.array((np.cos(phi),
+                                                             np.sin(phi)))
+                k_out = np.linalg.norm(k_in + np.dot(beam.hk, recip))
+                assert (k_out < k_vacuum) == propagates
+
+    @parametrize(theta=(0, 10, 90))
+    def test_specular(self, theta, bulk):
+        """Check that the specular beam is never evanescent."""
+        assert get_beam_energies([Beam((0, 0))], bulk, (theta, 0)) == [0]
+
+    def test_grazing_never_emerges(self, bulk):
+        """Check beams that are evanescent at all energies."""
+        energy, = get_beam_energies([Beam((-1, 0))], bulk, (90, 0))
+        assert energy == np.inf
+
+    def test_no_beams(self, bulk):
+        """Check that an empty list of beams is acceptable."""
+        assert not get_beam_energies([], bulk).size
+
+
+class TestGetMaxBeamlistEnergy:
+    """Tests for the get_max_beamlist_energy function."""
+
+    def test_max(self):
+        """Check the energy from lines as written by viperleed."""
+        lines = (
+            '    2\n',
+            '   0.00000   0.00000  1  1          E =      0.0000  NR.    1\n',
+            '   1.00000   0.00000  1  1          E =     18.1342  NR.    2\n',
+            '    1\n',
+            '   0.50000   0.00000  1  1          E =      4.5335  NR.    3\n',
+            )
+        assert get_max_beamlist_energy(lines) == 18.1342
+
+    def test_empty(self):
+        """Check that there is no limit without beams."""
+        assert get_max_beamlist_energy([]) == np.inf
