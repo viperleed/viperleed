@@ -38,7 +38,7 @@ from viperleed.calc.bookkeeper.utils import make_property
 from viperleed.calc.constants import DEFAULT_OUT
 from viperleed.calc.constants import DEFAULT_SUPP
 from viperleed.calc.lib.log_utils import logging_silent
-from viperleed.calc.lib.log_utils import temporary_handlers
+from viperleed.calc.lib.log_utils import preserve_logger_state
 from viperleed.calc.lib.string_utils import harvard_commas
 from viperleed.calc.lib.time_utils import DateTimeFormat
 from viperleed.calc.sections.calc_section import ALL_INPUT_FILES
@@ -117,7 +117,9 @@ class Bookkeeper:
         return (tensor_number if tensor_number is not None
                 else self._root.tensors.most_recent)
 
-    @temporary_handlers(log.LOGGER)
+    # NB: log.LOGGER, not the LOGGER of this module (a child of it),
+    # is the one to which the functions in log attach handlers.
+    @preserve_logger_state(log.LOGGER)
     def run(self, mode, requires_user_confirmation=True, domains=None):
         """Run the bookkeeper in the given mode.
 

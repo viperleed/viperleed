@@ -26,7 +26,7 @@ from viperleed.calc.lib.log_utils import get_handlers
 from viperleed.calc.lib.log_utils import logging_silent
 from viperleed.calc.lib.log_utils import logger_silent
 from viperleed.calc.lib.log_utils import prepare_calc_logger
-from viperleed.calc.lib.log_utils import temporary_handlers
+from viperleed.calc.lib.log_utils import preserve_logger_state
 from viperleed.calc.lib.log_utils import CalcLogFormatter
 
 from ...helpers import make_obj_raise
@@ -402,13 +402,13 @@ class TestSilent:
         assert self.inside_context not in caplog.text
 
 
-class TestTemporaryHandlers:
-    """Tests for the temporary_handlers context manager."""
+class TestPreserveLoggerState:
+    """Tests for the preserve_logger_state context manager."""
 
     @fixture(name='logger')
     def fixture_logger(self, make_logger):
         """Yield a logger with one handler and non-default settings."""
-        name = 'test_temporary_handlers'
+        name = 'test_preserve_logger_state'
         with make_logger(MockHandler(level=logging.NOTSET),
                          level=logging.WARNING,
                          name=name) as logger:
@@ -440,7 +440,7 @@ class TestTemporaryHandlers:
     @parametrize(exc=(OSError, ValueError))
     def test_already_closed(self, exc, logger, check_restored):
         """Check that handlers that were closed already are tolerated."""
-        with temporary_handlers(logger):
+        with preserve_logger_state(logger):
             closed = self.add_handler(logger)
             closed.flush.side_effect = exc
             other = self.add_handler(logger)
@@ -449,7 +449,7 @@ class TestTemporaryHandlers:
 
     def test_as_decorator(self, logger, check_restored):
         """Check that a decorated function can be called repeatedly."""
-        @temporary_handlers(logger)
+        @preserve_logger_state(logger)
         def _add_one():
             return self.add_handler(logger)
 
@@ -461,7 +461,7 @@ class TestTemporaryHandlers:
     def test_exception(self, exc, logger, check_restored):
         """Check clean up when an exception is raised."""
         new_handlers = []
-        with pytest.raises(exc), temporary_handlers(logger):
+        with pytest.raises(exc), preserve_logger_state(logger):
             new_handlers.append(self.add_handler(logger))
             logger.setLevel(logging.DEBUG)
             logger.propagate = True
@@ -472,7 +472,7 @@ class TestTemporaryHandlers:
     def test_file_released(self, logger, check_restored, tmp_path):
         """Check that a log file is written, then closed."""
         log_file = tmp_path/'test.log'
-        with temporary_handlers(logger):
+        with preserve_logger_state(logger):
             handler = logging.FileHandler(log_file, encoding='utf-8')
             logger.addHandler(handler)
             logger.warning('inside')
@@ -483,10 +483,10 @@ class TestTemporaryHandlers:
 
     def test_nested(self, logger, check_restored):
         """Check that each context only removes its own handlers."""
-        with temporary_handlers(logger):
+        with preserve_logger_state(logger):
             outer = self.add_handler(logger)
             logger.setLevel(logging.INFO)
-            with temporary_handlers(logger):
+            with preserve_logger_state(logger):
                 inner = self.add_handler(logger)
                 logger.setLevel(logging.DEBUG)
             inner.close.assert_called_once_with()
@@ -498,7 +498,7 @@ class TestTemporaryHandlers:
 
     def test_removed_inside(self, logger, check_restored):
         """Check that there are no complaints for handlers removed early."""
-        with temporary_handlers(logger):
+        with preserve_logger_state(logger):
             handler = self.add_handler(logger)
             logger.removeHandler(handler)
         handler.close.assert_not_called()
@@ -506,7 +506,7 @@ class TestTemporaryHandlers:
 
     def test_success(self, logger, check_restored):
         """Check that handlers, level, and propagate are restored."""
-        with temporary_handlers(logger):
+        with preserve_logger_state(logger):
             new_handlers = [self.add_handler(logger) for _ in range(3)]
             logger.setLevel(logging.DEBUG)
             logger.propagate = True

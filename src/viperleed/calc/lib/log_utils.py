@@ -135,7 +135,7 @@ def prepare_calc_logger(logger, file_name, with_console):
 
 
 @contextmanager
-def temporary_handlers(logger):
+def preserve_logger_state(logger):
     """Undo changes to the handlers and settings of `logger` on exit.
 
     On exit, also because of an exception, the handlers attached to
@@ -147,7 +147,7 @@ def temporary_handlers(logger):
     Parameters
     ----------
     logger : logging.Logger
-        The logger whose handlers and settings are temporary. Its
+        The logger whose handlers and settings are preserved. Its
         parents and children are not affected.
 
     Yields

@@ -27,7 +27,7 @@ from viperleed.calc.files.manifest import ManifestFile
 from viperleed.calc.files.tenserleed import TL_VERSIONS_WITH_WRONG_TENSORS
 from viperleed.calc.files.tenserleed import get_tensorleed_path
 from viperleed.calc.lib.log_utils import prepare_calc_logger
-from viperleed.calc.lib.log_utils import temporary_handlers
+from viperleed.calc.lib.log_utils import preserve_logger_state
 from viperleed.calc.lib.string_utils import parent_name
 from viperleed.calc.lib.time_utils import DateTimeFormat
 from viperleed.calc.sections.cleanup import cleanup
@@ -109,7 +109,7 @@ def run_calc(
     # to whoever uses the calc logger after this function returns.
     # The same is true for the handlers: other sub-loggers should
     # not produce more messages for the main log file of calc.
-    with temporary_handlers(LOGGER):
+    with preserve_logger_state(LOGGER):
         return _run_calc(
             system_name,
             console_output,
