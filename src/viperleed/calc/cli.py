@@ -9,7 +9,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2027 ViPErLEED developers'
 __created__ = '2023-08-03'
 __license__ = 'GPLv3+'
 
@@ -19,7 +19,6 @@ import shutil
 
 from viperleed.calc.bookkeeper.bookkeeper import Bookkeeper
 from viperleed.calc.bookkeeper.history.constants import HISTORY_INFO_NAME
-from viperleed.calc.bookkeeper.log import LOGGER as bookie_log
 from viperleed.calc.bookkeeper.mode import BookkeeperMode
 from viperleed.calc.constants import DEFAULT_DELTAS
 from viperleed.calc.constants import DEFAULT_HISTORY
@@ -30,7 +29,6 @@ from viperleed.calc.constants import LOG_VERY_VERBOSE
 from viperleed.calc.files.manifest import ManifestFile
 from viperleed.calc.files.manifest import ManifestFileError
 from viperleed.calc.lib.context import execute_in_dir
-from viperleed.calc.lib.log_utils import close_all_handlers
 from viperleed.calc.lib.fs_utils import copytree_exists_ok
 from viperleed.calc.lib.leedbase import getMaxTensorIndex
 from viperleed.calc.run import run_calc
@@ -250,7 +248,6 @@ def _make_work_directory(cli_args):
 
 def _remove_history():
     """Delete history[.info] from the current directory."""
-    close_all_handlers(bookie_log)
     cwd = Path.cwd()
     shutil.rmtree(cwd/DEFAULT_HISTORY)
     (cwd/HISTORY_INFO_NAME).unlink()

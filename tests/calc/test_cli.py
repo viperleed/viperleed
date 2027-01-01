@@ -4,7 +4,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2027 ViPErLEED developers'
 __created__ = '2023-08-02'
 __license__ = 'GPLv3+'
 
@@ -21,6 +21,8 @@ from pytest_cases import fixture
 from pytest_cases import parametrize
 
 from viperleed import calc
+from viperleed.calc.bookkeeper.bookkeeper import Bookkeeper
+from viperleed.calc.bookkeeper.log import LOGGER as BOOKIE_LOGGER
 from viperleed.calc.bookkeeper.mode import BookkeeperMode
 from viperleed.calc.cli import LOG_VERBOSE
 from viperleed.calc.cli import LOG_VERY_VERBOSE
@@ -495,13 +497,10 @@ class TestHasHistory:
 def test_remove_history(tmp_path, mocker):
     """Check implementation of the _remove_history helper function."""
     mocks = {
-        'logger': mocker.patch(f'{_MODULE}.bookie_log'),
-        'handlers': mocker.patch(f'{_MODULE}.close_all_handlers'),
         'rmtree': mocker.patch('shutil.rmtree'),
         'unlink': mocker.patch('pathlib.Path.unlink'),
         }
     calls = {
-        'handlers': mocker.call(mocks['logger']),
         'rmtree': mocker.call(tmp_path/'history'),
         }
     with execute_in_dir(tmp_path):
@@ -510,6 +509,25 @@ def test_remove_history(tmp_path, mocker):
         mock = mocks[mock_name]
         assert mock.mock_calls == [call]
     (tmp_path/'history.info').unlink.assert_called_once_with()
+
+
+def test_remove_history_after_bookkeeper(tmp_path):
+    """Check that only the log file of the bookkeeper is closed."""
+    home = tmp_path/'home'
+    home.mkdir()
+    handler = logging.FileHandler(tmp_path/'caller.log', encoding='utf-8')
+    BOOKIE_LOGGER.addHandler(handler)
+    try:
+        with execute_in_dir(home):
+            Bookkeeper().run(BookkeeperMode.CLEAR)
+            assert _has_history()
+            _remove_history()  # Fails on Windows if the log file is open
+            assert not _has_history()
+        assert handler in BOOKIE_LOGGER.handlers
+        assert handler.stream is not None  # Still open
+    finally:
+        BOOKIE_LOGGER.removeHandler(handler)
+        handler.close()
 
 
 _presets = {  # cli_args: expected_presets
