@@ -16,6 +16,11 @@
 #   -lopenblas. It takes 35-40 min.
 #   It has no MPI (MSYS2's mpifort fails when started from Python),
 #   so the searches there run as a single process.
+# - The job "TensErLEED tests (macOS)" runs the same tests as the Linux
+#   one on macos-latest (ARM processor), with gfortran and Open MPI from
+#   Homebrew, and BLAS and LAPACK of macOS. Do not require it in the
+#   ruleset for now: GitHub has few macOS runners, and cancels a job
+#   that gets none. Look at its result before merging.
 # - A required check must never pass by being skipped, nor by a run
 #   without the release tests. In runs without them (by hand, without
 #   "release"), the Linux job is therefore named "TensErLEED tests (no
@@ -24,11 +29,14 @@
 #   and passes without running any test (a job skipped as a whole
 #   would report under its name expression, unevaluated). On a pull
 #   request into master, both jobs always run under the required names.
-# - Both jobs use the newest stable Python 3 (python-version '3.x',
+#   The macOS job is named like the Linux one, so that it can become
+#   required.
+# - All jobs use the newest stable Python 3 (python-version '3.x',
 #   check-latest: true), like unit_tests.yml: a new Python release can
 #   turn them red until viperleed is fixed for it.
 # - The tree is assembled by build/scripts/assemble_tensorleed_tree.py
-#   and cached on Linux (on Windows, assembling it takes about 15 s).
+#   and cached on Linux only (on Windows, assembling it takes about
+#   15 s).
 #   The cache key holds the hashes of the script and of the random_.c
 #   it compiles, and the versions of the compilers it uses, as the
 #   tree contains objects compiled on the runner.
@@ -94,6 +102,45 @@ jobs:
           key: tensorleed-tree-${{ runner.os }}-${{ steps.compilers.outputs.versions }}-${{ hashFiles('build/scripts/assemble_tensorleed_tree.py', 'doc/_static/tenserleed_windows/random_.c') }}
       - name: Assemble the TensErLEED tree
         if: ${{ steps.tree-cache.outputs.cache-hit != 'true' }}
+        run: python build/scripts/assemble_tensorleed_tree.py "$VIPERLEED_TENSORLEED"
+      - name: Install viperleed and the test requirements
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements/tests.txt -e .
+      - name: Run the TensErLEED tests
+        env:
+          RELEASE_OPTION: ${{ (github.event_name == 'pull_request' || inputs.release) && '--release' || '' }}
+        run: pytest tests -m tensorleed -n auto --require-all --no-cov -rfEs $RELEASE_OPTION
+
+  pytest-tensorleed-macos:
+    # Not required: see the comments at the top
+    name: TensErLEED tests (macOS${{ !(github.event_name == 'pull_request' || inputs.release) && ', no release' || '' }})
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set the location of the TensErLEED tree
+        run: echo "VIPERLEED_TENSORLEED=$RUNNER_TEMP/tensorleed" >> "$GITHUB_ENV"
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+          check-latest: true
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            requirements/tests.txt
+      - name: Install compilers and MPI
+        # The runner image has only gfortran-<version>, not gfortran.
+        # The C compiler, gcc, is clang
+        run: brew install gfortran open-mpi
+      - name: Show the compiler versions
+        run: |
+          gcc --version
+          gfortran --version
+          mpifort --version
+          mpirun --version
+      - name: Assemble the TensErLEED tree
         run: python build/scripts/assemble_tensorleed_tree.py "$VIPERLEED_TENSORLEED"
       - name: Install viperleed and the test requirements
         run: |

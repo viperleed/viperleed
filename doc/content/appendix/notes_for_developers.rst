@@ -283,19 +283,25 @@ The tests also run on GitHub Actions:
 
 - The workflow ``Tests`` (:file:`.github/workflows/unit_tests.yml`) runs the
   default tier with ``-n auto`` and ``--require-all`` on every pull request
-  and on every push to the ``master`` branch, in three jobs: on Linux with the
-  newest stable Python 3, and on Windows with Python 3.7 and with the same
-  Python as on Linux (see the workflow file). The Windows jobs install no
+  and on every push to the ``master`` branch, in four jobs: on Linux with the
+  newest stable Python 3, on Windows with Python 3.7 and with the same
+  Python as on Linux, and on macOS (ARM processor) also with the same Python
+  as on Linux (see the workflow file). The Windows jobs install no
   Fortran compilers and add ``--allow-missing=mpifort,gfortran``, so the
-  tests that need a compiler run on Linux in any case, and on Windows only
-  where the runner image has the compiler (at present :program:`gfortran`,
-  but not :program:`mpifort`). The check ``Tests`` fails unless all
-  three jobs succeed. The coverage of the Linux job is uploaded to
-  `Codecov <https://codecov.io/gh/viperleed/viperleed>`__. After every push
-  to ``master``, the job ``Tests (serial)`` also runs the default tier
-  without :program:`pytest-xdist` (on Linux), to catch tests that fail only
-  when run serially. It is not part of the check ``Tests``: a pull request
-  that breaks the serial run is noticed only after it is merged.
+  tests that need a compiler run on Linux and macOS in any case, and on
+  Windows only where the runner image has the compiler (at present
+  :program:`gfortran`, but not :program:`mpifort`). The check ``Tests`` fails
+  unless the Linux and Windows jobs succeed. The macOS job is not part of it,
+  as GitHub sometimes has no macOS runner available, and then cancels the job:
+  look at its result before merging, and run it again if it was cancelled.
+  For the same reason, it does not run on pushes to ``master``: the pull
+  request into ``master`` has tested the same code.
+  The coverage of all jobs is uploaded to
+  `Codecov <https://codecov.io/gh/viperleed/viperleed>`__. After every push to
+  ``master``, the job ``Tests (serial)`` also runs the default tier without
+  :program:`pytest-xdist` (on Linux), to catch tests that fail only when run
+  serially. It is not part of the check ``Tests``: a pull request that breaks
+  the serial run is noticed only after it is merged.
 - The *TensErLEED tests* (:file:`.github/workflows/tensorleed_tests.yml`)
   run the TensErLEED tier on every pull request into ``master``, against a
   tree assembled with :file:`build/scripts/assemble_tensorleed_tree.py`.
@@ -303,8 +309,11 @@ The tests also run on GitHub Actions:
   above), and a second job, ``TensErLEED tests (Windows)``, runs the same
   tests on Windows, with :program:`gcc`, :program:`gfortran` and OpenBLAS
   of MSYS2 (UCRT64), but without MPI (the searches run as a single process).
-  The Windows job takes 35--40 minutes.
-  Their results are the checks ``TensErLEED tests`` and
+  The Windows job takes 35--40 minutes. A third job,
+  ``TensErLEED tests (macOS)``, runs them on macOS (ARM processor), with
+  :program:`gfortran` and Open MPI from Homebrew. It is not required, as
+  GitHub sometimes has no macOS runner available: look at its result before
+  merging. The results of the others are the checks ``TensErLEED tests`` and
   ``TensErLEED tests (Windows)``. The workflow does not run
   on pull requests into other branches. It starts when a pull request into
   ``master`` is opened or receives new commits: if the base of a pull
@@ -335,7 +344,8 @@ on the *Actions* page of the |repo|, select ``TensErLEED tests``, click
 Runs started by hand skip the release tests and the Windows tests unless
 the input ``release`` is checked (with the GitHub CLI, add
 ``-f release=true``). Without ``release``, the checks are named
-``TensErLEED tests (no release)`` and
+``TensErLEED tests (no release)``,
+``TensErLEED tests (macOS, no release)`` and
 ``TensErLEED tests (Windows, no release)``, and the Windows job passes
 without running any test. Such a run on the head of a pull request into
 ``master`` thus cannot satisfy the required checks ``TensErLEED tests`` and

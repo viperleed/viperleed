@@ -3,21 +3,22 @@
 # on every push to master. The TensErLEED-dependent tests run in
 # tensorleed_tests.yml instead.
 #
-# - Three jobs: Linux with the newest Python, Windows with Python 3.7
+# - Four jobs: Linux with the newest Python, Windows with Python 3.7
 #   (the oldest supported; actions/setup-python has no 3.7 for
-#   ubuntu-latest), and Windows with the same Python as Linux.
+#   ubuntu-latest, nor for macos-latest), and Windows and macOS (with
+#   an ARM processor) with the same Python as Linux.
 #   "Newest" is python-version '3.x': the newest stable Python 3
 #   (check-latest: true, not the newest in the runner image), also in
 #   "Tests (serial)" and in tensorleed_tests.yml. A new Python release
 #   can therefore turn these jobs red until viperleed is fixed for it.
 # - The tests run with pytest-xdist and --require-all, so a test that
 #   would skip for lack of an optional dependency fails instead. On
-#   Linux, gfortran and mpifort are installed. The Windows jobs do
-#   not install them: they exempt exactly these two dependencies with
-#   --allow-missing=mpifort,gfortran, so the tests that need them run
-#   on Linux in any case, and on Windows where the runner image has
-#   the compiler (today gfortran, not mpifort). Any other missing
-#   dependency still fails.
+#   Linux and macOS, gfortran and mpifort are installed. The Windows
+#   jobs do not install them: they exempt exactly these two
+#   dependencies with --allow-missing=mpifort,gfortran, so the tests
+#   that need them run on Linux and macOS in any case, and on Windows
+#   where the runner image has the compiler (today gfortran, not
+#   mpifort). Any other missing dependency still fails.
 #   PyQt5 is installed too (the [GUI] extra), as the GUI tests need
 #   it. They run without a display (QT_QPA_PLATFORM).
 # - Hence, GUI tests marked needs_display (see tests/harness/qt.py)
@@ -27,16 +28,22 @@
 #   ones would need a virtual X server (e.g., xvfb-run) and the X
 #   libraries of Qt's xcb platform.
 # - Coverage is uploaded to Codecov from the jobs with coverage: true
-#   (today, all of them), so that code that runs only on Windows (or
-#   only on Linux) is covered too. Codecov merges the uploads of a
-#   commit; each carries the platform as a flag (Linux, Windows), to
-#   see the coverage of one platform alone. This needs the Codecov app
-#   and the CODECOV_TOKEN secret. A failed upload does not fail the
-#   job.
+#   (today, all of them), so that code that runs only on one platform
+#   is covered too. Codecov merges the uploads of a commit; each
+#   carries the platform as a flag (Linux, macOS, Windows), to see the
+#   coverage of one platform alone. This needs the Codecov app and the
+#   CODECOV_TOKEN secret. A failed upload does not fail the job.
 # - Require the check "Tests" (job all-tests) in the
-#   rulesets: it fails unless every job of the matrix succeeded, and
-#   its name does not change with the operating systems or the Python
-#   versions.
+#   rulesets: it fails unless every job of the matrix of job pytest
+#   succeeded, and its name does not change with the operating systems
+#   or the Python versions.
+# - The macOS job runs on every pull request too, but is not part of
+#   the check "Tests", which neither waits for it nor fails with it:
+#   GitHub has few macOS runners, and cancels a job that gets none.
+#   Look at its result before merging. To require it, move its entry
+#   to the matrix of job pytest. It does not run on push to master: a
+#   cancelled job fails the whole run there, also for workflows that
+#   call this one. The pull request into master has tested the code.
 # - On push to master, the job "Tests (serial)" also runs the
 #   default tier without pytest-xdist (Linux), for tests that fail
 #   only when run serially. It is not part of the check on pull
@@ -92,7 +99,7 @@ jobs:
             python-version: '3.x'
             allow-missing: mpifort,gfortran
             coverage: true
-    steps:
+    steps: &pytest-steps
       - uses: actions/checkout@v7
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v7
@@ -111,6 +118,15 @@ jobs:
           sudo apt-get install -y gfortran libopenmpi-dev openmpi-bin \
             libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 \
             libcairo2-dev pkg-config
+      - name: Install compilers and MPI (macOS)
+        if: ${{ runner.os == 'macOS' }}
+        # The runner image has only gfortran-<version>, not gfortran.
+        # The first call of a new program can be slow on macOS: make it
+        # here, not in a test with a timeout
+        run: |
+          brew install gfortran open-mpi
+          gfortran --version
+          mpifort --version
       - name: Install viperleed and the test requirements
         run: |
           python -m pip install --upgrade pip
@@ -134,6 +150,25 @@ jobs:
           flags: ${{ matrix.platform }}
           name: ${{ matrix.platform }}, Python ${{ matrix.python-version }}
           token: ${{ secrets.CODECOV_TOKEN }}
+
+  pytest-macos:
+    # Not required: see the comments at the top. When the job is
+    # skipped, GitHub shows the expressions in the name as they are.
+    # Without them, it would add all the matrix values to the name
+    name: Tests (${{ matrix.platform }}, Python ${{ matrix.python-version }})
+    # Both conditions: scheduled runs are on master, too
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/master') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS
+            os: macos-latest
+            python-version: '3.x'
+            coverage: true
+    steps: *pytest-steps
 
   pytest-serial:
     name: Tests (serial)

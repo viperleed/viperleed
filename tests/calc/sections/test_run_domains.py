@@ -3,7 +3,7 @@
 __authors__ = (
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2025-10-22'
 __license__ = 'GPLv3+'
 
@@ -19,8 +19,12 @@ from .conftest import DomainsCalcFilesSetup as Setup
 @fixture(name='domains_full', scope='session')
 @parametrize(tl_version=(
     tenserleed.CURRENT_TL_VERSION,
-    Version('1.7.5'),    # The first one where search works
+    Version('1.7.6'),    # The first one where search works
     # Earlier versions fail during search for various reasons:
+    # - 1.7.5
+    #    Array WSK is as long as the displacement steps of an atom, but
+    #    is filled for all the area fractions of the domains: writing
+    #    past its end crashes on macOS (SIGBUS). Fixed in v1.7.6.
     # - 1.7.1 -- 1.7.4
     #    Race condition in writing SD.TL in fortran code prevents
     #    from reading a full configuration. Fixed in v1.7.5.
