@@ -81,7 +81,8 @@ class SurfaceSlab(BaseSlab):
     ucell : np.array
         The unit cell as vectors a, b, c (columns)
     poscar_scaling : float
-        The original scaling factor from POSCAR
+        The scaling factor from POSCAR. It is 1 if POSCAR contains
+        three factors or a volume: ucell includes the scaling.
     elements : tuple of str
         Element labels as read from POSCAR
     chemelem : set of str

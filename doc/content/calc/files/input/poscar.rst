@@ -34,6 +34,19 @@ be ignored. |POSCAR| files with ``Cartesian`` coordinates will be accepted,
 but ViPErLEED uses fractional (``Direct``) coordinates in all output files,
 so it is recommended to follow this convention in the input as well.
 
+As in :program:`VASP`, the second line can contain one scaling factor, three
+factors (for the |x|, |y|, and |z| components), or a negative number: the
+desired volume of the unit cell (in Å³), with a minus sign. The scaling also
+applies to ``Cartesian`` coordinates. If three factors or a volume are given,
+the output files have a scaling factor of one and already-scaled unit-cell
+vectors. A comment can follow the numbers, but it must not start with a number.
+
+.. versionchanged:: 0.15.1
+    In earlier versions of |calc|, ``Cartesian`` coordinates were not scaled,
+    only the first of three factors was used, and a negative number was taken
+    as a scaling factor. If your |POSCAR| file is affected, repeat the
+    calculation starting from the original file (|POSCAR_user|).
+
 .. seealso::
     `The VASP wiki <https://www.vasp.at/wiki/index.php/POSCAR>`__ describes
     in detail the POSCAR format.
