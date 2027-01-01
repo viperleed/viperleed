@@ -1,58 +1,33 @@
 """Tests for the viperleed poscar sort by z utility."""
 
 __authors__ = ('Alexandra Mia Imre (@alexmiame)',)
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-04-05'
 __license__ = 'GPLv3+'
 
 import random
 
-import numpy as np
-import pytest_cases
+from pytest_cases import parametrize
 
 from viperleed.utilities.poscar.sort_by_z import SortByZCLI
 from viperleed.calc.files import poscar
 
-from ....helpers import POSCAR_PATH
-from ... import poscar_slabs
-from ...tags import CaseTag as Tag
-
-infoless = pytest_cases.parametrize_with_cases('test_slab',
-                                               cases=poscar_slabs,
-                                               has_tag=Tag.NO_INFO)
+from .helpers import infoless
 
 @infoless
-def test_sort_by_z(test_slab):
+@parametrize(args=([], ['-r']), ids=str)
+def test_sort_by_z(test_slab, args):
+    """Sort the atoms of a shuffled slab."""
     slab, *_ = test_slab
-    parser = SortByZCLI().parser
-    args = parser.parse_args([])
-    # shuffle the slab
     slab.atlist = random.sample(slab.atlist, len(slab.atlist))
-
-    # Sort the slab by z-coordinate
-    sorted_slab = SortByZCLI().process_slab(slab, args)
-
-    # Check if the slab is sorted by z-coordinate
-    assert slab_is_sorted(sorted_slab)
+    cli = SortByZCLI()
+    sorted_slab = cli.process_slab(slab, cli.parse_cli_args(args))
+    assert slab_is_sorted(sorted_slab, bottom_to_top=bool(args))
 
 @infoless
-def test_sort_by_z_reversed(test_slab):
-    slab, *_ = test_slab
-    parser = SortByZCLI().parser
-    args = parser.parse_args(['-r'])
-    # shuffle the slab
-    slab.atlist = random.sample(slab.atlist, len(slab.atlist))
-
-    # Sort the slab by z-coordinate
-    sorted_slab = SortByZCLI().process_slab(slab, args)
-
-    # Check if the slab is sorted by z-coordinate
-    assert slab_is_sorted(sorted_slab, reversed=True)
-
-@infoless
-def test_overwrite_file(test_slab, tmp_path):
+def test_overwrite_file(test_slab, poscars_path, tmp_path):
     *_, info = test_slab
-    poscar_path = POSCAR_PATH/info.poscar.name
+    poscar_path = poscars_path/info.poscar.name
 
     # copy to a temporary file because we will overwrite the file
     tmp_poscar_path = tmp_path / info.poscar.name
@@ -71,13 +46,8 @@ def test_overwrite_file(test_slab, tmp_path):
     # Check if the slab is sorted by z-coordinate
     assert slab_is_sorted(modified_slab)
 
-def slab_is_sorted(slab, reversed=False):
-    """Check if the slab is sorted by z-coordinate."""
-    if reversed:
-        z_order = np.diff([at.pos[2] for at in slab]) >= 0
-    else:
-        z_order = np.diff([at.pos[2] for at in slab]) <= 0
-
-    not_same_el = np.array(at1.el != at2.el
-                      for at1, at2 in zip(slab.atlist[:-1], slab.atlist[1:]))
-    return np.all(np.logical_or(z_order, not_same_el))
+def slab_is_sorted(slab, bottom_to_top=False):
+    """Return whether the atoms of each element are sorted by z."""
+    heights = ([atom.pos[2] for atom in slab if atom.el == element]
+               for element in slab.elements)
+    return all(z == sorted(z, reverse=not bottom_to_top) for z in heights)

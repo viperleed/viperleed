@@ -5,19 +5,23 @@ __authors__ = (
     'Florian Kraushofer (@fkraushofer)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2024 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-08-03'
 __license__ = 'GPLv3+'
 
 from copy import deepcopy
+from math import isfinite
 
 import numpy as np
-from scipy.spatial.distance import cdist
 
+from viperleed.calc.classes.rparams.rparams import Rparams
+from viperleed.calc.classes.slab import AtomsTooCloseError
 from viperleed.calc.files import poscar
+from viperleed.calc.lib import leedbase
 
 from viperleed.cli_base import minimum_length, positive_float
 from viperleed.utilities.poscar.base import _PoscarStreamCLI
+from viperleed.utilities.poscar.base import combine_slabs
 
 
 def merge_slabs(slabs, check_collisions=True, eps=1e-5):
@@ -28,8 +32,10 @@ def merge_slabs(slabs, check_collisions=True, eps=1e-5):
     slabs : Sequence of Slab
         The slab objects to be merged.
     check_collisions : bool, optional
-        Whether collisions between atoms in the slabs to be merged
-        should be reported. Default is True.
+        Whether collisions between atoms in the merged slab should
+        be reported, including in-plane periodic replicas. Atoms may
+        come from the same slab or from different ones. Default is
+        True.
     eps : float, optional
         Cartesian tolerance (in angstrom) on the distances between
         pairs of atoms to be considered colliding. Default is 1e-5.
@@ -41,35 +47,44 @@ def merge_slabs(slabs, check_collisions=True, eps=1e-5):
 
     Raises
     ------
-    RuntimeError
-        If check_collisions is True, and there are atoms closer
-        than `eps` when merging `slabs`.
+    AtomsTooCloseError
+        If check_collisions is True, and the merged slab has atoms
+        that are not farther apart than `eps`.
+    ValueError
+        If collision checking is enabled and `eps` is not positive and
+        finite.
 
     Notes
     -----
-    The atoms of the slabs are currently NOT CORRECTLY UPDATED:
-        Their slab, layer, etc. remain those of `slabs`, and
-        not the corresponding properties of `merged_slab`.
+    The output uses the unit cell of the first slab and preserves the
+    fractional coordinates of all input atoms. Layer, site, symmetry,
+    and displacement information must be recalculated for the combined
+    structure.
     """
-    merged_slab = deepcopy(slabs[0])
-    # Allow duplicate atom.num till we fix
-    # them later with update_atom_numbers()
-    merged_slab.atlist.strict = False
-    for slab in slabs[1:]:
-        if check_collisions:
-            # check for collisions
-            dists = cdist([at.cartpos for at in merged_slab],
-                          [at.cartpos for at in slab])
-            if np.any(dists < eps):
-                raise RuntimeError('Distance between atoms in different '
-                                   f'slabs is smaller than eps={eps}.')
-        merged_slab.atlist.extend(slab)                                         # TODO: Potential issue: The slab (and layer, etc.) of each added atom is NOT updated. Probably better to use duplicates if this function is to be used anywhere else.
+    if check_collisions and (not isfinite(eps) or eps <= 0):
+        raise ValueError('Collision tolerance must be positive and finite.')
 
-    merged_slab.update_atom_numbers()
-    merged_slab.update_element_count()
-    merged_slab.update_cartesian_from_fractional()
-    merged_slab.atlist.strict = True
+    merged_slab = combine_slabs(slabs)
+    if check_collisions:
+        _check_collisions(merged_slab, eps)
     return merged_slab
+
+
+def _check_collisions(slab, eps):
+    """Raise AtomsTooCloseError if atoms in slab are closer than eps."""
+    # Use a copy: the changes below are only needed for the check, and
+    # should not end up in the POSCAR that we write.
+    slab = deepcopy(slab)
+
+    # Periodic images may be missed if the unit cell is very skewed
+    _, transform, _ = leedbase.reduceUnitCell(slab.ab_cell.T)
+    slab.transform_unit_cell_2d(transform)
+
+    # The check needs layers, which can only be created correctly
+    # if all atoms are in the base cell
+    slab.collapse_fractional_coordinates()
+    slab.create_layers(Rparams())
+    slab.check_atom_collisions(eps)
 
 
 _EPS_CELL_DEFAULT = 1e-3
@@ -103,8 +118,9 @@ class MergePoscarsCLI(_PoscarStreamCLI, cli_name='merge'):
             )
         parser.add_argument(
             '--eps-collision',
-            help=('minimum distance (in angstrom) between atoms in '
-                  'different slabs before a collision is detected. '
+            help=('minimum distance (in angstrom) between any two atoms '
+                  'in the merged slab, including in-plane periodic images, '
+                  'before a collision is detected. '
                   f'Default is {_EPS_COLLISION_DEFAULT}'),
             type=positive_float,
             default=_EPS_COLLISION_DEFAULT
@@ -119,21 +135,22 @@ class MergePoscarsCLI(_PoscarStreamCLI, cli_name='merge'):
     # pylint: disable-next=arguments-renamed
     def process_slab(self, slabs, args):
         """Merge slabs into a new one."""
-        return merge_slabs(slabs,
-                           check_collisions=True,
-                           eps=args.eps_collision)
+        try:
+            return merge_slabs(slabs, eps=args.eps_collision)
+        except AtomsTooCloseError:
+            self.parser.error('Cannot merge: some atoms are closer than '
+                              f'{args.eps_collision} angstrom.')
+        return None  # Unreachable: parser.error does SystemExit
 
     def read_poscar(self, args):
         """Read POSCAR files, checking that they are consistent."""
         slabs = [poscar.read(file) for file in args.files]
 
         # Check that all pairs of unit cells match within the tolerance
-        for i, slab in enumerate(slabs[:-1]):
-            this_ucell = slab.ucell
-            other_ucells = [other_slab.ucell for other_slab in slabs[i:]]
-            if not np.allclose(other_ucells, this_ucell, atol=args.eps_cell):
-                self.parser.error('Files do not have the same unit cell. '
-                                  'Use --eps-cell to increase tolerance.')
+        max_difference = np.ptp([slab.ucell for slab in slabs], axis=0)
+        if not np.all(max_difference <= args.eps_cell):
+            self.parser.error('Files do not have the same unit cell. '
+                              'Use --eps-cell to increase tolerance.')
         return slabs
 
 

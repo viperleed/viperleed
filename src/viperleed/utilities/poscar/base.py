@@ -8,7 +8,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2024-03-27'
 __license__ = 'GPLv3+'
 
@@ -18,9 +18,11 @@ from copy import deepcopy
 import logging
 import sys
 
+from viperleed.calc.classes.atom import Atom
 from viperleed.calc.classes.rparams.defaults import DEFAULTS as PARAM_DEFAULTS
 from viperleed.calc.classes.rparams.rparams import Rparams
 from viperleed.calc.classes.rparams.special.symmetry_eps import SymmetryEps
+from viperleed.calc.classes.slab import Slab
 from viperleed.calc.files import poscar
 from viperleed.calc.lib.log_utils import debug_or_lower
 from viperleed.cli_base import ViPErLEEDCLI
@@ -32,6 +34,47 @@ from viperleed.cli_base import positive_float
 # All new base classes should be named with a leading underscore to   #
 # prevent collection of this module as a valid poscar utility!        #
 # #####################################################################
+
+
+def combine_slabs(slabs, ucell=None, positions=None):
+    """Return a new Slab with copies of all the atoms in slabs.
+
+    Parameters
+    ----------
+    slabs : Sequence of Slab
+        The slabs whose atoms should be copied. The scaling factor
+        is the one of the first slab.
+    ucell : numpy.ndarray, optional
+        The unit cell of the new slab (vectors as columns). Default
+        is the one of the first slab.
+    positions : Sequence of numpy.ndarray, optional
+        Fractional coordinates of the atoms in `ucell`, in the order
+        of `slabs`. Default is to keep those of the input atoms.
+
+    Returns
+    -------
+    Slab
+        It has no layers, sites, or symmetry information.
+    """
+    atoms = [atom for slab in slabs for atom in slab]
+    if positions is None:
+        positions = [atom.pos for atom in atoms]
+    combined = Slab()
+    combined.ucell = (slabs[0].ucell if ucell is None else ucell).copy()
+    combined.ucell_ori = combined.ucell.copy()
+    combined.poscar_scaling = slabs[0].poscar_scaling
+    # Keep the declared element order, also if atoms are sorted
+    combined.n_per_elem = dict.fromkeys(
+        (el for slab in slabs for el in slab.elements), 0
+        )
+    combined.atlist.extend(
+        Atom(atom.el, pos.copy(), num, combined)
+        for num, (atom, pos) in enumerate(zip(atoms, positions), start=1)
+        )
+    combined.update_atom_numbers()
+    combined.update_element_count()
+    combined.update_cartesian_from_fractional()
+    return combined
 
 
 class _PoscarStreamCLI(ViPErLEEDCLI, ABC, cli_name=None):
@@ -305,7 +348,14 @@ class _RemoveAtomsCLI(_PoscarStreamCLI, ABC, cli_name=None):
         modified_slab.atlist.clear()
         modified_slab.atlist.extend(atoms)
         modified_slab.update_element_count()
+        n_deleted = slab.n_atoms - modified_slab.n_atoms
+        self.get_logger().debug(f'Deleted {n_deleted} atoms '
+                                f'{self.format_removed_range(args)}.')
         return modified_slab
+
+    @abstractmethod
+    def format_removed_range(self, args):
+        """Return a description of where atoms are removed."""
 
     @abstractmethod
     def select_surviving_atoms(self, slab, args):

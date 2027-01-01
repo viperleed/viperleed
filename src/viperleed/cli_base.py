@@ -8,7 +8,7 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2024-03-26'
 __license__ = 'GPLv3+'
 
@@ -19,6 +19,7 @@ from functools import partial
 import importlib
 import inspect
 import logging
+from math import isfinite
 from pathlib import Path
 import pkgutil
 import sys
@@ -84,8 +85,8 @@ def length_choices(*choices):
     return _LengthChoices
 
 
-def positive_float(value_str):
-    """Raise ArgumentTypeError if `value_str` is not strictly positive.
+def nonzero_float(value_str):
+    """Raise ArgumentTypeError unless the value is nonzero and finite.
 
     This can be used as a type checker for parser.add_argument.
 
@@ -97,11 +98,32 @@ def positive_float(value_str):
     Raises
     ------
     ArgumentTypeError
-        If `value_str` cannot be converted to float or if it is <= 0.
+        If `value_str` cannot be converted to a finite float != 0.
     """
     value = _to_float(value_str)
-    if value <= 0:
-        raise argparse.ArgumentTypeError('Must be strictly positive.')
+    if not isfinite(value) or not value:
+        raise argparse.ArgumentTypeError('Must be nonzero and finite.')
+    return value
+
+
+def positive_float(value_str):
+    """Raise ArgumentTypeError unless the value is positive and finite.
+
+    This can be used as a type checker for parser.add_argument.
+
+    Parameters
+    ----------
+    value_str : str
+        The raw value supplied via the command-line.
+
+    Raises
+    ------
+    ArgumentTypeError
+        If `value_str` cannot be converted to a finite float > 0.
+    """
+    value = _to_float(value_str)
+    if not isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError('Must be positive and finite.')
     return value
 
 

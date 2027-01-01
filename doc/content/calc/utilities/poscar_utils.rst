@@ -36,7 +36,17 @@ attach_bulk
 ===========
 
 Interactive script that takes a slab POSCAR and adds a bulk POSCAR on the
-bottom, expanding the the unit cell in the |c| direction accordingly.
+bottom. The two cells must have matching |a| and |b| vectors, and their |c|
+vectors must point to the same side of the |a|-|b| plane. The output |c|
+vector is the sum of their |c| vectors. The original slab is translated by
+the bulk |c| vector, preserving Cartesian atomic geometry in both
+structures.
+
+.. versionchanged:: 0.15.1
+   Fixed a bug that made the utility always fail since version 0.12.0,
+   with an error about duplicate atoms. The |c| vector of the output
+   is the sum of those of the slab and the bulk, including any
+   in-plane component.
 
 **Usage**
 
@@ -124,6 +134,18 @@ Symmetry detection works the same as the
 :ref:`find_symmetry<poscar_utils_find_symmetry>`
 utility but here a symmetrized POSCAR file is returned.
 
+As in ViPErLEED calculations, the slab is translated in plane such that
+the origin lies on a symmetry element (see :ref:`symmetry_find_ori`), and
+the unit cell may be redefined (e.g., rotated) to a higher-symmetry form.
+A warning is printed in the latter case. The Cartesian positions of the
+atoms are not changed by redefining the unit cell.
+
+.. versionchanged:: 0.15.1
+   ``--plane-group`` accepts groups with a direction, and gives an
+   error if the group is not a valid reduction of the detected one.
+   In earlier versions, the former crashed, and the latter was not
+   checked.
+
 **Usage**
 
 .. code-block:: console
@@ -138,16 +160,23 @@ utility but here a symmetrized POSCAR file is returned.
   Behaves like the second argument of :ref:`sym_eps` in the
   :ref:`PARAMETERS` file. If not provided, the value of
   ``--symmetry-eps`` is used.
-- ``--planegroup``: Planegroup to enforce.
-  Default: detected automatically from the slab.
-  Use this option to override the automatic detection and
-  manually lower the symmetry.
+- ``-g, --plane-group``: Plane group to enforce instead of the detected
+  one. Default: the plane group detected for the slab. As for
+  :ref:`SYMMETRY_FIX<isym>` in the :ref:`PARAMETERS` file, this can only
+  lower the symmetry: the group must be a subgroup of the detected one
+  (see :ref:`plane groups<planegroups>`). Where the orientation of
+  mirrors or glides is ambiguous, give it as a direction in square
+  brackets, e.g., ``-g "pm[1 0]"`` (use quotes in the shell when using
+  bracket notation). The direction refers to the unit cell of the input
+  file. The utility exits with an error if the supplied group is not a
+  valid reduction.
 
 **Example**
 
 .. code-block:: console
 
     $ viperleed poscar enforce_symmetry <POSCAR_IN >POSCAR_OUT --symmetry-eps 0.01
+    $ viperleed poscar enforce_symmetry -g "pm[1 0]" <POSCAR_IN >POSCAR_OUT
 
 .. _poscar_utils_find_symmetry:
 
@@ -182,10 +211,21 @@ get_bulk_repeat
 
 Interactive script that reads a POSCAR file, asks at what c value the bulk
 starts, then automatically reduces the size of the POSCAR to non-redundant
-bulk layers only, and outputs the appropriate :ref:`N_BULK_LAYERS` and
-:ref:`BULK_REPEAT` values.
+bulk layers only, and outputs the appropriate :ref:`N_BULK_LAYERS`,
+:ref:`BULK_REPEAT`, and :ref:`LAYER_CUTS<layer_cuts>` values.
 Additionally, the files ``POSCAR_bulk`` containing the bulk unit-cell and
 a file ``POSCAR_min`` containing the minimal surface slab will be written.
+
+The values are to be used with ``POSCAR_min``, not with the original file.
+To use the original file in a calculation, set
+:ref:`BULK_LIKE_BELOW<bulk_like_below>` in the :ref:`PARAMETERS` file instead.
+
+.. versionchanged:: 0.15.1
+   ``POSCAR_min`` always contains one complete bulk repeat unit, and
+   ``LAYER_CUTS`` is correct for its unit cell. In earlier versions,
+   bulk atoms could be missing, and the utility crashed before printing
+   ``LAYER_CUTS``. The *c* value at which the bulk starts and the
+   tolerance for the symmetry search must be larger than zero.
 
 **Usage**
 
@@ -203,15 +243,24 @@ merge
 =====
 
 Merges two or more POSCAR files into one.
-All files must have the same unit cell dimensions (within a tolerance defined
-by the ``--eps`` option).
+All files must have the same unit cell vectors (within a tolerance defined
+by the ``--eps-cell`` option). The output uses the unit cell of the first file
+and preserves the input fractional coordinates.
 
 The resultant POSCAR file will contain all atoms from all input files. This
 can be used to stitch together superstructures and a bulk cell, for example.
 
-The utility raises an error if any two atoms are closer than
-``--eps-collision``. This can also be used to check if atoms from different
-slabs (with the same unit cell dimensions) are in the same positions.
+The utility exits with an error, without writing a POSCAR, if any two atoms
+in the merged slab are closer than ``--eps-collision``, including periodic
+images along the |a| and |b| vectors. The atoms may come from the same input
+file or from different ones. The |c| direction is treated as nonperiodic.
+
+.. versionchanged:: 0.15.1
+   Collisions are also detected across the edges of the unit cell
+   along |a| and |b|, and are correct for slabs with topmost atoms at
+   different heights. ``--eps-cell`` is a purely absolute tolerance.
+   Atoms that are too close within one of the input files are also
+   reported. In earlier versions, only those from different files were.
 
 **Usage**
 
@@ -221,10 +270,10 @@ slabs (with the same unit cell dimensions) are in the same positions.
 
 **Additional Options**
 
-- ``--eps-cell``: tolerance for checking that the unit cell dimensions of the
-  input files are the same (default: 1e-1)
-- ``--eps-collision``: tolerance for checking that no two atoms are closer than
-  this distance (default: 0.1)
+- ``--eps-cell``: maximum element-wise difference in the unit cell vectors
+  (in Å) of the input files (default: 1e-3)
+- ``--eps-collision``: minimum distance between any two atoms, in Å
+  (default: 0.1)
 
 .. _poscar_utils_modify_vacuum:
 
@@ -280,6 +329,12 @@ Reorders the element blocks in the POSCAR file.
 
 By default, the element blocks are reordered by ascending atomic number.
 Use options listed below to change the order.
+The order of the atoms within each element block is not changed.
+
+.. versionchanged:: 0.15.1
+   In earlier versions, the atoms of each element were also sorted
+   by their |c| coordinate, from bottom to top. Custom orders with
+   repeated elements are rejected.
 
 **Usage**
 
@@ -302,8 +357,12 @@ rescale_cell
 ============
 
 Rescales the unit cell dimensions of the POSCAR file by the specified factor.
-Irrespective of how many values are give, this utility will directly alter the
-unit cell basis vectors in the POSCAR file, not the scaling factor (line 2).
+The utility alters the unit cell basis vectors while retaining the POSCAR's
+scaling factor (line 2).
+
+.. versionchanged:: 0.15.1
+   Scaling factors that are zero or not finite are rejected, and so is
+   a single negative one. Three factors can still be negative.
 
 **Usage**
 
@@ -316,8 +375,10 @@ unit cell basis vectors in the POSCAR file, not the scaling factor (line 2).
 
 - ``scaling``: (required) One or three scaling factors for the unit cell. If
   three values are given, the scaling factors are applied to the |a|, |b|, and
-  |c| vectors, respectively. If only one value is given, an isotropic scaling
-  is applied.
+  |c| vectors, respectively. Negative values flip the vector, together with
+  the atoms. This gives a mirror image of the slab only if the vector is
+  perpendicular to the other two. If only one value is given, an isotropic
+  scaling is applied. It must be positive.
 
 .. _poscar_utils_sort_by_z:
 
@@ -380,6 +441,16 @@ of atoms, while keeping the positions of the atoms in the bulk fixed.
 The ``above_c`` value should be chosen such that bulk atoms are not allowed
 to move to prevent the bulk lattice parameters from changing.
 
+Atoms whose fractional |c| coordinate is at or below ``above_c`` are fixed
+(``F F F``). By default, the other atoms may move only along |c|
+(``F F T``). VASP interprets these flags along the unit-cell vectors, not
+along the Cartesian axes. If |c| is not perpendicular to the surface,
+movement along |c| therefore also has an in-plane component.
+
+The utility does not modify the unit cell or the atomic positions. It warns
+if the vacuum gap between the top and bottom of the slab is smaller than
+10 Å.
+
 **Usage**
 
 .. code-block:: console
@@ -390,6 +461,7 @@ to move to prevent the bulk lattice parameters from changing.
 **Additional Options**
 
 - ``above_c``: (required) the fraction of the |c| vector above
-  which to allow atoms to move
-- ``--all_directions``: allow all atoms to move along all three unit cell
-  vectors (default: only allow movement along |c|)
+  which to allow atoms to move. Must be strictly between zero and one.
+- ``--all_directions``: allow the atoms above ``above_c`` to move along all
+  three unit-cell vectors (``T T T``). Atoms at or below ``above_c`` remain
+  fixed. Default: only allow movement along |c|.

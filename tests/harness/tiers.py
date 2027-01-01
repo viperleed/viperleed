@@ -81,6 +81,10 @@ MOCKED_CASES = {
 # changes one line. Use a prefix constant only for prefixes that more
 # than one test shares, or that would not fit on one line otherwise.
 _DELETE = 'tests/calc/utilities/poscar/test_delete.py::'
+_ENFORCE_SYMMETRY = (
+    'tests/calc/utilities/poscar/test_enforce_symmetry.py::'
+    'TestEnforceSymmetryCLI::'
+    )
 _FIND_SYMMETRY = (
     'tests/calc/utilities/poscar/test_find_symmetry.py::TestFindSymmetry::'
     )
@@ -164,6 +168,13 @@ SLOW_CASES = {
         ),
     _DELETE + 'TestDeleteBetween::test_delete_between_cli': (
         'infoless_poscar-Al2O3_NiAl(111)_cHole_20061025',
+        ),
+    _ENFORCE_SYMMETRY + 'test_invalid_reduction': (
+        'POSCAR_36C_cm',
+        ),
+    _ENFORCE_SYMMETRY + 'test_matches_calc': (
+        'POSCAR_36C_cm',
+        'POSCAR_36C_p6m',
         ),
     _FIND_SYMMETRY + 'test_pipe_poscar': (
         'poscar_al2o3_nial111',

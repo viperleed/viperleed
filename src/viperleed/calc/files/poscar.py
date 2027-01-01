@@ -538,7 +538,8 @@ class POSCARWriter:
     @staticmethod
     def _get_scaling(slab):
         """Yield the 'poscar-scaling' line."""
-        yield f'{slab.poscar_scaling:10.6f}\n'
+        # The shortest representation that is read back identically
+        yield f'{float(slab.poscar_scaling)!r:>10}\n'
 
     @staticmethod
     def _get_unit_cell(slab):

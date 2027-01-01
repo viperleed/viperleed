@@ -12,7 +12,6 @@ from pytest_cases import parametrize_with_cases
 
 from viperleed.utilities.poscar.find_symmetry import FindSymmetryCLI
 
-from ....helpers import POSCAR_PATH
 from ... import poscar_slabs
 
 with_info = parametrize_with_cases(
@@ -38,27 +37,19 @@ class TestFindSymmetry:
         assert captured.out.rstrip() == expected_plane_group
 
     @with_info
-    def test_plane_group_to_outfile(self, test_case, tmp_path):
+    def test_plane_group_to_outfile(self, test_case, poscars_path, run_cli):
         """Check identification of plane group with an explicit outfile."""
         *_, info = test_case
-        poscar_path = POSCAR_PATH/info.poscar.name
-        out_path = tmp_path / f'out_{info.poscar.name}.txt'
-        expected_plane_group = info.symmetry.hermann
-        find_symmetry_cli = FindSymmetryCLI()
-        find_symmetry_cli([
-            '-o', str(out_path),
-            '-i', str(poscar_path),
-            ])
-
-        # Check that the correct symmetry group is written to file
-        read_plane_group = out_path.read_text(encoding='utf-8').strip()
-        assert read_plane_group == expected_plane_group
+        input_file = poscars_path / info.poscar.name
+        output_file = run_cli(FindSymmetryCLI, '-i', input_file)
+        plane_group = output_file.read_text(encoding='utf-8').strip()
+        assert plane_group == info.symmetry.hermann
 
     @with_info
-    def test_plane_group_to_stdout(self, test_case, capsys):
+    def test_plane_group_to_stdout(self, test_case, poscars_path, capsys):
         """Check that the correct plane group is printed to STDOUT."""
         *_, info = test_case
-        poscar_path = POSCAR_PATH/info.poscar.name
+        poscar_path = poscars_path/info.poscar.name
         expected_plane_group = info.symmetry.hermann
         find_symmetry_cli = FindSymmetryCLI()
         find_symmetry_cli([

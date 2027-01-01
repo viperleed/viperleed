@@ -11,20 +11,25 @@ __authors__ = (
     'Michele Riva (@michele-riva)',
     'Alexandra Mia Imre (@alexmiame)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2019-12-16'
 __license__ = 'GPLv3+'
 
+from argparse import ArgumentTypeError
 import copy
 
 import numpy as np
 
 from viperleed.calc.classes.atom_containers import AtomList
 from viperleed.calc.classes.rparams.rparams import Rparams
+from viperleed.calc.classes.rparams.special.layer_cuts import LayerCuts
 from viperleed.calc.classes.slab import NoBulkRepeatError
 from viperleed.calc.files import poscar
+from viperleed.calc.files.parameters.write import ModifiedParameterValue
 from viperleed.calc.lib.woods_notation import writeWoodsNotation
 from viperleed.cli_base import ViPErLEEDCLI
+from viperleed.cli_base import float_in_zero_one
+from viperleed.cli_base import positive_float
 
 
 _BULK_DIST_ENOUGH = 1.2
@@ -33,21 +38,14 @@ _BULK_DIST_SMALL = 0.7
 
 def ask_user_bulk_cut():
     """Return a valid fractional cut position after asking the user."""
-    cut = -1.0
-    while cut < 0:
+    while True:
         cutstr = input('Enter c value at which bulk starts: ')
         if not cutstr:
             continue
         try:
-            cut = float(cutstr)
-        except ValueError:
-            print('Failed to convert input to float.')
-            continue
-        if not 0 <= cut < 1:
-            print('Error: c value has to be between 0 and 1.')
-            cut = -1.0
-    return cut
-
+            return float_in_zero_one(cutstr)
+        except ArgumentTypeError as exc:
+            print(f'Invalid c value: {exc}')
 
 
 def ask_user_confirmation_to_cut(bulk_interlayer, bulk_cuts):
@@ -55,37 +53,29 @@ def ask_user_confirmation_to_cut(bulk_interlayer, bulk_cuts):
     if not _BULK_DIST_SMALL < bulk_interlayer < _BULK_DIST_ENOUGH:
         return
 
-    dec = None
-    while dec is None:
+    while True:
         reply = input('Cutting the bulk into two layers is possible '
                       f'with a spacing of {round(bulk_interlayer, 2)} A. '
                       'Proceed? (y/[n]): ')
         reply = reply.lower()
+        if reply.startswith('y'):
+            return
         if not reply or reply.startswith('n'):
-            dec = False
-        elif reply.startswith('y'):
-            dec = True
-    if not dec:
-        bulk_cuts.pop()  # Keep only the top one
+            bulk_cuts.pop()  # Keep only the top one
+            return
 
 
 def ask_user_symmetry_eps():
     """Return tolerance for symmetry search after asking the user."""
-    eps = -1.0
-    while eps < 0:
+    while True:
         reply = input('Enter tolerances for symmetry search '
                       '(Default: [0.1 A]): ')
         if not reply:
-            eps = 0.1
-            break
+            return 0.1
         try:
-            eps = float(reply)
-        except ValueError:
-            print('Could not convert value to float.')
-            continue
-        if eps < 0:
-            print('Value must be non-negative.')
-    return eps
+            return positive_float(reply)
+        except ArgumentTypeError as exc:
+            print(f'Invalid tolerance: {exc}')
 
 
 def print_utility_description():
@@ -99,32 +89,95 @@ def print_utility_description():
 
 def read_user_poscar():
     """Return a Slab read from a POSCAR file after asking the user."""
-    # read the POSCAR file
-    filename = ''
-    while not filename:
-        filename = input('Enter POSCAR file name (Default: [POSCAR]): ')
-        if not filename:
-            filename = 'POSCAR'
+    while True:
+        filename = (input('Enter POSCAR file name (Default: [POSCAR]): ')
+                    or 'POSCAR')
         try:
             slab = poscar.read(filename=filename)
         except FileNotFoundError:
             print(f'File {filename} not found.')
-            filename = ''
-    print('Slab POSCAR was read successfully.')
-    return slab
+        else:
+            print('Slab POSCAR was read successfully.')
+            return slab
 
 
-def write_poscar_min(slab, rpars, cut, bulk_cuts):
+def _minimal_bulk_cuts(slab, rpars, cut):
+    """Return the origin and layer cuts for POSCAR_min.
+
+    Parameters
+    ----------
+    slab : Slab
+        The slab read from the original POSCAR.
+    rpars : Rparams
+        Attributes used: BULK_REPEAT, SYMMETRY_EPS.
+    cut : float
+        Fractional position below which `slab` is bulk-like.
+
+    Returns
+    -------
+    new_zero : float
+        Fractional position in `slab` that is the origin of POSCAR_min.
+        Only one bulk repeat unit is between `new_zero` and `cut`.
+    new_cuts : list of float
+        The layer cuts, as fractions of the unit cell of POSCAR_min.
+        The second one, if any, is inside the bulk repeat unit.
+    spacing : float
+        Largest z distance (in angstrom) between atoms in the bulk
+        repeat unit. The second cut is there, if this is wide enough.
+    """
+    c_height = abs(slab.c_vector[2])
+    eps = float(rpars.SYMMETRY_EPS)
+    frac_eps = eps / c_height
+    one_repeat_up = slab.get_bulk_repeat(rpars)
+    repeat = one_repeat_up[2] / c_height
+    one_repeat_up[2] *= -1                                                      # TODO: .cartpos[2] -- Issue #174
+
+    # Keep the atoms up to one repeat below the topmost bulk atom. Of
+    # those that are one repeat below (within eps), remove only the
+    # ones with an equivalent atom one repeat higher in the bulk. The
+    # others are needed: their equivalent atom is above the cut.
+    bulk_atoms = [at for at in slab if at.pos[2] <= cut]
+    bulk = sorted(at.pos[2] for at in bulk_atoms)
+    bottom_surface = min(at.pos[2] for at in slab if at.pos[2] > cut)
+    one_repeat_below = bulk[-1] - repeat
+    top_atoms = [at for at in bulk_atoms if at.pos[2] > bulk[-1] - 2*frac_eps]
+    kept = sorted(
+        at.pos[2] for at in bulk_atoms
+        if at.pos[2] > one_repeat_below - frac_eps
+        and not any(top.distance(at.cartpos + one_repeat_up) <= eps
+                    for top in top_atoms)
+        )
+    gap_bottom = max(f for f in (one_repeat_below, *bulk) if f < kept[0])
+
+    # The top cut is in the middle of the gap between bulk and surface,
+    # with the origin exactly one repeat below. If this gap is wide,
+    # the origin may end up above some of the atoms to keep. Then, use
+    # the middle of the gap below them, and move the top cut down too
+    top_cut = (bulk[-1] + bottom_surface) / 2
+    new_zero = top_cut - repeat
+    if not gap_bottom < new_zero < kept[0]:
+        new_zero = (gap_bottom + kept[0]) / 2
+        top_cut = min(top_cut, new_zero + repeat)
+    new_cuts = [top_cut]
+
+    # Cut the repeat that we keep where its atoms are farthest apart.
+    # The inner cut of detect_bulk is for the lowest repeat unit. It
+    # may be in the same gap as our top cut.
+    frac_spacing, below = max(zip(np.diff(kept), kept), default=(0, 0))
+    spacing = frac_spacing * c_height
+    if spacing >= _BULK_DIST_SMALL:
+        new_cuts.append(below + frac_spacing / 2)
+
+    # So far, all positions are fractions of the original unit cell.
+    # In POSCAR_min, atoms are shifted down by new_zero, and the unit
+    # cell is shorter by the same amount.
+    new_cuts = [(c - new_zero) / (1 - new_zero) for c in new_cuts]
+    return new_zero, new_cuts, spacing
+
+
+def write_poscar_min(slab, rpars, new_zero, bulk_cuts):
     """Write to file a POSCAR with one bulk cell only at the bottom."""
-    # Crop off all the atoms at the bottom, leaving only one bulk cell
     slab = copy.deepcopy(slab)
-    frac_atoms_z = [at.pos[2] for at in slab]
-    frac_topmost_bulk = max(f for f in frac_atoms_z if f <= cut)
-    frac_bottom_slab = min(f for f in frac_atoms_z if f > cut)
-    dist_to_slab = abs(frac_bottom_slab - frac_topmost_bulk)
-    frac_bulk_c = abs(np.linalg.inv(slab.ucell).dot(rpars.BULK_REPEAT)[2])
-
-    new_zero = frac_topmost_bulk + dist_to_slab / 2 - frac_bulk_c
     slab.atlist = AtomList(at for at in slab if at.pos[2] > new_zero)
     slab.update_element_count()   # update the number of atoms per element
 
@@ -134,9 +187,6 @@ def write_poscar_min(slab, rpars, cut, bulk_cuts):
     slab.update_cartesian_from_fractional()
     slab.c_vector[:] *= 1 - new_zero
     slab.update_fractional_from_cartesian()
-
-    # Finally, convert the cut positions
-    bulk_cuts = [round(c - new_zero, 3) for c in bulk_cuts]
 
     # write POSCAR_min
     slab.sort_original()
@@ -149,9 +199,10 @@ def write_poscar_min(slab, rpars, cut, bulk_cuts):
 
     # print info
     print('\nParameters found:')
-    print(f'BULK_REPEAT = xyz{rpars.BULK_REPEAT}')
+    repeat = ModifiedParameterValue('BULK_REPEAT', rpars, original=None)
+    print(f'BULK_REPEAT = xyz{repeat.fmt_value}')
     print(f'N_BULK_LAYERS = {len(bulk_cuts)}')
-    print(f'LAYER_CUTS = {" ".join(bulk_cuts)}   ! etc.')
+    print(f'LAYER_CUTS = {LayerCuts.from_value(bulk_cuts)}   ! etc.')
     input('Program finished, exit with return')
 
 
@@ -183,8 +234,7 @@ class DetectBulkCLI(ViPErLEEDCLI,
 
         print('Checking bulk unit cell...')
         try:
-            bulk_cuts, bulk_interlayer = slab.detect_bulk(rpars,
-                                                          _BULK_DIST_SMALL)
+            slab.detect_bulk(rpars, _BULK_DIST_SMALL)
         except NoBulkRepeatError:
             _no_repeat = True
         else:
@@ -203,6 +253,10 @@ class DetectBulkCLI(ViPErLEEDCLI,
                   'already be minimal.')
             return 0
 
+        # The cuts from detect_bulk are for the lowest repeat unit. Ask
+        # about the one that we keep: its widest gap may be different.
+        new_zero, bulk_cuts, bulk_interlayer = _minimal_bulk_cuts(slab, rpars,
+                                                                  cut)
         ask_user_confirmation_to_cut(bulk_interlayer, bulk_cuts)
 
         # write POSCAR_bulk
@@ -216,7 +270,7 @@ class DetectBulkCLI(ViPErLEEDCLI,
             print('Wrote POSCAR_bulk. Check file to see if periodicity is '
                   'correct.')
 
-        write_poscar_min(slab, rpars, cut, bulk_cuts)
+        write_poscar_min(slab, rpars, new_zero, bulk_cuts)
         return 0
 
 
