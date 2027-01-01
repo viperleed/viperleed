@@ -745,8 +745,8 @@ def setSymmetry(sl, rp, targetsym):
             if planegroup == 'rcm':  # reducing to: pg, pm
                 if targetsym == 'pg':  # shift origin to glide plane
                     shiftv = (0.25
-                              * np.dot(np.array(sl.orisymplane.par[1],
-                                                -sl.orisymplane.par[0]),
+                              * np.dot(np.array([sl.orisymplane.par[1],
+                                                 -sl.orisymplane.par[0]]),
                                        abst))
                     sl.translate_atoms_2d(-shiftv)
                     sl.orisymplane.type = "glide"
@@ -773,13 +773,13 @@ def setSymmetry(sl, rp, targetsym):
                     shiftv = 0.25*np.dot(sl.orisymplane.par, abst)
                     sl.translate_atoms_2d(-shiftv)
                     sl.orisymplane = SymPlane(
-                        np.array([0, 0]), np.array(sl.orisymplane.dir[1],
-                                                   -sl.orisymplane.dir[0]),
+                        np.array([0, 0]), np.array([sl.orisymplane.dir[1],
+                                                    -sl.orisymplane.dir[0]]),
                         abst)
                 sl.planegroup = targetsym
             elif planegroup == 'pgg':   # reducing to: pg
                 if (tspar[0], tspar[1]) in [(1, 0), (0, 1), (-1, 0), (0, -1)]:
-                    shiftv = 0.25*np.dot(np.array(tspar[1], -tspar[0]), abst)
+                    shiftv = 0.25*np.dot(np.array([tspar[1], -tspar[0]]), abst)
                     sl.translate_atoms_2d(-shiftv)
                     sl.orisymplane = SymPlane(np.array([0, 0]),
                                               np.dot(tspar, abst), abst)
@@ -803,8 +803,8 @@ def setSymmetry(sl, rp, targetsym):
                                                   np.dot(tspar, abst), abst)
                         if targetsym == 'pg':
                             # shift origin to glide plane
-                            shiftv = 0.25*np.dot(np.array(tspar[1],
-                                                          -tspar[0]), abst)
+                            shiftv = 0.25*np.dot(np.array([tspar[1],
+                                                           -tspar[0]]), abst)
                             sl.translate_atoms_2d(-shiftv)
                             sl.orisymplane.type = "glide"
                         sl.planegroup = targetsym
@@ -843,7 +843,7 @@ def setSymmetry(sl, rp, targetsym):
                 elif targetsym == 'pg':
                     if (tspar[0], tspar[1]) in [(1, 0), (0, 1),
                                                 (-1, 0), (0, -1)]:
-                        shiftv = 0.25*np.dot(np.array(tspar[1], -tspar[0]),
+                        shiftv = 0.25*np.dot(np.array([tspar[1], -tspar[0]]),
                                              abst)
                         sl.orisymplane = SymPlane(np.array([0, 0]),
                                                   np.dot(tspar, abst), abst)
