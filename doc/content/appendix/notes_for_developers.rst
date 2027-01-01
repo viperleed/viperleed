@@ -464,5 +464,8 @@ to reject syntax errors (including syntax newer than Python 3.7) and
 undefined names.
 
 Independently of whether you use the hook, pull requests get an advisory
-check that flags out-of-date end years in the files they change. This
-check does not block merging.
+check that flags out-of-date end years in the files they change. The end
+year of a file must be at least the one in which the newest commit of the
+pull request that changes this file was written, not the current one: files
+last changed in December stay as they are if the pull request is merged in
+January. This check does not block merging.

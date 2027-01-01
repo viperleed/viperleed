@@ -1,22 +1,25 @@
 """Module update_copyright_year for viperleed files.
 
 Sets the end year of the __copyright__ module dunder of given files to
-the current year. Meant to be used as a pre-commit hook: prints the
-files it changed, and exits with a non-zero code if any file was
-changed. Only files that are staged in git (except deleted ones) are
-considered; other arguments are skipped silently, so that
-`pre-commit run --all-files` leaves untouched files alone. When run via
-`pre-commit run --from-ref A --to-ref B` (which sets the
-PRE_COMMIT_FROM_REF and PRE_COMMIT_TO_REF environment variables), the
-files changed between the two refs (except deleted ones) are considered
-instead of the staged ones. git is required: if it is not found, or not
-run inside a repository, the script exits with an error without touching
-any file. Only dunders of the exact form
+the year in which they were changed. Meant to be used as a pre-commit
+hook: prints the files it changed, and exits with a non-zero code if any
+file was changed. Only files that are staged in git (except deleted
+ones) are considered, and get the current year; other arguments are
+skipped silently, so that `pre-commit run --all-files` leaves untouched
+files alone. When run via `pre-commit run --from-ref A --to-ref B`
+(which sets the PRE_COMMIT_FROM_REF and PRE_COMMIT_TO_REF environment
+variables), the files changed between the two refs (except deleted ones)
+are considered instead of the staged ones. Each gets the year of the
+newest commit between the two refs that changed it, so that files do not
+become out of date only because a pull request stays open over New Year.
+git is required: if it is not found, or not run inside a repository, the
+script exits with an error without touching any file. Only dunders of
+the exact form
 
     __copyright__ = 'Copyright (c) <start>-<end> ViPErLEED developers'
 
 (single or double quotes) are considered, and only those whose end
-year is older than the current one are rewritten. Everything else in
+year is older than that of the change are rewritten. Everything else in
 the files, including line endings and encoding, is left untouched.
 
 Usage: python update_copyright_year.py FILE [FILE ...]
@@ -24,8 +27,9 @@ Usage: python update_copyright_year.py FILE [FILE ...]
 
 __authors__ = (
     'Florian Kraushofer (@fkraushofer)',
+    'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2027 ViPErLEED developers'
 __created__ = '2026-10-22'
 __license__ = 'GPLv3+'
 
@@ -133,6 +137,48 @@ def get_changed_files(from_ref, to_ref, toplevel):
     return _resolve_names(names, toplevel)
 
 
+def get_change_years(from_ref, to_ref, toplevel):
+    """Return the year of the newest change of each file between two refs.
+
+    Parameters
+    ----------
+    from_ref : str
+        The git ref to compare against.
+    to_ref : str
+        The git ref whose changes are taken.
+    toplevel : Path
+        The root directory of the repository.
+
+    Returns
+    -------
+    years : dict
+        Keys are absolute paths, values are years (int). Years are
+        those of the author dates, which stay the same in a rebase.
+        Merge commits are not considered: their date is not the one
+        of the changes that they bring in.
+
+    Raises
+    ------
+    GitError
+        If git is not found or fails, e.g., for an unknown ref.
+    """
+    # Each commit gives an empty item, ':<year>', and its file names.
+    # The first name comes after one or more newlines.
+    log = _git('log', '--no-merges', '--no-ext-diff', '--name-only', '-z',
+               '--date=format:%Y', '--format=%x00:%ad%x00',
+               f'{from_ref}..{to_ref}')
+    years = {}
+    year = None
+    for item in log.split(b'\0'):
+        item = item.lstrip(b'\n')
+        if re.fullmatch(rb':[0-9]{4}', item):
+            year = int(item[1:])
+        elif item:
+            path = _resolve_dirs(toplevel / os.fsdecode(item))
+            years[path] = max(year, years.get(path, year))
+    return years
+
+
 def get_staged_files(toplevel):
     """Return the resolved paths of all staged files except deleted ones.
 
@@ -158,11 +204,19 @@ def get_staged_files(toplevel):
 
 
 def get_files_to_update():
-    """Return the resolved paths of the files that may be updated.
+    """Return the files that may be updated, and the year for each.
 
     These are the files changed between PRE_COMMIT_FROM_REF and
     PRE_COMMIT_TO_REF if pre-commit sets both, the staged files
     otherwise. Deleted files are never included.
+
+    Returns
+    -------
+    to_update : dict
+        Keys are the absolute paths of the files, values the end
+        years (int) that they should have at least: the current year
+        for staged files, the one of the newest change otherwise.
+        Files changed only by a merge commit are not included.
 
     Raises
     ------
@@ -173,8 +227,10 @@ def get_files_to_update():
     from_ref = os.environ.get('PRE_COMMIT_FROM_REF')
     to_ref = os.environ.get('PRE_COMMIT_TO_REF')
     if from_ref and to_ref:
-        return get_changed_files(from_ref, to_ref, toplevel)
-    return get_staged_files(toplevel)
+        changed = get_changed_files(from_ref, to_ref, toplevel)
+        years = get_change_years(from_ref, to_ref, toplevel)
+        return {path: years[path] for path in changed if path in years}
+    return dict.fromkeys(get_staged_files(toplevel), date.today().year)
 
 
 def update_copyright_year(path, year):
@@ -220,17 +276,15 @@ def main():
         1 if any file was changed, 0 otherwise. 2 if git is
         unavailable or fails, in which case no file is touched.
     """
-    year = date.today().year
     try:
-        candidates = get_files_to_update()
+        to_update = get_files_to_update()
     except GitError as exc:
         print(f'update_copyright_year: error: {exc}', file=sys.stderr)
         return 2
     exit_code = 0
     for filename in sys.argv[1:]:
-        if _resolve_dirs(filename) not in candidates:
-            continue
-        if update_copyright_year(filename, year):
+        year = to_update.get(_resolve_dirs(filename))
+        if year and update_copyright_year(filename, year):
             print(f'Updated copyright year in {filename}')
             exit_code = 1
     return exit_code
