@@ -73,9 +73,7 @@ class TestRunCalc:
             mocks[mock_name].assert_not_called()
         logger = mocks['logger']
         assert len(logger.info.mock_calls) == n_log_msgs
-        # The only other call is the restoring of the logger level
-        logger.setLevel.assert_called_once_with(logger.level)
-        assert len(logger.method_calls) == n_log_msgs + 1
+        assert len(logger.method_calls) == n_log_msgs
 
     @fixture(name='mocks')
     def fixture_mock_implementation(self, mocker):

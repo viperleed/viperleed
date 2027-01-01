@@ -46,6 +46,11 @@ from viperleed.calc.sections.run_sections import section_loop
 LOGGER = logging.getLogger(parent_name(__name__))
 
 
+# The logger level is set while running, and should not leak
+# to whoever uses the calc logger after this function returns.
+# The same is true for the handlers: other sub-loggers should
+# not produce more messages for the main log file of calc.
+@preserve_logger_state(LOGGER)
 def run_calc(
     system_name=None,
     console_output=True,
@@ -105,30 +110,6 @@ def run_calc(
         objects at the end of each executed section. None if the run
         terminates before any section is executed.
     """
-    # The logger level is set while running, and should not leak
-    # to whoever uses the calc logger after this function returns.
-    # The same is true for the handlers: other sub-loggers should
-    # not produce more messages for the main log file of calc.
-    with preserve_logger_state(LOGGER):
-        return _run_calc(
-            system_name,
-            console_output,
-            slab,
-            preset_params,
-            source,
-            home,
-            )
-
-
-def _run_calc(
-    system_name,
-    console_output,
-    slab,
-    preset_params,
-    source,
-    home,
-        ):
-    """Run a calculation. See run_calc for the arguments."""
     os.umask(0)
 
     # Start logger, write to file:
