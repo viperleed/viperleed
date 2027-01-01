@@ -152,9 +152,10 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
 
   pytest-macos:
-    # Not required: see the comments at the top. No matrix values in the
-    # name: they are not filled in when the job is skipped
-    name: Tests (macOS, Python 3.x)
+    # Not required: see the comments at the top. When the job is
+    # skipped, GitHub shows the expressions in the name as they are.
+    # Without them, it would add all the matrix values to the name
+    name: Tests (${{ matrix.platform }}, Python ${{ matrix.python-version }})
     # Both conditions: scheduled runs are on master, too
     if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/master') }}
     runs-on: ${{ matrix.os }}
