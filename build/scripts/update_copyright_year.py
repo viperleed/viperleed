@@ -86,6 +86,67 @@ def _get_toplevel():
     return Path(os.fsdecode(_git('rev-parse', '--show-toplevel').strip()))
 
 
+def _is_edited_in_merge(commit, name):
+    """Return whether a merge has contents that are in none of its parents.
+
+    Parameters
+    ----------
+    commit : str
+        Hash of the merge commit.
+    name : str
+        The file to look at, relative to the root of the repository.
+
+    Returns
+    -------
+    edited : bool
+        False if each change comes from one of the parents.
+
+    Raises
+    ------
+    GitError
+        If git is not found or fails.
+    """
+    # --cc leaves out the changes that are the same as in one parent
+    return bool(_git('diff-tree', '--cc', '-p', '--no-commit-id',
+                     '--no-ext-diff', commit, '--', f':(top,literal){name}'))
+
+
+def _iter_commit_files(*args):
+    """Yield commit hash, year, and name for each file changed by commits.
+
+    Parameters
+    ----------
+    *args : str
+        Options and refs for git log, to select the commits.
+
+    Yields
+    ------
+    commit : str
+        Hash of the commit.
+    year : int
+        Year of the author date.
+    name : str
+        A file changed by the commit, relative to the root of the
+        repository.
+
+    Raises
+    ------
+    GitError
+        If git is not found or fails, e.g., for an unknown ref.
+    """
+    # Each commit gives an empty item, ':<hash> <year>', and its file
+    # names. The first name comes after one or more newlines.
+    log = _git('log', '--no-ext-diff', '--name-only', '-z',
+               '--date=format:%Y', '--format=%x00:%H %ad%x00', *args)
+    for item in log.split(b'\0'):
+        item = os.fsdecode(item.lstrip(b'\n'))
+        header = re.fullmatch(r':([0-9a-f]{40,}) ([0-9]{4})', item)
+        if header:
+            commit, year = header[1], int(header[2])
+        elif item:
+            yield commit, year, item
+
+
 def _resolve_dirs(path):
     """Return `path` as absolute, with symlinks resolved except its name.
 
@@ -154,28 +215,26 @@ def get_change_years(from_ref, to_ref, toplevel):
     years : dict
         Keys are absolute paths, values are years (int). Years are
         those of the author dates, which stay the same in a rebase.
-        Merge commits are not considered: their date is not the one
-        of the changes that they bring in.
+        A merge commit counts only for the files with contents that
+        come from none of its parents, e.g., to solve a conflict.
+        Files that git merged by itself were not changed then.
 
     Raises
     ------
     GitError
         If git is not found or fails, e.g., for an unknown ref.
     """
-    # Each commit gives an empty item, ':<year>', and its file names.
-    # The first name comes after one or more newlines.
-    log = _git('log', '--no-merges', '--no-ext-diff', '--name-only', '-z',
-               '--date=format:%Y', '--format=%x00:%ad%x00',
-               f'{from_ref}..{to_ref}')
+    refs = f'{from_ref}..{to_ref}'
     years = {}
-    year = None
-    for item in log.split(b'\0'):
-        item = item.lstrip(b'\n')
-        if re.fullmatch(rb':[0-9]{4}', item):
-            year = int(item[1:])
-        elif item:
-            path = _resolve_dirs(toplevel / os.fsdecode(item))
-            years[path] = max(year, years.get(path, year))
+    for _, year, name in _iter_commit_files('--no-merges', refs):
+        path = _resolve_dirs(toplevel / name)
+        years[path] = max(year, years.get(path, year))
+    # With -c, only the files that differ from all parents. This
+    # includes those that git merged by itself: look at their contents
+    for commit, year, name in _iter_commit_files('--merges', '-c', refs):
+        path = _resolve_dirs(toplevel / name)
+        if year > years.get(path, 0) and _is_edited_in_merge(commit, name):
+            years[path] = year
     return years
 
 
@@ -216,7 +275,6 @@ def get_files_to_update():
         Keys are the absolute paths of the files, values the end
         years (int) that they should have at least: the current year
         for staged files, the one of the newest change otherwise.
-        Files changed only by a merge commit are not included.
 
     Raises
     ------
@@ -229,6 +287,7 @@ def get_files_to_update():
     if from_ref and to_ref:
         changed = get_changed_files(from_ref, to_ref, toplevel)
         years = get_change_years(from_ref, to_ref, toplevel)
+        # No year if, e.g., a merge took the version of one parent
         return {path: years[path] for path in changed if path in years}
     return dict.fromkeys(get_staged_files(toplevel), date.today().year)
 

@@ -38,6 +38,7 @@ class _Repo:
     def __init__(self, path):
         """Create a repository at path."""
         self.path = path
+        self._n_edits = 0
         self.git('init', '-q')
         self.git('checkout', '-q', '-b', 'base')
         self.git('config', 'user.name', 'Somebody')
@@ -52,17 +53,18 @@ class _Repo:
         self.git('commit', '-q', '-m', 'Change files', year=year,
                  committed=committed)
 
-    def edit(self, name):
-        """Add a line to a file, creating it if needed, and stage it."""
+    def edit(self, name, line=20):
+        """Change a line of a file, creating it if needed, and stage it."""
         path = self.path / name
-        if not path.exists():
-            path.write_text(
-                "__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED "
-                "developers'\n",
-                encoding='utf-8',
-                )
-        with path.open('a', encoding='utf-8') as file:
-            file.write('# A change\n')
+        if path.exists():
+            lines = path.read_text(encoding='utf-8').splitlines()
+        else:
+            lines = ["__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED "
+                     "developers'"]
+            lines.extend(f'# Line {i}' for i in range(1, 21))
+        self._n_edits += 1
+        lines[line] = f'# Edit {self._n_edits}'
+        path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
         self.git('add', name)
 
     def end_year(self, name):
@@ -70,7 +72,15 @@ class _Repo:
         contents = (self.path / name).read_bytes()
         return int(script.COPYRIGHT_RE.search(contents)['end'])
 
-    def git(self, *args, year=2025, committed=None):
+    def edit_on_both(self, name, base_line):
+        """Change line 20 of a file on work, and base_line on base."""
+        self.commit(2026, name)
+        self.git('checkout', '-q', 'base')
+        self.edit(name, line=base_line)
+        self.commit(2026)
+        self.git('checkout', '-q', 'work')
+
+    def git(self, *args, year=2025, committed=None, check=True):
         """Run git with the given dates of author and committer."""
         env = {
             **os.environ,
@@ -78,7 +88,12 @@ class _Repo:
             'GIT_COMMITTER_DATE': f'{committed or year}-06-15T12:00:00',
             }
         subprocess.run(('git', *args), cwd=str(self.path), env=env,
-                       check=True)
+                       check=check)
+
+    def start_merge(self):
+        """Merge base into work, but do not commit. May have conflicts."""
+        self.git('merge', '-q', '--no-ff', '--no-commit', 'base',
+                 check=False)
 
 
 @fixture(name='repo')
@@ -128,16 +143,44 @@ class TestChangedBetweenRefs:
         assert repo.end_year('two.py') == 2027
 
     @pytest.mark.slow
-    def test_merge_commit_ignored(self, repo, run_on_refs):
-        """Check that the date of a merge does not count."""
-        repo.commit(2026, 'one.py')
-        repo.git('checkout', '-q', 'base')
-        repo.commit(2026, 'two.py')
-        repo.git('checkout', '-q', 'work')
-        repo.git('merge', '-q', '--no-ff', '-m', 'Merge', 'base', year=2027)
+    def test_merge_changes_other_file(self, repo, run_on_refs):
+        """Check a file that is changed only in the merge commit."""
+        repo.edit_on_both('one.py', base_line=1)
+        repo.start_merge()
+        repo.commit(2027, 'two.py')
         run_on_refs('one.py', 'two.py')
         assert repo.end_year('one.py') == 2026
-        assert repo.end_year('two.py') == 2025  # Not changed on work
+        assert repo.end_year('two.py') == 2027
+
+    @pytest.mark.slow
+    def test_merge_conflict_solved(self, repo, run_on_refs):
+        """Check that new contents for a conflict count as a change."""
+        repo.edit_on_both('one.py', base_line=20)
+        repo.start_merge()
+        repo.git('checkout', '--ours', 'one.py')  # No conflict markers
+        repo.commit(2027, 'one.py')
+        run_on_refs('one.py')
+        assert repo.end_year('one.py') == 2027
+
+    @pytest.mark.slow
+    def test_merge_conflict_takes_one_side(self, repo, run_on_refs):
+        """Check that choosing one version is not a change."""
+        repo.edit_on_both('one.py', base_line=20)
+        repo.start_merge()
+        repo.git('checkout', '--ours', 'one.py')
+        repo.git('add', 'one.py')
+        repo.commit(2027)
+        run_on_refs('one.py')
+        assert repo.end_year('one.py') == 2026
+
+    @pytest.mark.slow
+    def test_merge_without_conflict(self, repo, run_on_refs):
+        """Check that files that git merges by itself are not changed."""
+        repo.edit_on_both('one.py', base_line=1)
+        repo.start_merge()
+        repo.commit(2027)
+        run_on_refs('one.py')
+        assert repo.end_year('one.py') == 2026
 
     @pytest.mark.slow
     @parametrize(years=((2026, 2027), (2027, 2026)))
