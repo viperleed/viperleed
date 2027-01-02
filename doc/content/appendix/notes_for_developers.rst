@@ -463,6 +463,8 @@ copyright hook does. It also runs `ruff <https://docs.astral.sh/ruff/>`__
 to reject syntax errors (including syntax newer than Python 3.7) and
 undefined names.
 
-Independently of whether you use the hook, pull requests get an advisory
-check that flags out-of-date end years in the files they change. This
-check does not block merging.
+Pull requests get the same check, whether or not you use the hook. It is
+only advisory, and does not block merging. Here, the end year of a file must
+be the year in which the pull request last changed it, not the current year.
+For example, a file that you changed in December 2026 keeps 2026, even if
+the pull request is merged in January 2027.
