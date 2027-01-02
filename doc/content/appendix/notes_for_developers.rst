@@ -433,6 +433,57 @@ in your local copy of the |repo|. These include PyQt5, needed by the tests of
 the graphical user interface (see `Tests of the graphical user interface`_).
 
 
+Code style
+----------
+
+Follow :pep:`8`, with these additions:
+
+- Lines have at most 79 characters, those of docstrings and comments
+  at most 72.
+- Use single quotes for strings, unless the string contains some.
+  Multi-line strings use triple single quotes (``'''``). Triple double
+  quotes are only for docstrings, which follow the
+  `numpy style <https://numpydoc.readthedocs.io/en/latest/format.html>`__.
+- If a bracket is the last character of a line, the closing one goes on
+  a line of its own, indented like the content:
+
+  .. code-block:: python
+
+      parser.add_argument(
+          '--verbose',
+          help='increase output verbosity',
+          action='store_true',
+          )
+
+  Some existing code has the closing bracket at the indentation of the line
+  that opens it, especially for ``__authors__``.
+- If an opening bracket is the last character of a line, put each item on a
+  line of its own, as above. This holds for the arguments of calls, the
+  parameters of functions, and the items of lists, tuples, sets and
+  dictionaries. It matters most for collections that are expected to grow
+  (e.g., of names, options or test cases): these always have one item per
+  line, however long they are, sorted alphabetically unless the order matters.
+  The only exception is data that is not expected to change: long sequences
+  (e.g., the symbols of the chemical elements) can have several items per
+  line, and matrices have one row per line.
+- If a closing bracket is on a line of its own, put a comma also after the
+  last item. Adding an item then changes a single line.
+- When unpacking a single item, put parentheses around the left-hand side:
+  ``(log_file,) = paths``, not ``log_file, = paths``.
+- Do not use ``match``, ``case`` or ``type`` as names of variables, arguments
+  or attributes: they are keywords in some contexts in newer versions of
+  Python. Use a more descriptive name, or add an underscore (``match_``).
+
+New and changed lines follow this style, also in files that use another one.
+Do not reformat code that you do not change otherwise: it hides the relevant
+changes, and causes merge conflicts.
+
+Do not use automatic formatters. In particular, the one of
+`ruff <https://docs.astral.sh/ruff/>`__ has no option for the closing brackets
+above. It is therefore turned off in :file:`pyproject.toml`. The linter,
+``ruff check``, is not affected.
+
+
 Keeping copyright years up to date
 ----------------------------------
 

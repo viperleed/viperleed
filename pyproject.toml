@@ -278,6 +278,7 @@ classifiers = [
     target-version = 'py37'
     line-length = 79
     indent-width = 4
+    force-exclude = true  # Needed by ruff.format, see there
 
     [tool.ruff.lint.isort]
     force-sort-within-sections = true
@@ -288,16 +289,14 @@ classifiers = [
 
     ignore = [
         'ANN',      # do not require annotations
-        'Q000',     # do not highlight quotes in check, as format can fix it
         'TD',       # allow todo comments
         'FA100',    # don't suggest for 'from __future__ import annotations'
         'G004',     # allow f-strings in logging
-        'COM812',   # avoids conflicts with formatter
-        'ISC001',   # avoids conflicts with formatter
         'TRY003',   # allow long error messages
         'EM101',    # allow string literals in errors
-    ]
+        ]
     flake8-quotes.inline-quotes='single'
+    flake8-quotes.multiline-quotes='single'
 
     [tool.ruff.lint.per-file-ignores]
     # Ignore specific rules in tests
@@ -317,5 +316,8 @@ classifiers = [
     max-doc-length = 72
 
     [tool.ruff.format]
-    quote-style = 'single'
-    docstring-code-format = true
+    # We use ruff only as a linter: its formatter does not support our
+    # code style (see 'Code style' in the notes for developers). Without
+    # force-exclude, files given by name would still be formatted.
+    exclude = ['*']
+    quote-style = 'single'  # Avoids a warning about flake8-quotes
