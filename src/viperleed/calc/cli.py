@@ -9,11 +9,10 @@ __authors__ = (
     'Alexandra Mia Imre (@alexmiame)',
     'Michele Riva (@michele-riva)',
 )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-08-03'
 __license__ = 'GPLv3+'
 
-import multiprocessing
 from pathlib import Path
 import shutil
 
@@ -43,10 +42,6 @@ class ViPErLEEDCalcCLI(ViPErLEEDCLI, cli_name='calc'):
 
     def __call__(self, args=None):
         """Call viperleed.calc."""
-        # Make sure that pre-packed 'executables'
-        # work with multiprocessing on Windows
-        multiprocessing.freeze_support()
-
         args = self.parse_cli_args(args)
         work_path = _make_work_directory(args)
 

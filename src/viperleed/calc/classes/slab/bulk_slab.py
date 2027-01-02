@@ -9,7 +9,7 @@ __authors__ = (
     'Florian Kraushofer (@fkraushofer)',
     'Michele Riva (@michele-riva)',
     )
-__copyright__ = 'Copyright (c) 2019-2025 ViPErLEED developers'
+__copyright__ = 'Copyright (c) 2019-2026 ViPErLEED developers'
 __created__ = '2023-02-21'
 __license__ = 'GPLv3+'
 
@@ -44,7 +44,8 @@ class BulkSlab(BaseSlab):
     ucell : np.array
         The unit cell as vectors a, b, c (columns)
     poscar_scaling : float
-        The original scaling factor from POSCAR
+        The scaling factor from POSCAR. It is 1 if POSCAR contains
+        three factors or a volume: ucell includes the scaling.
     elements : tuple of str
         Element labels as read from POSCAR
     chemelem : set of str
